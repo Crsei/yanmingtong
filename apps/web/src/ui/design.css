@@ -1,0 +1,67 @@
+.metric-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin: 0 0 16px;
+  font-variant-numeric: tabular-nums;
+}
+.metric-item {
+  --value-color: var(--ink);
+  min-width: 0;
+  border: 1px solid #eaf0fa;
+  background: white;
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--portal-body, #3e5069);
+  overflow-wrap: anywhere;
+}
+.metric-item[data-tone=blue] { --value-color: var(--primary); }
+.metric-item[data-tone=green] { --value-color: #30856a; }
+.metric-item[data-tone=red] { --value-color: #bf5152; }
+.metric-item[data-tone=amber] { --value-color: #a56613; }
+.metric-item[data-tone=primary] { --value-color: white; color: white; background: var(--primary); border-color: var(--primary); }
+.metric-item .metric-body, .workspace .metric-item > a {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  min-height: 86px;
+  padding: 14px 17px;
+  border-radius: inherit;
+  color: inherit;
+}
+.metric-item:has(> a:hover) { border-color: var(--primary); box-shadow: 0 3px 12px #2563eb12; }
+.workspace .metric-item > a:hover { text-decoration: none; }
+.metric-item strong { font: 700 28px/1.32 var(--font-body); color: var(--value-color); letter-spacing: -.015em; }
+.metric-item small { font-size: 11px; line-height: 1.55; }
+.biz-notice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  margin-bottom: 15px;
+  padding: 8px 13px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--portal-body, #3e5069);
+  background: #eef3fd;
+}
+.biz-notice svg { flex: none; color: var(--primary); }
+.biz-notice[data-tone=warning] { background: #fdf4e7; color: #925911; }
+.biz-notice[data-tone=success] { background: #eaf7f1; color: #26735c; }
+.biz-notice:not([data-tone=info]) svg { color: currentColor; }
+.biz-notice > div { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 1200px) {
+  .metric-strip:has(> :nth-child(5)) { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .metric-item strong { font-size: 24px; }
+}
+@media (max-width: 700px) {
+  .metric-strip, .metric-strip:has(> :nth-child(5)) { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .metric-item:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .metric-item .metric-body, .workspace .metric-item > a { padding: 12px; min-height: 72px; gap: 4px; }
+  .metric-item strong { font-size: 21px; }
+}

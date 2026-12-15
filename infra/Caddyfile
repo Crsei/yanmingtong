@@ -1,0 +1,4 @@
+https://localhost:8443 {
+	tls internal
+	import web.routes.caddy api:8080 minio:9000 /srv/web
+}

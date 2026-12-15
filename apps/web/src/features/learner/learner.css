@@ -1,0 +1,181 @@
+.learner-page { color: #182438; }
+.learner-page .panel { border-radius: 8px; min-width: 0; }
+.student-shell .learner-page h2 { font-size: 17px; }
+.student-dashboard, .student-record, .student-mail, .catalogue-news, .student-side { display: grid; gap: 16px 25px; grid-template-columns: minmax(0,760fr) minmax(0,479fr); }
+.student-dashboard > *, .student-side > *, .student-record > *, .student-mail > * { min-width: 0; }
+.learner-page :is(.student-dashboard,.student-record,.student-mail,.catalogue-news,.student-side) > .panel { margin: 0; }
+.student-welcome { grid-column: 1/-1; display: flex; gap: 20px; align-items: center; justify-content: space-between; background: #e8f0ff; border-radius: 8px; padding: 23px 32px 23px 54px; min-height: 155px; color: #526c94; }
+.student-dashboard .panel-heading .badge { background: var(--portal-tint); padding: 5px 17px; }
+.student-shell .student-welcome h2 { font-size: clamp(22px,2.25vw,32px); color: #182f59; }
+.student-welcome p { font-size: 15px; margin: 7px 0 10px; }
+.learner-page time, .learner-page small { font-size: 11px; color: #69788e; }
+.student-dashboard > .panel, .student-side > .panel { padding: 22px clamp(20px,3.2vw,48px); }
+.student-dashboard > .panel:nth-child(2), .student-dashboard > .panel:nth-child(3) { min-height: 264px; }
+.student-dashboard .panel-heading { gap: 6px; }
+.student-next { display: grid; gap: 12px; }
+.student-next li { display: grid; grid-template-columns: auto minmax(0,1fr) 16% 12% auto; align-items: center; gap: 12px; min-height: 50px; background: #f8fafd; padding: 8px 10px; font-size: 12px; }
+.student-next li .badge { padding: 6px 12px; }
+.student-next li > span:nth-child(4) { color: var(--primary); }
+.student-recent { display: grid; gap: 21px; }
+.student-recent li { min-width: 0; }
+.student-dashboard .student-recent a { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: inherit; }
+.student-recent time, .student-news small { display: block; margin-top: 4px; }
+.student-news li { display: grid; grid-template-columns: minmax(72px,16%) minmax(0,1fr) auto; gap: 18px; padding-block: 14px; align-items: center; }
+.student-news li > span { padding: 5px; font-size: 12px; color: white; background: var(--primary); text-align: center; border-radius: 7px; }
+.student-news strong, .student-side strong { font-size: 14px; font-weight: 500; }
+.news-order { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.news-order button { padding: 6px 18px; border-radius: 5px; background: #f5f7fa; color: var(--portal-body); font-size: 12px; }
+.news-order button[aria-pressed=true] { background: var(--portal-tint); color: var(--primary); }
+.student-side { grid-template-columns: minmax(0,1fr); align-content: start; }
+.student-library-link { display: flex; gap: 16px; padding: 10px; border-radius: 5px; margin-top: 9px; background: #f8fafd; }
+.student-library-link span { font-size: 12px; color: var(--muted); }
+.student-record { --teach-muted: var(--muted); grid-template-columns: repeat(12, minmax(0,1fr)); gap: 26px; }
+.student-record > .panel { grid-column: span 6; padding: 21px; }
+.student-record > .panel:first-child { grid-column: 1/-1; padding: 22px; }
+.student-record > .panel:first-child h2 { font-size: 24px; }
+.student-record > .panel:first-child .panel-heading { justify-content: flex-start; }
+.student-record > .panel:first-child .panel-heading a { margin-left: auto; }
+.student-record > .panel:first-child small { overflow-wrap: anywhere; }
+.student-record .delivery-stage { display: flex; align-items: center; flex-wrap: wrap; font-size: 12px; gap: 10px; margin-bottom: 10px; }
+.student-record .delivery-stage .badge { font-size: 13px; padding: 6px 16px; background: #edf3ff; }
+.student-record .delivery-stage .badge:first-child { color: #175346; }
+.student-record .delivery-stage .badge:last-child { margin-left: auto; }
+.student-record > .panel:nth-child(n+4) { color: #15352e; }
+.student-shell .student-record .panel-heading button.text-action { font-size: 12px; color: #207762; font-weight: 500; }
+.student-shell .student-task-filter { display: flex; align-items: center; gap: 10px; margin-block: 2px 6px; }
+.student-shell .student-task-filter select { width: auto; padding: 4px 8px; font-size: 12px; }
+.student-process-links { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 13px; margin-top: auto; font-size: 12px; }
+.student-shell .student-process-links a { color: var(--portal-body); }
+.student-service-summary { display: grid; gap: 9px; margin-block: 14px; font-size: 12px; }
+.student-service-summary > div { display: grid; grid-template-columns: 22% minmax(0,1fr); gap: 13px; }
+.student-service-summary dt { color: var(--portal-body); }
+.student-record .panel:has(.student-service-summary) > .biz-note { margin-block: auto 0; font-size: 11px; }
+.student-record .panel:has(.student-service-summary) > h3 { font-size: 14px; }
+.student-record .panel:has(.student-service-summary) .panel-heading a { background: #fdf3df; color: #975c11; }
+.student-record .table-scroll td:nth-child(3) { white-space: pre-wrap; }
+.student-record .table-scroll td:last-child { text-align: center; color: #207762; }
+.student-record .delivery-record h3 { font-size: 15px; }
+.student-record .delivery-record h3::before { content: '• '; }
+.student-record .biz-facts { grid-template-columns: repeat(auto-fit,minmax(min(100%,165px),1fr)); }
+.student-record > .panel:nth-child(2) { grid-column: span 7; }
+.student-record > .panel:nth-child(3) { grid-column: span 5; }
+@media (min-width: 861px) {
+  .student-record .student-basics { min-height: 153px; }
+  .student-record .student-basics .biz-facts { grid-template-columns: repeat(6,minmax(0,1fr)); margin: 14px 0 0; }
+  .student-record > .panel:is(:nth-child(2),:nth-child(3)) { display: flex; flex-direction: column; min-height: 422px; }
+  .student-record > .panel:nth-child(n+4) { min-height: 433px; }
+  .student-shell .student-record .table-scroll :is(th,td) { border: 0; padding: 13px; }
+  .student-record .table-scroll th { background: #eaf1ff; }
+  .student-record .table-scroll :is(th,td):first-child { width: 21%; }
+  .student-record .table-scroll :is(th,td):nth-child(3) { width: 40%; }
+  .student-record .table-scroll th:first-child { border-radius: 6px 0 0 6px; }
+  .student-record .table-scroll th:last-child { border-radius: 0 6px 6px 0; }
+}
+.learning-status li { display: grid; grid-template-columns: 12% minmax(0,1fr) 20% 32%; align-items: center; min-height: 40px; gap: 6px; padding: 9px; font-size: 12px; }
+.learning-status li:nth-child(odd) { background: #f8fafd; }
+.learning-status li > :last-child { display: flex; align-items: center; gap: 9px; color: var(--primary); }
+.learning-status progress { width: min(65%,135px); height: 5px; appearance: none; border: 0; background: #e9edf4; accent-color: var(--primary); }
+.learning-status progress::-webkit-progress-bar { background: #e9edf4; }
+.learning-status progress::-webkit-progress-value { background: var(--primary); }
+.student-program { padding-bottom: 20px; }
+.student-program h3 { font-weight: 700; font-size: 20px; color: var(--primary); margin-bottom: 10px; }
+.delivery-record { padding: 12px 0; }
+.delivery-record:target { background: var(--portal-tint); }
+.delivery-record h3, .delivery-record h4 { font-weight: 600; }
+.delivery-record p { margin: 7px 0; color: var(--portal-body); }
+.student-mail { grid-template-columns: minmax(0, 430fr) minmax(0, 720fr); gap: 16px; }
+.mail-tabs { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.mail-tabs button { flex: 1 0 68px; padding: 6px 8px; min-height: 28px; border-radius: 5px; background: #f5f7fa; color: var(--portal-body); font-size: 12px; }
+.mail-tabs button[aria-pressed=true], .mail-tabs button:hover { color: var(--primary); background: #e7efff; }
+.student-mail ul { max-height: 390px; overflow-y: auto; margin-top: 17px; }
+.student-mail > .panel { min-height: 470px; }
+.student-mail li button { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; text-align: left; column-gap: 10px; row-gap: 4px; width: 100%; border-radius: 6px; padding: 12px 8px; }
+.student-mail li button:hover, .student-mail li button[aria-pressed=true] { background: #e9f1fd; }
+.student-mail li .portal-avatar { grid-row: 1/3; width: 50px; height: 50px; background: #dce6f5; }
+.student-mail li button > span:last-child { grid-column: 2/-1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.student-mail article > p { min-height: 210px; margin-block: 16px; padding: 20px; background: #f8fafd; white-space: pre-wrap; line-height: 1.9; border-radius: 8px; }
+.student-attachment { display: grid; gap: 8px; padding: 18px 20px; background: #f8fafd; border-radius: 8px; }
+.lecture-pair, .student-file-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; }
+.lecture-pair article { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 12px; background: #f8fafd; padding: 20px 26px; border-radius: 10px; }
+.lecture-pair h3 { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+.lecture-pair article > p { grid-column: 1/-1; font-size: 12px; color: var(--muted); }
+.student-shell .admissions-heading { margin-bottom: 28px; }
+.admissions-heading .news-order { align-items: center; margin: 0; font-size: 12px; }
+.admissions-heading .news-order button { background: white; padding: 8px 12px; }
+.admissions-heading .news-order button:is([aria-pressed=true],[aria-expanded=true]) { color: white; background: var(--primary); }
+.admissions-art { background: #e4eaf2; border-radius: 10px; padding: 14px 10px 10px 17px; }
+.admissions-art img { width: 100%; display: block; height: auto; aspect-ratio: 1143/237; object-fit: cover; object-position: left; }
+.student-shell .catalogue-filter { padding-block: 10px; margin-bottom: 16px; }
+.news-filters { display: grid; align-items: end; gap: 10px; grid-template-columns: .7fr 1fr 1fr 1.4fr 1.4fr auto auto; }
+.news-filters .button { justify-content: center; }
+.catalogue-news { grid-template-columns: repeat(2,minmax(0,1fr)); margin-top: 24px; }
+.catalogue-news .panel { padding: 23px 28px; }
+.catalogue-news .panel-heading { justify-content: flex-start; gap: 16px; }
+.news-item { width: 100%; display: grid; grid-template-columns: 24% minmax(0,1fr) auto; align-items: center; gap: 16px; padding: 8px 14px; text-align: left; background: #f8fafd; border-radius: 9px; margin-top: 14px; }
+.news-item:hover { background: #edf3ff; }
+.news-item > span:first-child { display: grid; place-items: center; min-height: 56px; padding: 5px; text-align: center; color: #385478; background: #e6eefb; font-size: 12px; }
+.news-item strong, .news-item small { display: block; }
+.news-item strong { font-size: 14px; font-weight: 550; margin-bottom: 4px; }
+.news-item .badge[data-tone=blue] { background: white; padding: 5px 15px; border: 1px solid var(--line); }
+.publication-detail { display: grid; gap: 10px; font-size: 14px; }
+.publication-detail form { border-top: 1px solid var(--line); padding-top: 12px; align-items: end; }
+.publication-detail form .biz-note { grid-column: 1/-1; margin: 0; }
+.student-library { --teach-line: var(--line); --teach-muted: var(--muted); }
+.student-library .mail-tabs button { min-width: 108px; background: white; }
+.student-library .mail-tabs button[aria-pressed=true] { color: white; background: var(--primary); }
+.student-library .page-heading input[type=search] { width: min(100%,230px); padding: 6px 10px; }
+.student-file-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 27px; }
+.student-file-grid .panel { margin: 0; padding: 18px 15px 12px; box-shadow: 0 3px 10px #0a112410; }
+.student-cover { display: grid; place-items: center; width: 100%; height: 148px; border-radius: 9px; background: #f8fafd; }
+.student-cover:hover { background: var(--portal-tint); }
+.student-cover .teach-document { width: 64px; height: 76px; }
+.student-file-meta, .student-file-actions { display: flex; align-items: center; gap: 9px; margin-top: 10px; }
+.student-shell .student-file-meta h2 { flex: 1; font-size: 14px; }
+.student-file-actions { justify-content: space-between; font-size: 12px; }
+.student-shell .student-file-actions .button { color: var(--primary); background: #eff6ff; border: 1px solid #cadaff; border-radius: 4px; min-height: 26px; padding: 3px 12px; font-size: 11px; }
+.student-file-actions .button::before { content: ''; border: 4px solid transparent; border-right: none; border-left: 6px solid currentColor; margin-right: 4px; }
+.student-file-actions a { font-size: 11px; }
+.student-library .teach-pages { justify-content: center; gap: 15px; margin: 28px 0 12px; }
+.student-library .teach-pages nav { gap: 9px; }
+.student-library .teach-pages button { min-height: 36px; min-width: 40px; background: white; }
+.student-library .teach-pages button[aria-current=page] { background: var(--primary); color: white; }
+.student-library > .biz-note { text-align: center; }
+@media (max-width: 1140px) {
+  .news-filters { grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); }
+  .student-dashboard > .panel, .student-side > .panel { padding: 20px; }
+  .student-next li { gap: 6px; }
+}
+@media (max-width: 860px) {
+  .student-dashboard, .student-mail, .student-record, .catalogue-news, .lecture-pair { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .student-file-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+  .student-mail > .panel { min-height: 0; }
+  .learner-page .student-record > .panel { grid-column: 1/-1; }
+  .student-welcome { padding: 20px; min-height: 0; display: grid; gap: 12px; }
+  .student-record > .panel { padding: 14px; }
+  .student-record .table-scroll table { min-width: 435px; }
+  .student-welcome p { font-size: 14px; }
+  .student-dashboard > .panel:nth-child(2), .student-dashboard > .panel:nth-child(3) { min-height: 0; }
+  .student-mail ul { max-height: 227px; }
+  .student-mail article > p { min-height: 130px; }
+  .student-news li { gap: 8px; }
+  .student-next li { grid-template-columns: auto minmax(0,1fr) auto; }
+  .student-next li small { grid-column: 2; }
+  .student-next li a { grid-row: 1; grid-column: 3; }
+  .student-record .biz-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .learning-status li { grid-template-columns: 16% minmax(0,1fr) 26%; }
+  .learning-status li > :last-child { grid-column: 2/-1; }
+  .admissions-art { padding: 6px; }
+  .news-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .news-filters label:has(input[type=datetime-local]) { grid-column: 1/-1; }
+  .news-order button { padding-inline: 10px; }
+  .news-item { padding: 9px; gap: 10px; }
+  .news-item .badge[data-tone=blue] { padding-inline: 6px; }
+}
+@media (max-width: 560px) {
+  .student-file-grid { grid-template-columns: minmax(0,1fr); }
+  .student-library .mail-tabs { width: 100%; }
+  .student-library .mail-tabs button { min-width: 64px; }
+  .student-mail li button { column-gap: 6px; }
+  .student-mail li .portal-avatar { width: 38px; height: 38px; }
+  .student-mail li time { font-size: 10px; }
+}

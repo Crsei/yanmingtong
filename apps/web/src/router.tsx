@@ -1,0 +1,144 @@
+import { createRootRoute, createRoute, createRouter, Link, Outlet, useLocation, useNavigate } from '@tanstack/react-router';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
+import { Inbox } from './features/inbox/Inbox';
+import { Home, WorkspaceShell } from './features/workspace/Workspace';
+import { login, refreshSession, startSession, useSession } from './lib/session';
+import { useWorkspace, WorkspaceProvider } from './lib/workspace';
+import { salesPreview } from './features/sales/availability';
+import { isSalesId, parseSalesSearch } from './features/sales/model';
+import { Failure, Loading } from './ui/Feedback';
+import { pages } from './features/portal/catalog';
+import { PrivateScreen, PublicScreen } from './features/portal/Screen';
+import { workspacePreview } from './features/portal/availability';
+
+const LoginScreen = lazy(() => import('./features/login/LoginScreen').then(({ LoginScreen }) => ({ default: LoginScreen })));
+const SalesAreaView = salesPreview ? lazy(() => import('./features/sales/SalesArea').then(m => ({ default: m.SalesArea }))) : undefined;
+const SalesListView = salesPreview ? lazy(() => import('./features/sales/SalesLeads').then(m => ({ default: m.SalesLeads }))) : undefined;
+const SalesDetailView = salesPreview ? lazy(() => import('./features/sales/SalesLeadDetail').then(m => ({ default: m.SalesLeadDetail }))) : undefined;
+const PreviewConsole = workspacePreview ? lazy(() => import('./features/portal/PreviewConsole')) : undefined;
+type Landing = '/home' | '/inbox' | '/sales/leads' | '/preview';
+
+// A redirect belongs to the route that issued it. While the router replaces
+// the URL the old component can render again with the destination's search;
+// never turn that second render into a different navigation.
+function Replace(props: { to: '/login'; returnTo?: Landing } | { to: Landing }) {
+  const [target] = useState(props);
+  const navigate = useNavigate();
+  useLayoutEffect(() => {
+    if (target.to === '/login') void navigate({ to: '/login', search: { returnTo: target.returnTo }, replace: true });
+    else void navigate({ to: target.to, search: {}, replace: true });
+  }, [navigate, target]);
+  return null;
+}
+
+// A return target is a known app route, never an arbitrary href. Do not carry
+// a previous account's cursor, resource ID or arbitrary data across a login.
+function loginSearch(raw: Record<string, unknown>): { returnTo?: Landing } {
+  const value = raw.returnTo;
+  return { returnTo: value === '/inbox' || value === '/home' || (salesPreview && value === '/sales/leads') ? value : undefined };
+}
+function inboxSearch(raw: Record<string, unknown>): { cursor?: string; notice?: string } {
+  const id = (value: unknown) => typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n ? value : undefined;
+  return { cursor: id(raw.cursor), notice: id(raw.notice) };
+}
+function UnknownPage() {
+  return <main className="standalone"><h1>找不到此页面</h1><p>请检查地址，或返回自己的工作台。</p><Link to="/home">返回工作台</Link></main>;
+}
+const root = createRootRoute({ component: Outlet, notFoundComponent: UnknownPage });
+const index = createRoute({ getParentRoute: () => root, path: '/', component: () => <Replace to="/login" /> });
+const signIn = createRoute({ getParentRoute: () => root, path: 'login', validateSearch: loginSearch, component: LoginRoute });
+function LoginRoute() {
+  useEffect(startSession, []);
+  const auth = useSession();
+  const { returnTo } = signIn.useSearch();
+  if (auth.state === 'active') {
+    if (PreviewConsole && auth.session.previewAdminBindingId) return <Replace to="/preview" />;
+    const sales = salesPreview && returnTo === '/sales/leads' && auth.session.role === 'sales';
+    return <Replace to={sales ? '/sales/leads' : returnTo === '/inbox' ? '/inbox' : '/home'} />;
+  }
+  return <Suspense fallback={<main className="standalone"><Loading>正在加载登录页…</Loading></main>}><LoginScreen onLogin={login} />{workspacePreview && <a className="public-entry" href="/public/admissions">浏览公开资讯，无需登录</a>}</Suspense>;
+}
+const privateLayout = createRoute({ getParentRoute: () => root, id: 'workspace', component: ProtectedWorkspace });
+function ProtectedWorkspace() {
+  useEffect(startSession, []);
+  const auth = useSession();
+  const path = useLocation({ select: state => state.pathname });
+  if (auth.state === 'checking') return <main className="standalone"><Loading>正在核对登录身份…</Loading></main>;
+  if (auth.state === 'unavailable') return <main className="standalone"><h1>暂时无法确认登录身份</h1><Failure error={auth.error} retry={() => void refreshSession('replace')} /><Link to="/login" search={{}}>返回登录</Link></main>;
+  if (auth.state !== 'active' && auth.state !== 'verifying') {
+    const sales = salesPreview && (path === '/sales/leads' || (path.startsWith('/sales/leads/') && isSalesId(path.slice('/sales/leads/'.length))));
+    return <Replace to="/login" returnTo={sales ? '/sales/leads' : path === '/inbox' ? '/inbox' : '/home'} />;
+  }
+  const owner = auth.session.previewAdminBindingId;
+  if (path === '/preview' && (!PreviewConsole || !owner)) return <Replace to="/home" />;
+  if (PreviewConsole && owner === auth.session.bindingId && path !== '/preview') return <Replace to="/preview" />;
+  const verifying = auth.state === 'verifying';
+  return <>
+    {verifying && <main className="standalone"><Loading>正在核对登录身份…</Loading></main>}
+    <div hidden={verifying} inert={verifying}>
+      <WorkspaceProvider key={auth.session.csrfToken} session={auth.session}><WorkspaceShell /></WorkspaceProvider>
+    </div>
+  </>;
+}
+const home = createRoute({ getParentRoute: () => privateLayout, path: 'home', component: Home });
+const preview = createRoute({ getParentRoute: () => privateLayout, path: 'preview', component: () => PreviewConsole
+  ? <Suspense fallback={<Loading>正在打开预览台…</Loading>}><PreviewConsole /></Suspense>
+  : <Replace to="/home" /> });
+const inbox = createRoute({ getParentRoute: () => privateLayout, path: 'inbox', validateSearch: inboxSearch, component: InboxRoute });
+function InboxRoute() { const { cursor, notice } = inbox.useSearch(); return <Inbox cursor={cursor} notice={notice} />; }
+
+const salesLayout = createRoute({ getParentRoute: () => privateLayout, id: 'sales-workspace', component: SalesBoundary });
+const salesList = createRoute({ getParentRoute: () => salesLayout, path: 'sales/leads', validateSearch: parseSalesSearch, component: SalesListRoute });
+const salesDetail = createRoute({ getParentRoute: () => salesLayout, path: 'sales/leads/$leadId', validateSearch: parseSalesSearch, component: SalesDetailRoute });
+
+function SalesBoundary() {
+  const { session } = useWorkspace();
+  if (!SalesAreaView || session.role !== 'sales') return <section className="panel">
+    <h1>{!SalesAreaView ? '当前环境未开放销售工作台' : '当前身份无法访问销售获客'}</h1>
+    <p>你仍可返回当前身份的工作台。</p><Link to="/home">返回工作台</Link>
+  </section>;
+  return <Suspense fallback={<Loading>正在打开销售工作区…</Loading>}><SalesAreaView /></Suspense>;
+}
+function SalesListRoute() {
+  const search = salesList.useSearch({ select: parseSalesSearch });
+  return SalesListView && <SalesListView search={search} />;
+}
+function SalesDetailRoute() {
+  const { leadId } = salesDetail.useParams();
+  const search = salesDetail.useSearch({ select: parseSalesSearch });
+  if (!isSalesId(leadId)) return <section className="panel"><h1>无效的客户链接</h1><Link to="/sales/leads" search={search}>返回获客列表</Link></section>;
+  return SalesDetailView && <SalesDetailView key={leadId} id={leadId} search={search} />;
+}
+// Each workflow is a real router match (including deep reloads). Only explicitly supported links carry a resource selector.
+const portalSearch = (raw: Record<string,unknown>) => {
+  const clean: Record<string,string> = {};
+  for (const key of ['student','studentId','delivery','deliveryId','teacherId','advisorId','departmentId','majorId','contractId','resourceId','sourceId','claimId','payeeId','material','resource','cursor','sourcesAfter','claimsAfter']) {
+    if (isSalesId(raw[key])) clean[key] = raw[key];
+  }
+  const enums: Record<string,readonly string[]> = {scope:['student','teacher','department'], alert:['near','overdue','none'], progress:['ongoing','done'], assignment:['missing'],
+    kind:['paper','portfolio','competition','patent','writing','interview','other'], payment:['1']};
+  for (const [key,values] of Object.entries(enums)) if (typeof raw[key] === 'string' && values.includes(raw[key])) clean[key] = raw[key];
+  for (const key of ['classType','cohort']) if (typeof raw[key] === 'string' && raw[key].length <= 128) clean[key] = raw[key];
+  if (typeof raw.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(raw.month)) clean.month = raw.month;
+  else if (typeof raw.year === 'string' && /^\d{4}$/.test(raw.year)) clean.year = raw.year;
+  return clean;
+};
+const privatePages = pages.filter(page => !page.anonymous).map(page => createRoute({
+  getParentRoute: () => privateLayout, path: page.path.slice(1), validateSearch: portalSearch, component: () => <PrivateScreen page={page}/>,
+}));
+const publicPages = pages.filter(page => page.anonymous).map(page => createRoute({
+  getParentRoute: () => root, path: page.path.slice(1), component: () => <PublicScreen page={page}/>,
+}));
+export const router = createRouter({
+  routeTree: root.addChildren([index, signIn, ...publicPages, privateLayout.addChildren([home, preview, inbox, salesLayout.addChildren([salesList, salesDetail]), ...privatePages])]),
+  search: { strict: true },
+  defaultPreload: false,
+  // Decimal cursors may exceed JS integer precision; do not parse query values as JSON.
+  parseSearch: raw => Object.fromEntries(new URLSearchParams(raw)),
+  stringifySearch: values => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(values)) if (typeof value === 'string') query.set(key, value);
+    return query.size ? `?${query}` : '';
+  },
+});
+declare module '@tanstack/react-router' { interface Register { router: typeof router } }

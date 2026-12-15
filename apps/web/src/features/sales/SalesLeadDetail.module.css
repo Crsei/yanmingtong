@@ -1,0 +1,48 @@
+.drawer { --space: clamp(15px, 2vw, 24px); position: fixed; inset: 0 0 0 auto; z-index: 51; display: flex; flex-direction: column; width: min(720px,100vw); height: 100dvh; background: var(--surface); color: var(--ink); box-shadow: -8px 0 28px #15213a18; overflow-wrap: anywhere; line-height: 1.5; font-size: 14px; }
+.drawer h1 { font-size: 18px; font-weight: 700; margin: 0; min-width: 0; }
+.drawer h2 { font-size: 16px; font-weight: 650; margin: 0; scroll-margin-top: 18px; }
+.drawer h3 { margin: 0; font-size: 15px; }
+.top { flex: none; padding: 14px var(--space) 0; }
+.top :global(.biz-tabs) { margin: 12px 0 0; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; border: 0; gap: 22px; }
+.top :global(.biz-tabs) > button { flex: none; padding: 12px 2px; }
+.top :global(.biz-tabs) > button:not([aria-pressed=true]) { color: var(--portal-subtle, var(--muted)); }
+.top :global(.sales-dialog-title) > :global(.badge) { flex: none; }
+.body { min-height: 0; flex: 1; padding: 0 var(--space); overflow: auto; overscroll-behavior: contain; }
+.body > section { padding-block: 22px; border-bottom: 1px solid var(--line); }
+.body :global(.sales-facts) { margin-top: 18px; gap: 16px 20px; }
+.body :global(.sales-facts) dd { display: flex; align-items: center; font-size: 13px; min-height: 38px; border-color: #d4dff4; }
+.body :global(.sales-facts) dt { color: #53678f; font-size: 12px; }
+.body :global(.sales-panel):first-child :global(.sales-facts) > div:nth-child(2) dd { color: #456399; background: #eff3ff; }
+.body :global(.panel-heading) :global(.sales-note) { margin-inline-start: auto; }
+.body :global(.badge) { max-width: 100%; white-space: normal; }
+.body :global(.panel-heading) { margin-bottom: 12px; }
+.drawer :global(.pager) { align-items: center; flex-wrap: wrap; }
+.footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; border-top: 1px solid #e5ebfa; background: #eef3ff; padding: 16px var(--space) max(env(safe-area-inset-bottom),16px); }
+.footer > :first-child { margin-right: auto; font-size: 12px; }
+.ids { margin-top: 14px; font-size: 13px; }
+.ids summary { cursor: pointer; color: var(--primary); }
+.form { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; border: 1px solid var(--line); border-radius: 8px; padding: clamp(12px, 2vw, 20px); margin: 14px 0 20px; }
+.form > p, .review p { margin: 0; }
+.form textarea { width: 100%; }
+.form small { grid-column: 1/-1; }
+.form :global(.sales-actions) { justify-content: flex-end; }
+.review { display: grid; justify-items: start; gap: 8px; border-left: 3px solid #b06c20; padding: 8px 12px; background: #fff7e9; color: #6b3d13; }
+.records { list-style: none; padding: 0; margin: 0; }
+.records li { padding: 12px 0; border-top: 1px solid var(--line); }
+ol.records li { position: relative; border-top: 0; padding: 12px 0 22px 25px; }
+ol.records li:not(:last-child)::after { content: ''; position: absolute; top: 25px; left: 6px; height: 100%; width: 1px; background: #dce5f5; }
+ol.records li::before { content: ''; position: absolute; z-index: 1; left: 2px; top: 20px; border-radius: 50%; width: 9px; height: 9px; background: #b9c8e5; }
+ol.records li:first-child::before { background: var(--primary); }
+.records p { margin: 6px 0; }
+.note { white-space: pre-wrap; color: #535b70; font-size: 13px; }
+.recordHeading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.recordHeading span:not(:global(.badge)), .recordHeading time, .records small { color: var(--muted); font-size: 12px; }
+.recordHeading time { margin-inline-start: auto; }
+.receipt { margin: 0; padding: 8px var(--space); color: #176849; background: #eefaf5; }
+@media (max-width: 430px) {
+  .footer { gap: 6px; padding-block: 10px; }
+  .footer > :first-child { width: 100%; min-height: 24px; }
+  .recordHeading time { margin-inline-start: 0; }
+  .drawer h1 { font-size: 16px; }
+  .drawer :global(.sales-facts) { grid-template-columns: minmax(0,1fr); }
+}

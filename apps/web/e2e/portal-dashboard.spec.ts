@@ -1,0 +1,52 @@
+import { expect, test } from '@playwright/test';
+import type { Session, components } from '@yanmingtong/api-client';
+import { loginPortal, portalEnv, portalHeaders, portalPhoto, signedDelivery } from './portal-fixture';
+
+test('@portal 部门规则决定临期窗口，教务能从真实工作台下钻并查找入口', async ({ page }) => {
+  const { deliveryId } = await signedDelivery(page, 'paper');
+  const session: Session = await (await page.request.get('/api/v1/me')).json();
+  const path = `/api/v1/academic/deliveries/${deliveryId}`;
+  const delivery: components['schemas']['B2Delivery'] = await (await page.request.get(path)).json();
+  // Earlier journeys create deliveries for tomorrow. Today's real task must sort first.
+  const update = await page.request.patch(path, { headers: portalHeaders(session),
+    data: { expectedVersion: delivery.version, deadline: new Date().toISOString().slice(0, 10) } });
+  expect(update.status()).toBe(200);
+  await page.reload();
+  const main = page.getByRole('main');
+  const near = main.getByRole('region', { name: '临近截止交付' });
+  await expect(near.getByRole('heading')).toContainText('未来 3 天交付');
+  await expect(near).toContainText('验收教师');
+  await expect(near).toContainText('今日到期');
+  await expect(near).not.toContainText('128.75');
+  await expect(main).toContainText('仅E2EA学生与服务');
+  await portalPhoto(page, 'academic-upcoming');
+  const link = near.locator(`a[href="/academic/deliveries/${deliveryId}"]`);
+  await link.click();
+  await expect(main.getByRole('heading', { name: '交付详情' })).toBeVisible();
+  await page.getByRole('button', { name: '搜索工作台入口' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('searchbox').fill('财务');
+  await expect(dialog.getByRole('link')).toHaveCount(0);
+  await dialog.getByRole('searchbox').fill('分配');
+  await dialog.getByRole('link', { name: '人员分配' }).press('Enter');
+  await expect(main.getByLabel('负责教师')).toHaveValue('unassigned');
+  const assigned = main.locator(`a[href="/academic/deliveries/${deliveryId}"]`);
+  await expect(assigned).toHaveCount(0);
+  await portalPhoto(page, 'assignment-missing');
+  await main.getByRole('button', { name: '查看服务人员' }).click();
+  await expect(main.getByRole('button', { name: '专业学管' })).toHaveAttribute('aria-pressed', 'true');
+  await portalPhoto(page, 'assignment-advisor');
+  await main.getByRole('button', { name: '论文', exact: true }).click();
+  await main.getByLabel('查找服务人员').fill(portalEnv('E2E_TEACHER_BINDING'));
+  await expect(assigned).toBeVisible();
+  await main.getByRole('button', { name: '竞赛', exact: true }).click();
+  await expect(assigned).toHaveCount(0);
+  await portalPhoto(page, 'assignment-competition');
+  await page.getByRole('navigation', { name: '工作台导航' }).getByRole('link', { name: '学管监管' }).click();
+  await expect(main.getByLabel('查找未跟进名单中的学生')).toBeVisible();
+  await portalPhoto(page, 'academic-supervision');
+  await loginPortal(page, 'otherAcademic');
+  await expect(main.getByRole('heading', { name: '本部门尚未发布履约规则' })).toBeVisible();
+  await expect(main).not.toContainText('验收教师');
+  await expect(main.getByRole('link', { name: '查看入学规划' })).toBeVisible();
+});

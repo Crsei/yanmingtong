@@ -1,0 +1,65 @@
+import { execFileSync } from 'node:child_process';
+import { expect, test } from '@playwright/test';
+import type { Session } from '@yanmingtong/api-client';
+import { loginPortal, portalEnv, portalHeaders } from './portal-fixture';
+
+// Only the launcher's disposable database has these bindings.
+test('@portal 全局预览只读，切换部门轮换会话，普通账号与撤销授权均不能沿用', async ({ page, browser }) => {
+  const sql = (input: string) => execFileSync('docker', ['exec', '-i', portalEnv('E2E_PORTAL_PG'),
+    'psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres'], { input, encoding: 'utf8' }).trim();
+  const owner = sql("SELECT id FROM role_bindings WHERE user_id=(SELECT id FROM users WHERE display_name='全局预览管理员')");
+  sql(`INSERT INTO preview_grants SELECT '${owner}',id FROM role_bindings WHERE role IN ('academic','teacher')`);
+  const route = '/api/v1/sessions/preview';
+  const me = async (): Promise<Session> => (await page.request.get('/api/v1/me')).json();
+  const ordinary = await loginPortal(page, 'director');
+  expect((await page.request.get(route)).status()).toBe(403);
+  expect((await page.request.post(route, { headers: portalHeaders(ordinary), data: { bindingId: portalEnv('E2E_TEACHER_BINDING') } })).status()).toBe(403);
+  await page.goto('/preview');
+  await expect(page).toHaveURL(url => url.pathname === '/home');
+  await expect(page.getByRole('link', { name: /切换预览/ })).toHaveCount(0);
+  await page.getByRole('button', { name: '退出登录' }).click();
+  const signIn = async () => {
+    await page.getByLabel('账号', { exact: true }).fill(portalEnv('E2E_PREVIEW_ID'));
+    await page.getByLabel('密码', { exact: true }).fill(portalEnv('E2E_PREVIEW_PASSWORD'));
+    await page.getByRole('button', { name: '登录', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '全局预览台' })).toBeVisible();
+  };
+  await signIn();
+  const root = await me();
+  const old = await browser.newContext({ storageState: await page.context().storageState(), ignoreHTTPSErrors: true });
+  const target = { bindingId: portalEnv('E2E_TEACHER_BINDING') };
+  expect((await page.request.post(route, { headers: portalHeaders(root), data: { bindingId: ordinary.bindingId } })).status()).toBe(403);
+  expect((await page.request.post(route, { headers: { Origin: portalEnv('WEB_ORIGIN') }, data: target })).status()).toBe(403);
+  await page.getByRole('button', { name: 'E2EA' }).click();
+  await page.getByRole('searchbox', { name: '搜索角色或页面' }).fill('任务中心');
+  await page.getByRole('button', { name: '任务中心' }).click();
+  await expect(page).toHaveURL(url => url.pathname === '/teaching/lessons');
+  const teacher = await me();
+  expect(teacher.bindingId).toBe(target.bindingId);
+  expect(teacher.csrfToken !== root.csrfToken).toBe(true);
+  expect(teacher.expiresAt).toBe(root.expiresAt);
+  expect((await old.request.get(portalEnv('WEB_ORIGIN') + '/api/v1/me')).status()).toBe(401);
+  await old.close();
+  const write = await page.request.post('/api/v1/uploads', { headers: portalHeaders(teacher), data: {} });
+  expect((await write.json()).code).toBe('preview_read_only');
+  await page.reload();
+  await page.getByRole('link', { name: /切换预览/ }).click();
+  await page.getByRole('button', { name: 'E2EB' }).click();
+  await page.getByRole('button', { name: '入学规划' }).click();
+  await expect(page).toHaveURL(url => url.pathname === '/academic/students');
+  const second = await me();
+  expect(second.departmentName).toBe('E2EB');
+  expect(second.role).toBe('academic');
+  expect((await page.request.get('/api/v1/teaching/me/overview')).status()).toBe(403);
+  await page.getByRole('button', { name: '退出登录' }).click();
+  await expect(page).toHaveURL(url => url.pathname === '/login');
+  expect((await page.request.get(route)).status()).toBe(401);
+  await signIn();
+  await page.getByRole('button', { name: 'E2EA' }).click();
+  await page.getByRole('button', { name: /课任老师.*进入工作台/ }).click();
+  await expect(page).toHaveURL(url => url.pathname === '/home');
+  sql(`DELETE FROM preview_grants WHERE admin_binding_id='${owner}'`);
+  await page.reload();
+  await expect(page).toHaveURL(url => url.pathname === '/login');
+  expect((await page.request.get('/api/v1/teaching/me/overview')).status()).toBe(401);
+});

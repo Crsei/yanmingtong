@@ -1,0 +1,23 @@
+.academic-library .library-shelf .teach-materials article:has(> input) { padding-right: 23px; }
+.academic-dispatch .dispatch-mode { border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; color: var(--muted); font-size: 12px; }
+.academic-dispatch .dispatch-mode[aria-pressed=true] { background: #edf4ff; color: var(--primary); border-color: #bdd7ff; }
+.academic-dispatch .teach-form fieldset { min-width: 0; }
+.academic-dispatch .teach-choices { overflow-y: auto; }
+.academic-dispatch .teach-choices + .teach-pages:not(:has(nav)), .dispatch-details .teach-pages:not(:has(nav)) { display: none; }
+.academic-dispatch .teach-pages { margin-top: 4px; }
+.academic-dispatch .teach-form [role=alert] { color: #ac392a; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.academic-dispatch .teach-submit { gap: 6px; }
+.academic-dispatch .teach-submit > span { flex-basis: 142px; }
+.academic-dispatch .dispatch-record { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-align: left; overflow: hidden; overflow-wrap: anywhere; }
+.academic-dispatch .dispatch-record:hover { color: var(--primary); }
+.academic-dispatch .table-scroll table { table-layout: fixed; }
+.academic-dispatch .table-scroll td { overflow-wrap: anywhere; vertical-align: middle; font-size: 12px; }
+.academic-dispatch .table-scroll td .text-action { font-size: 11px; min-height: 22px; }
+.academic-dispatch .table-scroll td .badge { white-space: normal; }
+.academic-dispatch .panel-heading .text-action { font-size: 12px; }
+.academic-dispatch .teach-dialog { max-width: 94vw; }
+.academic-dispatch .teach-dialog > p { margin: 14px 0; }
+.dispatch-details { margin: 18px 0; display: grid; gap: 8px; font-size: 13px; }
+.dispatch-details h3 { margin-top: 5px; font-size: 14px; }
+.dispatch-details ul, .dispatch-details p { background: #f8fafd; padding: 10px 12px; border-radius: 6px; margin: 0; overflow-y: auto; max-height: 180px; line-height: 1.7; white-space: pre-wrap; }
+.dispatch-details small { color: var(--muted); }

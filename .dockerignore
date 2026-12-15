@@ -1,0 +1,14 @@
+**
+!backend/
+!backend/**
+!infra/
+!infra/Dockerfile
+!docs/
+docs/*
+!docs/数据收集/
+docs/数据收集/*
+!docs/数据收集/研明通-分岗填报包.zip
+backend/bin/
+**/.env
+**/.env.*
+**/node_modules/

@@ -1,0 +1,220 @@
+.portal-shell .blogger-home h1 { font-size: 22px; }
+.portal-shell .blogger-page h1 { font-size: 24px; }
+.portal-shell :is(.blogger-home,.blogger-page) .page-intro > .biz-note { font-size: 12px; }
+.blogger-profile { display: flex; align-items: center; gap: 14px; margin: 34px 17px 35px; }
+.blogger-profile .portal-avatar { width: 40px; height: 40px; background: var(--primary); color: white; font-size: 13px; font-weight: 650; }
+.blogger-profile strong { margin-right: 14px; font-size: 16px; }
+.blogger-profile small, .blogger-records tbody small { display: block; margin-top: 3px; color: #706d78; font-weight: 400; font-size: 11px; }
+.blogger-home .metric-strip { margin-bottom: 20px; }
+.blogger-home .metric-item { font-size: 11px; }
+.blogger-home .metric-item:not([data-tone]):not(:hover) { color: #706d78; border-color: #e7e5ec; }
+.blogger-home .metric-item > a { min-height: 109px; padding-block: 13px; }
+.blogger-home .metric-item[data-tone=primary] small { color: #dfebff; }
+.blogger-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; margin-bottom: 22px; }
+.blogger-column { display: grid; grid-template-rows: auto 1fr; gap: 14px; min-width: 0; }
+.blogger-home .blogger-column > .panel { margin: 0; padding: 13px 15px; min-width: 0; border: 1px solid #e7e5ec; }
+.blogger-column .panel:first-child { min-height: 98px; }
+.blogger-column .panel + .panel { min-height: 267px; }
+.blogger-home .blogger-column .panel-heading { margin-bottom: 6px; }
+.blogger-home .blogger-column .panel:first-child .panel-heading { margin-bottom: 11px; }
+.portal-shell .blogger-column .panel-heading h2 { font-size: 14px; }
+.blogger-column .panel-heading small, .blogger-page-row small { font-size: 11px; color: #706d78; }
+.blogger-column .panel-heading a { font-size: 12px; }
+.blogger-home .blogger-column table { min-width: 0; table-layout: fixed; width: 100%; }
+.blogger-home .blogger-column .table-scroll table :is(th, td) { font-size: 12px; font-weight: 400; height: 34px; padding: 5px 8px; border: 0; color: #282631; background: transparent; }
+.blogger-home .blogger-column .table-scroll table thead th { font-size: 11px; color: #706d78; height: 25px; padding: 4px 8px; background: #eef3fd; }
+.blogger-column:first-child table th:first-child { width: 41%; }
+.blogger-column:first-child table th:nth-child(2) { width: 13%; }
+.blogger-column:last-child table th:first-child { width: 35%; }
+.blogger-column:last-child table th:nth-child(2), .blogger-column:last-child table th:nth-child(3) { width: 14%; }
+.blogger-home .blogger-column .table-scroll tbody tr:first-child > :is(td,th) { padding-top: 23px; }
+.blogger-home .blogger-column table td time { color: #706d78; }
+.blogger-home .blogger-column table .badge { font-size: 10px; padding: 2px 6px; white-space: nowrap; }
+.blogger-home .blogger-column table th a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; font-weight: inherit; }
+.blogger-home > .biz-notice, .blogger-page > .biz-notice { color: #2059ce; }
+.blogger-home > .biz-notice { min-height: 34px; border-radius: 4px; }
+.blogger-add { gap: 3px; white-space: nowrap; }
+.blogger-add span { font-size: 15px; font-weight: 400; }
+.blogger-page .page-heading { margin-bottom: 19px; }
+.blogger-page .page-heading > .page-intro { margin: 0; }
+.blogger-page .blogger-add { min-width: 100px; box-shadow: 0 5px 10px #2563eb36; }
+.blogger-page > .biz-notice { min-height: 42px; border: 1px solid #e2e6ef; border-radius: 10px; margin-bottom: 0; }
+.blogger-page > .blogger-records.panel { display: flex; flex-direction: column; padding: 10px 15px 36px; margin-top: 19px; border: 1px solid #e7e5ec; min-height: 580px; }
+.blogger-page > .blogger-leads.panel { margin-top: 12px; padding-top: 16px; padding-bottom: 30px; min-height: 652px; }
+.blogger-page .blogger-records .biz-tabs { margin: 0; border: 0; }
+.blogger-page .biz-tabs > button { min-height: 43px; color: #706d78; }
+.blogger-page .biz-tabs > button[aria-pressed=true] { color: var(--primary); }
+.blogger-page .blogger-filters { align-items: center; gap: 8px; margin: 12px 0 13px; }
+.blogger-page .blogger-leads .blogger-filters { margin: 0 0 15px; }
+.blogger-page .blogger-filters :is(input[type=search],select) { flex: none; height: 34px; padding: 6px 10px; font-size: 12px; max-width: 100%; text-overflow: ellipsis; border-color: #e7e5ec; }
+.portal-shell .blogger-page .blogger-filters input[type=search] { width: 220px; padding-left: 32px; background: white url('/workspace/Search.svg') no-repeat 11px center / 13px; }
+.blogger-page .blogger-filters select { width: 90px; }
+.blogger-page .blogger-leads .blogger-filters select { width: 86px; background-color: #f8f7f6; }
+.portal-shell .blogger-page .blogger-leads .blogger-filters input[type=search] { width: 200px; background-color: #f8f7f6; }
+.blogger-page .blogger-filters .text-action { font-size: 12px; padding-inline: 6px; }
+.blogger-page .blogger-filters .blogger-new-draft { min-height: 34px; padding: 5px 12px; margin-left: auto; color: var(--primary); border-color: #cbd6e9; font-size: 12px; }
+.blogger-page .blogger-records .table-scroll { margin-inline: -14px; max-width: none; overflow-x: auto; }
+.blogger-records table { width: 100%; min-width: 880px; table-layout: fixed; }
+.blogger-records .table-scroll table :is(th,td) { padding: 6px 12px; border: 0; font-size: 12px; overflow-wrap: anywhere; }
+.blogger-records .table-scroll table thead th { height: 35px; padding-block: 7px; background: #eef3fd; color: #706d78; font-size: 11px; font-weight: 400; white-space: nowrap; }
+.blogger-records .table-scroll table :is(th,td):first-child { padding-left: 26px; }
+.blogger-records .table-scroll table tbody :is(th, td) { height: 52px; vertical-align: middle; color: #282631; background: transparent; font-weight: 400; }
+.blogger-records .table-scroll table tbody tr:is(:hover,:focus-within) { background: #f8f9fc; }
+.blogger-records table td time { font-size: inherit; white-space: nowrap; }
+.blogger-records table .badge:not([data-tone]), .blogger-column .badge:not([data-tone]) { background: #f6f5f3; color: #706d78; }
+.blogger-leads .table-scroll table thead th { background: #f8f7f6; }
+.blogger-leads .table-scroll table tbody th:has(small) { height: 64px; font-weight: 600; }
+.blogger-leads table th:first-child { width: 15%; }
+.blogger-leads table th:nth-child(2) { width: 8%; }
+.blogger-leads table th:nth-child(3) { width: 9%; }
+.blogger-leads table th:nth-child(4) { width: 10%; }
+.blogger-leads table th:nth-child(5) { width: 18%; }
+.blogger-leads table th:nth-child(6) { width: 18%; }
+.blogger-leads table th:nth-child(7) { width: 13%; }
+.blogger-publications table th:first-child { width: 9%; }
+.blogger-publications table th:nth-child(2) { width: 12%; }
+.blogger-publications table th:nth-child(3) { width: 18%; }
+.blogger-publications table th:nth-child(4) { width: 16%; }
+.blogger-publications table th:nth-child(5) { width: 28%; }
+.blogger-publications .blogger-url, .blogger-draft .blogger-url { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #18213a; }
+.blogger-link-mark { display: inline-block; vertical-align: -2px; margin-right: 7px; color: #637798; }
+.blogger-publications [data-draft=true] { background: #f8f7f6; }
+.blogger-drafts { margin: 0; padding: 0; list-style: none; }
+.blogger-drafts li > span:first-child { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.blogger-drafts li .badge { font-size: 10px; padding: 1px 5px; }
+.blogger-publications .table-scroll .blogger-drafts .text-action { margin-left: 10px; min-height: 22px; font-size: 11px; }
+.blogger-page-row, .blogger-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.blogger-page-row { margin-top: auto; justify-content: space-between; padding-top: 16px; }
+.blogger-records .blogger-page-row .pager { display: flex; gap: 6px; margin: 0; }
+.blogger-page-row .pager button { min-width: 32px; min-height: 32px; padding: 5px 9px; border: 1px solid #e7e5ec; border-radius: 5px; font-size: 12px; }
+.blogger-page-row .pager button:hover:not(:disabled) { border-color: var(--primary); }
+.blogger-page-row .pager button[aria-current=page] { background: var(--primary); color: white; border-color: var(--primary); }
+.blogger-rule { margin: 12px 0 0; font-size: 11px; color: #706d78; }
+.blogger-rule .badge { font-size: 10px; }
+.blogger-leads .blogger-rule { margin-top: 24px; }
+.blogger-receipt { color: #26735c; margin: 12px 0; }
+
+.blogger-overlay { position: fixed; inset: 0; z-index: 30; background: rgb(23 39 75 / 54%); }
+.blogger-dialog {
+  position: fixed;
+  z-index: 31;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 10px;
+  padding: 24px;
+  background: white;
+  color: #282631;
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: 0 16px 60px #0f172a21;
+}
+.blogger-dialog > h2, .blogger-draft-heading h2 { display: flex; align-items: center; gap: 9px; font-size: 18px; margin: 0; }
+.blogger-dialog > h2 { margin-bottom: 20px; padding: 0 32px 17px 0; border-bottom: 1px solid #eef3fd; }
+.blogger-dialog h2 small { color: #706d78; font-size: 12px; font-weight: 400; }
+.blogger-close { position: absolute; right: 16px; top: 18px; width: 32px; height: 32px; font-size: 20px; color: #706d78; border-radius: 6px; }
+.blogger-close:hover, :is(.blogger-drawer,.blogger-draft) .blogger-close { background: #f6f5f3; }
+.blogger-dialog fieldset { min-width: 0; padding: 0; border: 0; margin: 23px 0; }
+.blogger-dialog .biz-fields, .blogger-details { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.portal-shell .blogger-dialog .biz-fields > label, .portal-shell .blogger-dialog .biz-field { gap: 7px; font-size: 13px; font-weight: 400; color: #282631; }
+.blogger-dialog label:has(:required) { position: relative; }
+.blogger-dialog label:has(:required)::before { content: '*'; position: absolute; left: -9px; top: 0; color: #c43439; }
+.portal-shell .blogger-dialog :is(input:not([type=checkbox]):not([type=radio]), select, textarea), .blogger-details dd { min-width: 0; max-width: 100%; min-height: 42px; font-weight: 400; border-radius: 6px; border-color: #e7e5ec; text-overflow: ellipsis; }
+.portal-shell .blogger-dialog input[aria-invalid=true]:not([type=checkbox]):not([type=radio]) { border-color: #df3d42; outline-color: #f7c3c6; }
+.blogger-dialog #blogger-price-error { color: #b72028; }
+.blogger-dialog.blogger-view { min-height: min(602px, calc(100dvh - 32px)); }
+.blogger-view .biz-notice { min-height: 44px; margin: 0 0 18px; }
+.blogger-details { margin: 0 0 22px; }
+.blogger-details dd { margin: 7px 0 0; padding: 10px 11px; border: 1px solid #e7e5ec; background: #f6f5f3; color: #706d78; }
+.blogger-wide { grid-column: 1 / -1; min-width: 0; }
+.blogger-dialog .blogger-footer { margin: 24px -24px -8px; padding: 15px 24px 0; justify-content: flex-end; gap: 12px; border-top: 1px solid #e7e5ec; }
+.blogger-dialog .blogger-footer button { min-height: 40px; padding-inline: 16px; }
+.blogger-dialog.blogger-drawer { width: min(526px, calc(100% - 24px)); padding: 42px 34px 32px 42px; }
+.blogger-drawer > h2 { border-bottom: 0; padding: 0 32px 0 0; margin-bottom: 23px; }
+.blogger-drawer > h2::before, .blogger-draft-heading h2::before { content: ''; width: 4px; height: 20px; background: var(--primary); border-radius: 2px; }
+.blogger-drawer > h2 small { background: #eef3fd; color: #2059ce; font-size: 11px; padding: 3px 8px; border-radius: 4px; }
+.blogger-drawer .blogger-close { right: 18px; top: 24px; }
+.blogger-drawer .biz-notice, .blogger-draft-details .biz-notice { min-height: 49px; background: #f1edf8; color: #2059ce; font-size: 13px; margin: 0; }
+.blogger-drawer form { display: flex; flex-direction: column; flex: 1; }
+.portal-shell :is(.blogger-drawer,.blogger-draft) .biz-fields > label, .portal-shell .blogger-draft .biz-field { font-size: 14px; color: #18213a; gap: 8px; }
+.portal-shell .blogger-drawer .biz-fields :is(input:not([type=checkbox]), textarea) { min-height: 50px; border-color: #cbd6e9; border-radius: 8px; padding-inline: 13px; }
+.portal-shell .blogger-drawer .biz-fields input[name=account] { min-height: 60px; }
+.portal-shell .blogger-drawer .biz-fields textarea { min-height: 160px; }
+.blogger-link-input { position: relative; min-width: 0; }
+.blogger-link-input .blogger-link-mark { position: absolute; left: 13px; top: calc(50% - 7px); pointer-events: none; }
+.portal-shell .blogger-dialog.biz-page .blogger-link-input input:not([type=checkbox]) { padding-left: 35px; }
+.blogger-drawer #blogger-link-help { margin: -8px 0 16px; color: #52667e; }
+.blogger-drawer .blogger-footer { border: 0; margin: auto 0 0; padding: 10px 0 0; }
+
+.blogger-dialog.blogger-draft { width: min(1044px, calc(100% - 24px)); padding: 0 28px; }
+.blogger-draft-heading { display: flex; gap: 10px; align-items: center; padding-right: 32px; min-height: 65px; }
+.blogger-draft-heading .blogger-close { top: 17px; right: 28px; }
+.blogger-draft-form { display: grid; grid-template-columns: minmax(0, 54%) minmax(0, 1fr); min-height: min(836px, calc(100dvh - 97px)); }
+.blogger-draft-form .blogger-draft-details { margin: 0; padding: 39px 20px 28px 0; }
+.blogger-draft-details .biz-notice { min-height: 44px; }
+.blogger-draft-details > :is(.biz-field,.biz-fields) { margin-top: 24px; }
+.portal-shell .blogger-draft-form :is(input:not([type=checkbox]):not([type=file]),textarea) { min-height: 44px; border-color: #cbd6e9; padding-inline: 13px; }
+.portal-shell .blogger-draft-form :disabled:is(input, textarea) { background: #f8f7f6; color: #706d78; }
+.blogger-draft-form .blogger-url, .blogger-draft-details .biz-note { margin: 9px 0 0; font-size: 11px; }
+.blogger-materials { min-width: 0; border-left: 5px solid #e7e5ec; padding: 30px 0 28px 16px; display: flex; flex-direction: column; align-items: stretch; color: #18213a; }
+.blogger-image-heading { display: flex; align-items: center; justify-content: space-between; margin: 22px 0 8px; font-size: 14px; }
+.blogger-image-heading small { color: #52667e; font-size: 11px; }
+.blogger-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px,1fr)); align-items: start; gap: 8px; }
+.blogger-image-tile { display: grid; justify-items: center; gap: 4px; font-size: 12px; min-width: 0; }
+.blogger-image-button, .blogger-image-tile img { width: 100%; height: 72px; object-fit: contain; background: #f7f9ff; border: 1px solid #cbd6e9; border-radius: 6px; }
+.blogger-image-button { display: grid; place-content: center; color: var(--primary); font-size: 12px; }
+.blogger-image-button span { font-size: 22px; }
+.blogger-image-button:hover { border-color: var(--primary); }
+.blogger-publish-state { display: flex; gap: 6px; align-items: center; align-self: flex-start; border: 1px solid #e7e5ec; border-radius: 6px; color: #706d78; padding: 6px 12px; font-size: 12px; }
+.blogger-publish-state::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.blogger-publish-state[data-published=true] { background: #eef3fd; color: var(--primary); border-color: var(--primary); }
+.blogger-publish-tip { margin: 8px 0 0; padding: 7px 12px; background: #f6f5f3; border-radius: 6px; color: #706d78; font-size: 11px; }
+.blogger-materials h3 { font-size: 12px; font-weight: 400; color: #52667e; margin: 20px 0 6px; }
+.blogger-history { list-style: none; padding: 0; margin: 0; max-height: 125px; overflow-y: auto; }
+.blogger-history li { display: flex; gap: 12px; flex-wrap: wrap; color: #706d78; font-size: 11px; line-height: 21px; }
+.blogger-draft-footer { margin-top: auto; padding-top: 24px; }
+.blogger-draft-footer .biz-actions { margin: 12px 0 0; gap: 12px; }
+.blogger-draft-footer .biz-actions button { min-height: 44px; padding-inline: 18px; }
+.blogger-draft-footer .biz-primary { flex: 1; }
+@media (min-width: 900px) {
+  .blogger-dialog.blogger-drawer { display: flex; flex-direction: column; left: auto; right: 42px; transform: translateY(-50%); min-height: min(793px, calc(100dvh - 32px)); }
+}
+@media (max-width: 1080px) {
+  .blogger-columns { grid-template-columns: minmax(0,1fr); }
+  .blogger-column .panel + .panel { min-height: 0; }
+}
+@media (max-width: 860px) {
+  .blogger-profile { margin: 18px 0; }
+  .blogger-home .metric-item > a { min-height: 80px; }
+  .blogger-page > .blogger-records.panel { min-height: 0; padding-bottom: 20px; }
+  .blogger-page .blogger-filters select { flex: 1 1 40%; max-width: 100%; }
+  .portal-shell .blogger-page .blogger-records .blogger-filters input[type=search] { width: 100%; }
+  .blogger-draft-form { grid-template-columns: minmax(0,1fr); min-height: 0; }
+  .blogger-draft-form .blogger-draft-details, .blogger-materials { padding: 0 0 20px; border: 0; }
+  .blogger-draft-details > :is(.biz-field,.biz-fields) { margin-top: 16px; }
+}
+@media (max-width: 540px) {
+  .blogger-home .blogger-column .table-scroll table :is(th, td) { padding-inline: 3px; font-size: 11px; }
+  .blogger-column:first-child table th:first-child { width: 50%; }
+  .blogger-column:first-child table th:nth-child(2) { width: 23%; }
+  .blogger-column:last-child table th:first-child { width: 27%; }
+  .blogger-column:last-child table th:nth-child(2) { width: 15%; }
+  .blogger-column:last-child table th:nth-child(3) { width: 22%; }
+  .blogger-page .page-heading { gap: 8px; }
+  .blogger-page .page-heading .page-intro { flex: 1; min-width: 0; }
+  .blogger-page .biz-tabs { justify-content: space-between; gap: 10px; }
+  .blogger-page .blogger-filters :is(input[type=search],select), .blogger-page .blogger-filters .blogger-new-draft { min-height: 40px; }
+  .blogger-records .blogger-page-row .pager { gap: 4px; }
+  .blogger-dialog, .blogger-dialog.blogger-drawer { padding: 18px; }
+  .blogger-dialog.blogger-draft { padding: 0 18px; }
+  .blogger-dialog .biz-fields, .blogger-details { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .blogger-dialog .blogger-footer { margin: 18px 0 0; padding: 14px 0 0; }
+  .portal-shell .blogger-drawer .biz-fields textarea { min-height: 100px; }
+  .blogger-dialog .blogger-close { top: 14px; right: 10px; }
+  .blogger-dialog .blogger-draft-heading { min-height: 61px; }
+  .blogger-dialog.blogger-view { min-height: 0; }
+}

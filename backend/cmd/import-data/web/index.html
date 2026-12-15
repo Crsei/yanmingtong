@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>批量导入 · 研明通</title>
+  <link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><div class="bar"><b><span>研</span>研明通</b><span class="divide">数据管理</span><span class="local">仅限本机</span><button id="lock" hidden>锁定</button></div></header>
+<main>
+  <section id="gate" class="card" hidden>
+    <h1>接入导入工作台</h1><p>在启动导入服务的终端打开本次链接，或粘贴链接中 # 后的访问口令。此处不使用业务账号密码。</p>
+    <form id="login"><label>本次访问口令<input id="key" type="password" autocomplete="off" required></label><button class="primary">进入工作台</button></form>
+    <p id="loginError" role="alert"></p>
+  </section>
+  <div id="desk" hidden>
+    <div class="title"><h1>批量导入</h1><a href="/templates.zip" download>下载分岗填报包</a></div>
+    <nav><button id="start" aria-pressed="true">新建导入</button><button id="history" aria-pressed="false">导入记录</button></nav>
+    <div id="importer">
+      <form id="source" autocomplete="off"><fieldset>
+        <section class="card">
+          <h2>选择填报文件</h2><p>每批一个部门，截止时点和时区须一致。仅导入第 5 行起的记录，空表和示例行不计入。</p>
+          <label class="drop" id="drop">
+            <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>
+            <strong id="selection">点击选择文件，或拖到这里</strong>
+            <span>可多选 XLSX 或 ZIP · 合计不超过 128 MiB</span>
+            <input type="file" id="files" name="files" required accept=".xlsx,.zip" multiple aria-label="选择填报文件">
+          </label>
+          <p id="filenames"></p><p>有附件时，将工作簿与同级的「附件」文件夹打成 ZIP。请勿上传密码、密钥或与业务无关的个人信息。</p>
+        </section>
+        <section class="card">
+          <h2>登记经办信息</h2>
+          <div class="columns"><label>经办人<input name="operator" maxlength="128" placeholder="本次执行导入的人员" required></label><label>导入授权依据<input name="approval" maxlength="256" placeholder="填写审批单号或交接记录编号" required></label></div>
+          <details><summary>指定经办岗位（同岗多人时填写）</summary><p>填写 01「岗位授权」中的身份编号，不是工号。未指定时仅可使用本部门唯一有效的对应岗位。</p><div class="columns" id="roles"></div></details>
+          <div class="actions"><span>预检不保存业务数据或附件。</span><button class="primary" id="preview">开始预检</button></div>
+        </section>
+      </fieldset></form>
+      <p id="status" role="status" tabindex="-1" hidden></p>
+      <section id="report" class="card" hidden><div id="result"></div>
+        <form id="confirm" autocomplete="off" hidden>
+          <p>业务写入会开通已核准的岗位、登记合同与收款，并可能产生站内通知。核对留档不会重放付款、代办本人操作或上架商品。</p>
+          <div class="actions"><label>再次输入部门编码以确认<input id="department" required></label><button type="submit" id="commit" class="primary" disabled>确认整批导入</button></div>
+        </form>
+      </section>
+    </div>
+    <section class="card" id="records" hidden>
+      <div class="title"><h2 id="historyTitle">导入记录</h2><button id="back" hidden>返回批次列表</button></div>
+      <form class="find" id="query"><input id="search" aria-label="查询记录" autocomplete="off" maxlength="120"><button>查询</button></form>
+      <p id="lookup" role="status"></p><div id="list"></div>
+      <div class="pager"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div>
+    </section>
+  </div>
+</main>
+</body></html>

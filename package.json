@@ -1,0 +1,19 @@
+{
+  "name": "yanmingtong",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "engines": { "node": "24.23.0" },
+  "scripts": {
+    "dev:web": "pnpm --filter @yanmingtong/web dev",
+    "build:web": "pnpm --filter @yanmingtong/web build",
+    "build:web:sales": "pnpm --filter @yanmingtong/web build:sales",
+    "test:web:sales": "pnpm --filter @yanmingtong/web test:live sales",
+    "build:web:workspace": "pnpm --filter @yanmingtong/web build:workspace",
+    "test:web:workspace": "pnpm --filter @yanmingtong/web test:live portal",
+    "test:web:workspace-gate": "pnpm --filter @yanmingtong/web test:live portal-gate",
+    "test:web:live": "pnpm --filter @yanmingtong/web test:live",
+    "generate:go": "cd backend && go generate ./internal/httpapi",
+    "generate:ts": "pnpm --filter @yanmingtong/api-client generate",
+    "generate": "pnpm run generate:go && pnpm run generate:ts"
+  }
+}

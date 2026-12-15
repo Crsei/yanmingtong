@@ -1,0 +1,280 @@
+.finance-view { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.finance-view .metric-body strong { max-width: 100%; }
+.finance-view .metric-strip:has(> :nth-child(5)) strong { font-size: clamp(18px, 1.55vw, 24px); }
+.finance-view .money-filters, .finance-view > .biz-toolbar, .finance-view > .page-heading { margin-bottom: 16px; }
+.finance-view .money-drawer .metric-strip { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.finance-view .money-drawer .money-columns { grid-template-columns: minmax(0, 1fr); }
+.finance-view :is(.biz-toolbar, .biz-grid, .biz-fields, .panel, fieldset, .table-scroll, .biz-field, select, input, textarea) { min-width: 0; max-width: 100%; }
+.finance-view .biz-toolbar .biz-field { flex: 0 1 178px; }
+.finance-view .biz-toolbar .money-wide { flex: 1 1 290px; }
+.finance-view .biz-toolbar select { text-overflow: ellipsis; }
+.finance-view .biz-toolbar + .table-scroll, .finance-view .table-scroll + .biz-toolbar { margin-top: 18px; }
+.finance-view table { font-size: 13px; }
+.finance-view table thead th { background: #eef3fd; color: #52647b; font-weight: 500; }
+.finance-view :is(td, th) { vertical-align: middle; }
+.finance-view tbody tr:is(:hover, :focus-within), .finance-view tr[data-selected=true] { background: #f0f4ff; }
+.finance-view .money-note { display: block; margin-top: 4px; color: #706d78; font-size: 12px; font-weight: 400; }
+.finance-view .money-id { display: inline-block; max-width: 18ch; white-space: normal; overflow-wrap: anywhere; font-size: 12px; color: #586983; }
+.finance-view .money-copy { min-width: 9em; max-width: 24em; white-space: normal; overflow-wrap: anywhere; }
+.finance-view .money-value { white-space: nowrap; font-weight: 600; }
+.finance-view .money-link { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 6px 16px; border-radius: 18px; color: white; background: #2563eb; white-space: nowrap; }
+.finance-view .money-link:hover { color: white; background: #1748ba; }
+.finance-view .money-subhead { margin: 18px 0 6px; font-size: 15px; font-weight: 600; }
+.finance-view .money-filters { display: grid; gap: 12px; }
+.finance-view .money-filters .biz-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); gap: 10px; margin: 0; }
+.finance-view .money-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.finance-view .money-progress { display: flex; align-items: center; gap: 14px; }
+.finance-view .money-progress progress { height: 9px; flex: 1; width: 100%; accent-color: #2563eb; }
+.finance-view .money-stat { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 16px; border-radius: 6px; background: #eef3ff; margin: 8px 0; }
+.finance-view .money-stat[data-tone=amber] { background: #fff7e5; color: #875816; }
+.finance-view .money-stat[data-tone=green] { background: #e7f6f1; color: #11684c; }
+.finance-view .money-source { padding: 18px 0; border-bottom: 1px solid #edf0f5; }
+.finance-view .money-source:last-child { border-bottom: 0; }
+.finance-view .money-source > .page-heading { gap: 12px; }
+.finance-view .money-source > .page-heading > div { flex: 1 1 240px; }
+.finance-view .money-source form, .finance-view .money-confirm { padding: 18px; margin-top: 14px; border-radius: 8px; background: #f7f9fe; }
+.finance-view .money-confirm { display: grid; gap: 14px; }
+.finance-view .money-confirm .biz-primary { justify-self: end; }
+.finance-view .money-confirm .money-reject { background: #b64444; border-color: #b64444; }
+.finance-view .money-confirm h3, .finance-view .money-confirm p { margin: 0; }
+.finance-view .money-records { margin: 0; padding: 0; list-style: none; }
+.finance-view .money-records li { padding: 12px 0; border-bottom: 1px solid #edf0f5; }
+.finance-view .money-records li:last-child { border: 0; }
+.finance-view .money-drawer { box-sizing: border-box; margin: 0 0 0 auto; border: 0; width: min(680px, 100%); max-width: 100%; height: 100dvh; max-height: 100dvh; padding: 24px; color: #282631; overflow: auto; }
+.finance-view .money-drawer::backdrop { background: rgb(22 36 74 / 54%); }
+.finance-view .money-drawer > .page-heading { margin-bottom: 24px; }
+.finance-view .money-drawer h2 { margin: 0; font-size: 19px; }
+@media (max-width: 820px) {
+  .finance-view .money-columns { grid-template-columns: minmax(0, 1fr); }
+  .finance-view .biz-toolbar .biz-field { flex: 1 1 145px; }
+  .finance-view .biz-toolbar .money-wide { flex-basis: 100%; }
+  .finance-view .money-source form, .finance-view .money-confirm, .finance-view .money-drawer { padding: 14px; }
+}
+
+/* Payroll also imports finance.css. These layouts belong to the finance routes. */
+.money-workspace .money-tail { margin-inline-start: auto; }
+.money-workspace .biz-tabs { gap: 30px; margin-bottom: 20px; border-color: #e3eaf5; }
+.money-workspace .biz-tabs > :is(a,button) { padding: 7px 1px; font-size: 14px; color: #666a78; }
+.money-workspace .biz-tabs :is([aria-current=page],[aria-pressed=true]) { color: #174bf1; }
+.money-workspace .biz-toolbar .money-wide { flex: 0 1 320px; }
+.money-workspace .biz-toolbar :is(.text-action,.money-tail) { align-self: center; }
+.money-workspace .panel-heading :is(.biz-note,.biz-actions) { margin-block: 0; }
+.money-workspace .panel-heading .biz-primary { box-shadow: 0 4px 10px #1b4ee532; }
+.money-workspace .table-scroll thead th { background: #f5f7fb; color: #556783; padding: 10px 12px; }
+.money-workspace .table-scroll thead th:first-child { border-radius: 7px 0 0 7px; }
+.money-workspace .table-scroll thead th:last-child { border-radius: 0 7px 7px 0; }
+.money-workspace .table-scroll tbody :is(td,th) { height: 48px; border-color: #eef2f8; }
+.money-workspace .table-scroll tr[data-selected=true] { background: #edf2ff; }
+.money-workspace .table-scroll td:has(> .badge), .money-workspace .table-scroll .text-action { white-space: nowrap; }
+.money-workspace .table-scroll td:has(> details) { min-width: 9em; }
+.money-workspace .table-scroll summary { color: #536681; margin-top: 3px; }
+.money-workspace .table-scroll tbody :is(a,.text-action):hover { text-decoration: underline; }
+.money-workspace .pager { justify-content: end; margin-block: 18px 0; }
+.money-workspace .pager .button { color: #2254cd; border-color: #dce5f6; }
+.money-workspace .money-total { padding: 12px 0; border-bottom: 1px solid #e4eaf3; font-size: 13px; }
+.money-workspace .money-payment, .money-workspace .money-directory-pager {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  font-size: 12px; color: #5a6d86;
+}
+.money-workspace .money-directory-pager { margin-top: 18px; }
+.money-workspace .money-directory-pager .pager { margin: 0; }
+.money-workspace .money-payment .money-progress { flex: 0 1 360px; color: #996019; }
+.money-workspace .money-payment .money-progress[data-complete=true] { color: #147453; }
+.money-workspace .money-selection { margin: 10px 0; color: #2554b5; font-size: 12px; }
+.money-workspace[data-money-screen=receipts] fieldset.biz-fields { align-items: end; }
+.money-workspace[data-money-screen=receipts] fieldset .biz-upload { margin: 0; }
+.money-workspace[data-money-screen=receipts] fieldset details { align-self: center; }
+.money-workspace .money-book-form { margin-top: 16px; padding: 16px 20px; background: white; border-radius: 8px; }
+.money-workspace .money-book-form summary { font-weight: 600; color: var(--primary); }
+.money-workspace .money-book-form .panel { padding: 10px 0; }
+.money-workspace .money-book-form .panel-heading { display: none; }
+.money-workspace .money-progress { min-width: 128px; gap: 12px; color: #2053de; }
+.money-workspace .money-progress progress {
+  appearance: none; height: 7px; min-width: 68px; border: none; border-radius: 8px;
+  background: #edf3ff; overflow: hidden; color: inherit;
+}
+.money-workspace .money-progress progress::-webkit-progress-bar { background: #edf3ff; }
+.money-workspace .money-progress progress::-webkit-progress-value { border-radius: 8px; background: currentColor; }
+.money-workspace .money-progress progress::-moz-progress-bar { border-radius: 8px; background: currentColor; }
+.money-workspace .money-progress strong { font-size: 12px; font-weight: 500; }
+.money-workspace .metric-strip { gap: 12px; margin-bottom: 20px; }
+.money-workspace .metric-item { color: #696e7c; border-color: #e3ebf8; }
+.money-workspace .metric-item[data-tone=primary] { color: white; background-color: #194bee; }
+.money-workspace .metric-body { min-height: 102px; padding: 12px 14px; }
+.money-workspace .metric-strip:has(> :nth-child(5)) strong { font-size: clamp(19px,1.75vw,26px); }
+.money-workspace .money-link { min-height: 26px; padding: 3px 18px; font-size: 13px; background: #184cf2; }
+.money-workspace .money-dialog, .money-workspace .money-drawer {
+  color: var(--ink); border: 0; border-radius: 8px; padding: 24px; background: white;
+  overflow: auto; overscroll-behavior: contain;
+}
+.money-workspace .money-dialog { width: min(694px,calc(100% - 28px)); max-height: calc(100dvh - 32px); margin: auto; }
+.money-workspace .money-dialog[data-layout=compact] { width: min(510px,calc(100% - 28px)); padding: 17px; }
+.money-workspace .money-dialog .panel { padding: 0; margin: 0; }
+.money-workspace .money-dialog :is(.biz-facts,.biz-fields) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.money-workspace .money-dialog .biz-fields :is(label:has(textarea),button) { grid-column: 1 / -1; }
+.money-workspace .money-drawer { width: min(720px,100%); }
+.money-workspace .money-drawer .metric-body { min-height: 126px; padding: 16px 22px; }
+.money-workspace .money-dialog::backdrop, .money-workspace .money-drawer::backdrop { background: rgb(20 35 73 / 57%); }
+.money-workspace dialog .page-heading { margin-bottom: 14px; }
+.money-workspace dialog .page-heading h2 { flex: 1; margin: 0; font-size: 17px; }
+.money-workspace .money-close { width: 32px; height: 32px; border-radius: 6px; color: #676c7a; font-size: 22px; }
+.money-workspace .money-close:hover { background: #f0f4fe; }
+@media (max-width: 820px) {
+  .money-workspace .money-drawer, .money-workspace .money-dialog { padding: 14px; }
+  .money-workspace .biz-tabs { gap: 18px; }
+  .money-workspace .metric-strip { gap: 9px; }
+  .money-workspace .metric-body, .money-workspace .money-drawer .metric-body { min-height: 92px; padding: 10px; }
+  .money-workspace .table-scroll table { min-width: max(100%,490px); }
+  .money-workspace .money-dialog :is(.biz-fields,.biz-facts) { grid-template-columns: minmax(0,1fr); }
+}
+
+/* Department reports share a single applied scope, including the directory. */
+.management { --report-blue: #194bf6; --report-line: #e1e9fa; --report-muted: #617595; }
+.management-title, .management-actions, .management-actions nav, .management-person, .management-footer {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0;
+}
+.management-title { justify-content: space-between; margin-bottom: 14px; }
+.management .management-title .page-intro { margin: 0; }
+.management-actions { font-size: 12px; }
+.management-actions nav { margin-left: 8px; }
+.management .management-actions nav a[aria-current] { color: var(--ink); font-weight: 600; }
+.management .money-range { margin-bottom: 16px; }
+.management .money-dimensions { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)) auto; gap: 10px; }
+.management .money-personnel .money-dimensions { grid-template-columns: repeat(6,minmax(0,1fr)); margin-top: 12px; }
+.management .biz-field:is(.management-search,.management-teacher), .management .money-range .biz-field {
+  display: flex; gap: 5px; align-items: center; min-height: 38px; white-space: nowrap; padding: 0 10px;
+  border: 1px solid var(--report-line); border-radius: 6px; background: white; color: #282631; font-weight: 400;
+}
+.management-actions .biz-field { width: 174px; }
+.management-actions .management-search { width: 198px; }
+.management .money-range .biz-field:focus-within, .management .management-search:focus-within { outline: 2px solid #b4c8ff; }
+.portal-shell .money-workspace .management .biz-field :is(input:not([type=checkbox]):not([type=radio]),select) {
+  flex: 1; min-height: 34px; padding: 0; border: 0; outline: none; text-overflow: ellipsis; font-size: 12px;
+}
+.management .money-range .biz-primary { min-height: 36px; padding-inline: 12px; }
+.management .management-teacher label { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; position: relative; }
+.management-teacher label span { position: absolute; inset-inline: 29px 0; background: white; text-overflow: ellipsis; overflow: hidden; pointer-events: none; }
+.management-teacher label:focus-within span { display: none; }
+.management .money-range .management-teacher { padding-right: 0; gap: 0; }
+.management-teacher button { display: grid; width: 34px; height: 34px; flex: none; place-items: center; color: #777481; }
+.management-teacher button::after { content: ''; width: 7px; height: 7px; transform: rotate(45deg); border: solid currentColor; border-width: 0 1.5px 1.5px 0; margin-top: -3px; }
+.management-teacher button[aria-expanded=true]::after { transform: rotate(225deg); }
+.management-picker { padding: 12px 18px; margin-top: 10px; border: 1px solid var(--report-line); background: white; border-radius: 8px; }
+.management > .metric-strip .metric-body { padding: 10px 13px 7px; gap: 6px; min-height: 102px; }
+.management > .metric-strip .metric-item { border-color: var(--report-line); }
+.management > .metric-strip .metric-item strong { letter-spacing: -.025em; }
+.management .management-quality > .panel { padding: 22px 26px 24px; margin: 0; }
+.management .management-quality > .panel + .panel { margin-top: 26px; }
+.management .management-quality + .panel { margin-top: 22px; }
+.management .management-quality .panel-heading { margin-bottom: 16px; }
+.management .management-quality .panel-heading .biz-note, .management-footer { color: var(--report-muted); font-size: 11px; }
+.management-quality .table-scroll table { color: #172a4d; }
+.management-quality .table-scroll thead th { color: #576d90; height: 40px; font-size: 11px; }
+.management-quality .table-scroll tbody :is(td,th) { height: 46px; font-size: 13px; }
+.management-quality .table-scroll td:has(.money-progress) { width: 31%; }
+.management-quality .money-progress { gap: 22px; max-width: 320px; color: var(--report-blue); }
+.management-quality .money-progress strong { color: var(--report-muted); }
+.management-quality .badge { border-radius: 4px; padding: 3px 7px; }
+.management-quality .badge[data-tone=red] { background: #fcebea; color: #bc3f3c; }
+.management-quality .badge[data-tone=amber] { background: #fcf4e6; color: #a86413; }
+.management-quality > .panel:first-child { padding-top: 30px; }
+.management-quality > .panel:first-child .panel-heading { margin-bottom: 24px; }
+.management-quality > .panel:first-child .table-scroll thead th { height: 34px; padding-block: 6px; border-radius: 0; background: #eef3ff; }
+.management-quality > .panel:first-child .table-scroll tbody :is(td,th) { height: 56px; }
+.management-rules { margin-top: 26px; color: var(--report-muted); font-size: 12px; }
+.management-rules summary { cursor: pointer; width: fit-content; padding-block: 6px; color: #47629c; }
+.management-rules dl { margin-top: 6px; }
+.management-rules dl div { display: flex; align-items: baseline; gap: 28px; padding: 10px 12px; border-bottom: 1px solid #f1f4fa; }
+.management-rules dt { flex: 0 0 7em; color: #30466c; }
+.management-quality > .panel:nth-child(2) { border-color: var(--report-line); }
+.management-follow-summary { margin: -6px 0 8px; font-size: 12px; color: #283650; }
+.management-footer { justify-content: space-between; margin-top: 18px; }
+.management-quality > .panel:nth-child(3) .table-scroll thead th, .management-week-details .table-scroll thead th {
+  height: 46px; border-radius: 0; background: #f5f4f1;
+}
+.management-quality > .panel:nth-child(3) .table-scroll tbody :is(td,th) { height: 76px; font-weight: 600; }
+.management-quality > .panel:nth-child(3) .table-scroll td:has(.money-progress) { width: 17%; }
+.management-quality > .panel:nth-child(3) .money-progress { gap: 8px; }
+.management-quality > .panel:nth-child(3) .badge { font-weight: 400; }
+.management > .money-personnel { min-height: calc(100dvh - 190px); padding: 18px 26px 26px; margin-top: 28px; }
+.management .money-personnel .biz-tabs { border-bottom: 0; }
+.management .biz-tabs > button { color: var(--report-muted); font-size: 13px; }
+.management .biz-tabs > [aria-pressed=true] { color: var(--report-blue); border-color: currentColor; }
+.management .management-kinds { gap: 32px; margin-bottom: 20px; }
+.management .management-kinds > button { padding: 6px 4px 12px; border-width: 0 0 3px; }
+.management .management-kinds > button:last-child { margin-left: auto; }
+.management .money-names { gap: 26px; margin: 16px 0 24px; border: 0; }
+.management .money-names > button { padding: 4px 0; min-height: 30px; color: #696773; }
+.management-person { margin: 0 0 16px; gap: 20px; font-size: 13px; }
+.management-person strong { font-size: 15px; color: #1f2b45; }
+.management .management-person .money-link { background: var(--report-blue); }
+.management .money-personnel .table-scroll tbody :is(th,td) { height: 46px; }
+.management .money-personnel .table-scroll a[download] { text-decoration: underline; }
+.management .money-personnel .table-scroll thead th { height: 40px; font-size: 11px; background: #f7f8fa; }
+.management .money-drawer, .management .money-dialog { padding: 12px 24px 24px; }
+.management dialog > .page-heading { margin: 0 -24px 16px; padding: 0 18px 10px 24px; border-bottom: 1px solid #e6e8f1; }
+.management dialog > .page-heading h2 { font-size: 17px; }
+.management dialog:has(> .money-week) > .page-heading { margin-bottom: 0; }
+.management dialog:has(> .money-week) .biz-tabs { gap: 24px; margin-bottom: 0; }
+.management dialog:has(> .money-week) .biz-tabs button { padding: 12px 0; }
+.management .money-week { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin: 24px 0 20px; font-size: 11px; color: #656370; }
+.management .money-week > strong { display: grid; place-items: center; width: 76px; height: 76px; border-radius: 50%; }
+.management .money-week > strong span { display: grid; place-items: center; background: white; width: 70px; height: 70px; border-radius: 50%; font-size: 15px; color: #2563ff; }
+.management .money-week b { margin-right: 10px; color: var(--ink); font-size: 16px; }
+.management .money-week div strong { display: block; font-size: 24px; color: var(--ink); }
+.management .money-week div:last-child strong { color: #2563ff; }
+.management-week-details h3 { margin: 18px 0 14px; font-size: 15px; font-weight: 700; }
+.management-week-details .biz-note { margin-top: 22px; }
+.management dialog:has(> .management-identity) .page-heading { margin: 0 0 8px; padding: 30px 0 0; border-bottom: 0; }
+.management dialog:has(> .management-identity) .money-close { position: absolute; right: 14px; top: 10px; }
+.management dialog:has(> .management-identity) .page-heading h2 { color: #18352d; font-size: 22px; }
+.management .management-identity .biz-facts { grid-template-columns: repeat(3,minmax(0,1fr)); margin: 0; }
+.management-identity .biz-facts dt { font-size: 11px; color: #60776f; }
+.management-identity .biz-facts dd { font-size: 14px; color: #19382e; font-weight: 500; }
+.management-identity details { margin: 6px 0 12px; font-size: 11px; color: var(--report-muted); }
+.management-identity summary { width: fit-content; cursor: pointer; }
+.management .money-drawer .metric-strip { gap: 16px; }
+.management .money-drawer .metric-item { border-radius: 12px; font-size: 14px; color: var(--report-muted); }
+.management .money-drawer .metric-item[data-tone=primary] { background: var(--report-blue); color: white; }
+.management .money-drawer .metric-item[data-tone=red] { --value-color: #e82727; }
+.management .money-drawer .metric-item .metric-body { padding: 17px 22px 9px; gap: 10px; min-height: 126px; }
+.management .money-drawer .metric-strip .metric-item strong { font-size: 30px; }
+.management .money-dialog[data-layout=compact] { padding: 10px 30px 30px; }
+.management-fixed { padding: 18px 14px; border: 1px solid var(--report-line); border-radius: 10px; }
+.management-fixed h3 { color: var(--report-muted); font-weight: 500; font-size: 13px; }
+.management .money-drawer .table-scroll thead th { padding: 8px; height: 34px; background: #eef3ff; }
+.management .money-drawer .table-scroll tbody :is(th,td) { padding-inline: 8px; height: 64px; }
+.management .money-drawer .money-progress { display: grid; gap: 0; min-width: 88px; }
+.management .money-drawer .money-progress progress { height: 6px; }
+.management .money-drawer .table-scroll a[download] { white-space: nowrap; text-decoration: underline; }
+@media (max-width: 1220px) {
+  .management .money-dimensions, .management .money-personnel .money-dimensions { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .management .money-dimensions > .biz-primary { justify-self: start; }
+}
+@media (max-width: 820px) {
+  .management .money-dimensions, .management .money-personnel .money-dimensions { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .management .money-range .biz-field { padding-inline: 7px; gap: 4px; }
+  .management .management-actions { gap: 8px; }
+  .management-actions .biz-field { flex: 1 1 138px; }
+  .management-actions nav { margin-left: 0; }
+  .management .management-quality > .panel, .management > .money-personnel { padding: 16px 12px; min-height: 0; }
+  .management .management-quality > .panel + .panel { margin-top: 16px; }
+  .management-rules dl div { flex-direction: column; padding-inline: 0; gap: 4px; }
+  .management-rules dt { flex: none; }
+  .management .management-kinds { gap: 16px; }
+  .management .management-kinds > button { padding-inline: 0; }
+  .management .money-drawer, .management .money-dialog[data-layout=compact] { padding: 12px 14px; }
+  .management dialog > .page-heading { margin-inline: -14px; padding-inline: 14px; }
+}
+@media (max-width: 560px) {
+  .management .management-title .page-intro h1 { font-size: 22px; }
+  .management .management-actions nav { width: 100%; }
+  .management .money-week { gap: 12px; }
+  .management .money-week .money-tail { margin-left: 0; }
+  .management .money-drawer .metric-strip { gap: 8px; }
+  .management .money-drawer .metric-item { font-size: 12px; }
+  .management .money-drawer .metric-item .metric-body { min-height: 108px; padding: 10px; gap: 6px; }
+  .management .money-drawer .metric-strip .metric-item strong { font-size: 20px; }
+  .management .management-identity .biz-facts { gap: 10px; }
+  .management-identity .biz-facts dd { font-size: 12px; }
+}

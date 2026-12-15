@@ -1,0 +1,66 @@
+.money-workspace .account-filters { align-items: center; gap: 16px; margin: 0 0 18px; }
+.money-workspace .account-filters .biz-field {
+  display: flex; align-items: center; gap: 8px; flex-basis: 192px; padding: 0 12px;
+  min-height: 38px; background: white; border: 1px solid #dfe7f5; border-radius: 6px;
+  white-space: nowrap; color: #414c64; font-weight: 400;
+}
+.money-workspace .account-filters .money-wide { flex: 1 1 280px; max-width: 380px; }
+.portal-shell .money-workspace .account-filters .biz-field :is(input:not([type=checkbox]):not([type=radio]),select) {
+  flex: 1; padding: 0; min-height: 34px; outline: none; font-size: 12px; border: 0; color: var(--ink);
+}
+.money-workspace .account-filters .biz-field:focus-within { border-color: #2256e9; box-shadow: 0 0 0 2px #dce8ff; }
+.money-workspace .account-filters .biz-primary { min-height: 38px; }
+.money-workspace .account-filters .biz-actions { margin: 0 0 0 auto; gap: 16px; font-size: 12px; }
+.money-workspace .account-picker { padding: 12px 16px; border-radius: 8px; background: white; }
+.money-workspace .account-picker .biz-actions { gap: 8px; max-height: 230px; overflow-y: auto; }
+.money-workspace .account-picker summary { color: var(--primary); }
+.money-workspace .account-picker .button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.money-workspace .account-list > .panel { padding: 20px; margin-top: 16px; }
+.money-workspace .account-list .panel-heading { margin-bottom: 16px; gap: 12px; }
+.money-workspace .account-list .panel-heading h2 { font-size: 16px; }
+.money-workspace .account-list .panel-heading .money-selection { margin: 0; }
+.money-workspace .account-list .table-scroll thead th { height: 42px; background: #eef3fc; color: #546989; font-weight: 500; }
+.money-workspace .account-list .table-scroll tbody :is(th,td) { height: 58px; padding-block: 8px; border-color: #e5ecf8; }
+.money-workspace .account-list .table-scroll tbody th { font-weight: 500; }
+.money-workspace .account-list .table-scroll tbody tr:is([data-selected=true],:focus-within,:hover) { background: #edf2ff; }
+.money-workspace .account-list .table-scroll :is(td,th):not(.money-copy,.account-empty) { white-space: nowrap; }
+.money-workspace .account-list .table-scroll .money-copy { max-width: 17rem; }
+.money-workspace .account-list .table-scroll .money-note { color: #64738b; margin-top: 2px; }
+.money-workspace .account-list .table-scroll details { max-width: 19rem; white-space: normal; }
+.money-workspace .account-list .table-scroll details summary { color: #2255d8; }
+.money-workspace .account-list .table-scroll details[open] { padding: 8px; min-width: 180px; background: #f4f7ff; border-radius: 6px; }
+.money-workspace .account-list .metric-item .metric-body { min-height: 105px; padding: 13px 16px; }
+.money-workspace .account-list .metric-body strong { font-size: clamp(21px,2vw,28px); }
+.money-workspace .account-list .money-names { border-bottom: 0; margin: 0 0 16px; }
+.money-workspace .account-list .money-names a { font-size: 12px; padding: 4px 12px; border: 1px solid #dfe7f5; border-radius: 6px; }
+.money-workspace .account-list .account-empty { text-align: center; white-space: normal; padding-block: 24px; }
+.money-workspace .account-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 18px; font-size: 12px; color: #586c8c; }
+.money-workspace .account-summary .money-progress { flex: 1 1 160px; max-width: 230px; }
+.money-workspace .account-costs .table-scroll tbody :is(th,td) { height: 52px; padding-inline: 10px; }
+.money-workspace .account-costs .table-scroll .money-copy { min-width: 118px; max-width: 190px; }
+.money-workspace .account-costs .money-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 18px; padding: 12px; margin: 10px 0; border: 0; background: #eff4ff; color: #334b73; font-size: 12px; }
+.money-workspace .account-costs .biz-note { margin: 12px 0; }
+.money-workspace .account-costs .biz-actions { margin: 18px 0 0; justify-content: space-between; font-size: 12px; }
+.money-workspace .account-list .money-dialog[data-layout=compact] { width: min(484px,calc(100% - 24px)); padding: 20px 22px; }
+.money-workspace .account-list .money-dialog .panel-heading { margin: 0 0 10px; }
+.money-workspace .account-list .money-dialog .panel-heading h2 { font-size: 13px; color: #596e90; }
+.money-workspace .account-list .money-dialog .biz-facts { gap: 10px 16px; padding: 14px; border-radius: 6px; background: #f4f7fc; }
+.money-workspace .account-list .money-dialog .biz-facts dd { font-weight: 500; }
+.money-workspace .account-list .money-dialog .biz-fields { gap: 12px; }
+.money-workspace .account-list .money-dialog .biz-upload { padding: 10px 14px; background: #edf3ff; border: 0; }
+.money-workspace .account-list .money-dialog .biz-upload input[type=file] { padding: 2px 0; border: 0; background: transparent; }
+.money-workspace .account-list .money-dialog input::file-selector-button { background: white; }
+.money-workspace .account-list .money-dialog legend { font-size: 13px; padding-bottom: 8px; }
+@media (max-width: 820px) {
+  .money-workspace .account-filters { gap: 9px; }
+  .money-workspace .account-filters .biz-field { flex: 1 1 145px; gap: 5px; padding-inline: 8px; }
+  .money-workspace .account-filters .biz-field:has(input), .money-workspace .account-filters .money-wide { flex-basis: 100%; max-width: none; }
+  .money-workspace .account-filters .biz-actions { margin-left: 0; }
+  .money-workspace .account-list > .panel, .money-workspace .account-list .money-dialog[data-layout=compact] { padding: 14px 12px; }
+  .money-workspace .account-list .metric-item .metric-body { min-height: 90px; padding: 10px; }
+  .money-workspace .account-list .metric-body strong { font-size: 19px; }
+  .money-workspace .account-list .table-scroll .money-copy { min-width: 118px; }
+  .money-workspace .account-list .table-scroll table:has(.account-empty) { min-width: 100%; }
+  .money-workspace .account-list .table-scroll table:has(.account-empty) thead { display: none; }
+  .money-workspace .account-summary .money-progress { max-width: none; }
+}

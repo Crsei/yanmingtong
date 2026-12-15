@@ -1,0 +1,153 @@
+.teaching-page { --teach-line: #e3eaf6; --teach-muted: #62718a; }
+.teaching-page .page-heading > *, .teaching-page .panel-heading > * { min-width: 0; max-width: 100%; }
+.teaching-page .panel-heading .biz-actions { margin: 0; }
+.teaching-page .panel-heading .badge { white-space: normal; }
+.teaching-page .metric-body small { color: var(--teach-muted); }
+.teaching-page .metric-item[data-tone=red] { border-color: #fce1e0; }
+.teaching-page .biz-notice[data-tone=info] { background: #eff6ff; color: #2857af; border: 1px solid #d2e4ff; }
+.teaching-page .biz-facts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.teaching-page .biz-facts dd { white-space: pre-wrap; font-weight: 500; }
+.teaching-page h3 { font-size: 14px; font-weight: 650; }
+.teaching-page summary { cursor: pointer; font-size: 12px; color: var(--primary); padding: 5px 0; }
+.teaching-page .biz-toolbar.teach-filter { gap: 9px; align-items: center; }
+.teaching-page .teach-filter > input { flex: 0 1 210px; }
+.teaching-page .biz-toolbar.teach-filter > select { width: auto; max-width: 185px; flex: 0 1 auto; }
+.teaching-page .page-heading > .teach-filter, .teaching-page .page-heading > .biz-tabs { margin: 0; }
+.teach-columns { position: relative; margin-left: auto; }
+.teach-columns summary { list-style: none; border: 1px solid var(--teach-line); border-radius: 6px; padding: 7px 11px; background: #f8faff; color: var(--portal-body); }
+.teach-columns > div { position: absolute; top: calc(100% + 4px); right: 0; z-index: 2; display: grid; gap: 9px; padding: 14px; min-width: 154px; background: white; border: 1px solid var(--teach-line); border-radius: 8px; box-shadow: 0 8px 24px #1f3b631a; }
+.teach-columns label { cursor: pointer; font-size: 12px; }
+.teaching-page td small, .teach-choices small { display: block; font-size: 11px; color: var(--teach-muted); margin-top: 4px; }
+.teaching-page .teach-roster { min-width: 945px; }
+.teaching-page .table-scroll .teach-roster tbody td { height: 80px; max-width: 180px; }
+.teaching-page .table-scroll .teach-roster thead th { background: #f1f5f9; }
+.teaching-page .teach-roster tr[data-alert=overdue] td { background: #fff5f5; border-color: #ffdedd; }
+.teaching-page .teach-roster tr[data-alert=near] td { background: #fffbeb; border-color: #ffedab; }
+.teaching-page .teach-roster td:first-child { width: 170px; }
+.teaching-page .teach-roster td:last-child { width: 118px; }
+.teaching-page .teach-student { color: var(--ink); font-weight: 700; font-size: 13px; }
+.teach-brief { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.teach-progress { display: flex; align-items: center; gap: 8px; min-width: 94px; color: var(--primary); font: 600 12px/1.7 var(--font-body); }
+.teach-progress progress { flex: 1; width: 100%; height: 5px; border-radius: 6px; overflow: hidden; border: 0; background: #e3e9f4; accent-color: currentColor; }
+.teach-progress progress::-webkit-progress-bar { background: #e3e9f4; }
+.teach-progress progress::-webkit-progress-value { background: currentColor; border-radius: 6px; }
+.teach-progress progress::-moz-progress-bar { background: currentColor; border-radius: 6px; }
+.teach-roster [data-alert=near] .teach-progress, .teach-tasks td[data-alert=near] { color: #a9650c; }
+.teach-roster [data-alert=overdue] .teach-progress, .teach-tasks td[data-alert=overdue] { color: #c13f47; }
+.teach-pages, .teach-submit { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin-top: 18px; font-size: 12px; color: var(--teach-muted); }
+.teach-pages nav { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.teach-pages button { min-width: 28px; min-height: 30px; padding: 3px; color: var(--portal-body); border-radius: 5px; }
+.teach-pages button[aria-current=page], .teach-pages button:not(:disabled):hover { color: var(--primary); background: #e5efff; font-weight: 650; }
+
+/* Student details and authorized material previews share a native, focus-trapped surface. */
+body:has(.teach-dialog[open]) { overflow: hidden; }
+.teach-dialog { width: min(680px, 94vw); max-width: 100vw; max-height: 94dvh; margin: auto; padding: 20px 24px; border: 0; border-radius: 12px; background: white; color: var(--ink); overflow-wrap: anywhere; }
+.teach-dialog::backdrop { background: #13204086; }
+.teach-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.teach-dialog > header :is(h1,h2) { font-size: 18px; font-weight: 700; }
+.teach-dialog > header button { flex: none; width: 32px; height: 32px; font-size: 24px; line-height: 1; color: var(--muted); }
+.teach-dialog > footer { border-top: 1px solid var(--teach-line); padding-top: 14px; margin-top: 12px; }
+.teach-drawer[open] { display: flex; flex-direction: column; position: fixed; inset: 0 0 0 auto; width: min(720px, 100vw); height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 12px 0 0 12px; }
+.teach-drawer > .biz-tabs, .teach-drawer > header, .teach-drawer > footer { flex: none; }
+.teach-drawer-content { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.teach-drawer-content .panel { border: 1px solid var(--teach-line); box-shadow: none; }
+.teach-drawer-content .table-scroll { margin: 12px 0; }
+.teach-drawer-content table { min-width: 510px; }
+.teach-drawer-content td { max-width: 150px; }
+.teach-drawer-content .biz-facts { grid-template-columns: 1fr; gap: 12px; }
+.teach-drawer-content .biz-facts div { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.teach-drawer > footer .button { margin-left: auto; }
+.teach-timeline { max-height: 310px; overflow: auto; scrollbar-width: thin; }
+.teach-timeline article { position: relative; margin-left: 6px; border-left: 1px solid var(--teach-line); padding: 0 12px 16px 18px; }
+.teach-timeline article::before { position: absolute; content: ''; width: 8px; height: 8px; border-radius: 50%; background: #c6d3e9; top: 6px; left: -4px; }
+.teach-timeline article:first-child::before { background: var(--primary); }
+.teach-timeline article h3 { margin-bottom: 5px; font-size: 13px; }
+.teach-timeline .teach-progress { max-width: 240px; }
+.teach-timeline .biz-facts { margin: 5px 0; }
+.teach-timeline article > p { white-space: pre-wrap; margin: 5px 0; font-size: 13px; }
+
+/* Teaching workbench, task history and registration. */
+.teach-categories { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 10px; margin-bottom: 16px; }
+.teach-categories button { display: grid; align-items: center; text-align: left; padding: 9px 13px; min-width: 0; gap: 5px; color: var(--portal-body); background: white; border: 1px solid #dce4f5; border-radius: 8px; font-size: 12px; }
+.teach-categories button:hover { border-color: #a6c0f1; }
+.teach-categories button[aria-pressed=true] { color: var(--primary); background: #eff5ff; border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
+.teach-categories button span { grid-row: 1 / 3; grid-column: 2; text-align: right; }
+.teach-categories button span, .teach-categories small { font-size: 11px; color: var(--teach-muted); }
+.teach-categories b { font-size: 24px; color: var(--ink); }
+.teach-alerts { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.teaching-page .teach-alerts a { display: block; color: inherit; }
+.teach-dashboard, .teach-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 28%); gap: 16px; margin: 16px 0; }
+.teach-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.teach-split > * { min-width: 0; }
+.teaching-page :is(.teach-dashboard,.teach-split) > .panel + .panel { margin-top: 0; }
+.teaching-page .teach-tasks { min-width: 628px; }
+.teach-tasks td { max-width: 160px; }
+.teach-tasks td:first-child { width: 160px; overflow-wrap: anywhere; }
+.teach-tasks .teach-student-id { max-width: 150px; line-height: 1.35; }
+.teach-tasks td:nth-last-child(2) { width: 104px; }
+.teach-tasks td:last-child { width: 75px; }
+.teach-tasks .badge { display: block; width: fit-content; margin-top: 4px; }
+.teach-tickets, .teach-files { display: grid; gap: 10px; padding: 0; list-style: none; }
+.teach-tickets li, .teach-files li { padding: 12px 14px; border-radius: 7px; background: #fff9ee; font-size: 13px; }
+.teaching-page .teach-tickets a { display: block; color: var(--ink); }
+.teach-tickets small { display: block; text-align: right; color: var(--primary); margin-top: 8px; }
+.teach-files li { display: flex; align-items: baseline; gap: 10px; background: #edf4ff; }
+.teach-files li > span { flex: none; color: var(--teach-muted); }
+.teach-history { max-height: 350px; }
+.teach-history table { min-width: 472px; }
+.teach-history td:first-child { min-width: 92px; }
+.teach-history td > a { display: block; }
+.teach-history details[open] { min-width: 180px; }
+.teach-form fieldset { display: grid; gap: 12px; padding: 0; border: 0; }
+.teach-form fieldset.biz-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.teach-form legend:not(.sr-only) { font-size: 13px; margin-bottom: 10px; }
+.teach-form fieldset + fieldset, .teach-form .biz-note + fieldset { margin-top: 18px; }
+.teach-form .biz-upload { margin: 0; min-width: 0; }
+.teaching-page .teach-form :is(select,input,textarea) { max-width: 100%; }
+.teach-form [role=status] { margin-top: 10px; font-size: 13px; background: #edf8f3; color: #226b54; border-radius: 6px; padding: 10px 12px; }
+.teach-percent { display: flex; align-items: flex-end; gap: 16px; }
+.teach-percent .teach-progress { flex: 1; margin-bottom: 7px; }
+.teach-percent input { width: 110px; }
+.teach-submit > span { flex: 1 1 180px; }
+
+/* Read-only library and message recipient selection. */
+.teach-materials { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.teach-materials article { display: flex; align-items: center; justify-content: space-between; min-width: 0; gap: 12px; padding: 14px 18px; border: 1px solid #cfdefa; border-radius: 9px; background: white; }
+.teach-materials article[data-selected=true] { background: #eff6ff; border-color: var(--primary); }
+.teach-materials article > div:first-child { min-width: 0; }
+.teach-materials article h3 { margin-bottom: 6px; }
+.teach-materials article .biz-actions { margin: 6px 0 0; font-size: 12px; }
+.teach-materials article .text-action { font-size: 12px; min-height: 28px; }
+.teach-document { position: relative; flex: none; display: grid; place-items: center; width: 52px; height: 66px; padding-top: 13px; border-radius: 5px; background: #2563eb; color: white; font-weight: 700; font-size: 15px; }
+.teach-document[data-kind=lecture] { background: #ed2449; }
+.teach-document[data-kind=skills] { background: #0a7cc7; }
+.teach-document::after { content: ''; position: absolute; right: 0; top: 0; border: 9px solid #0002; border-right-color: white; border-top-color: white; border-bottom-left-radius: 3px; }
+.teach-preview { display: block; width: 100%; height: min(65dvh, 720px); object-fit: contain; border: 1px solid var(--teach-line); border-radius: 8px; }
+.teach-choices { overflow-y: auto; max-height: 260px; scrollbar-width: thin; }
+.teach-choices label { display: flex; align-items: center; gap: 7px; padding: 9px 10px; border-bottom: 1px solid #eef2f9; font-size: 13px; cursor: pointer; }
+.teach-choices label:has(:checked) { background: #edf4ff; color: #1948b0; border-radius: 5px; }
+.teach-choices input { flex: none; width: 16px; height: 16px; }
+@media (max-width: 1230px) {
+  .teach-dashboard { grid-template-columns: minmax(0, 1fr); }
+  .teach-categories { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .teach-materials { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .teach-split { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 740px) {
+  .teaching-page .teach-filter > input { flex: 1 1 100%; }
+  .teaching-page .biz-toolbar.teach-filter > select { flex: 1 1 114px; max-width: 100%; }
+  .teaching-page .teach-filter .text-action { min-height: 34px; }
+  .teaching-page .biz-tabs { max-width: 100%; }
+  .teach-pages, .teach-submit { margin-top: 12px; gap: 7px; }
+  .teach-pages button { min-height: 34px; min-width: 25px; }
+  .teach-categories { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .teach-categories button { padding: 9px; }
+  .teach-categories b { font-size: 19px; }
+  .teach-materials, .teach-form fieldset.biz-fields { grid-template-columns: minmax(0, 1fr); }
+  .teach-dialog { padding: 14px; }
+  .teach-drawer[open] { border-radius: 0; }
+  .teach-drawer-content .biz-facts div { grid-template-columns: 74px minmax(0, 1fr); }
+  .teach-drawer > footer { font-size: 11px; }
+  .teach-drawer > footer .button { font-size: 11px; padding: 5px 7px; }
+  .teach-form .biz-fields { gap: 12px; }
+}
