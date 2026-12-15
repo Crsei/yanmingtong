@@ -25,6 +25,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"yanmingtong/backend/internal/administration"
 	"yanmingtong/backend/internal/batch"
 	"yanmingtong/backend/internal/bootstrap"
 )
@@ -49,7 +50,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
-	if _, err = pool.Exec(ctx, `SELECT operator_name,change_summary FROM audit_log LIMIT 0`); err != nil {
+	if _, err = pool.Exec(ctx, `SELECT l.operator_name,l.change_summary,a.binding_id FROM audit_log l CROSS JOIN system_administrators a LIMIT 0`); err != nil {
 		return errors.New("请先执行数据库迁移 setup db-up")
 	}
 	objects, jobs, err := bootstrap.Services(pool)
@@ -102,7 +103,7 @@ func handler(s *batch.Service, pool *pgxpool.Pool, host, token, templates string
 		http.ServeFile(w, r, templates)
 	})
 	api := http.NewServeMux()
-	registerAdmin(api, pool)
+	administration.RegisterLocal(api, pool)
 	registerCorrections(api, s)
 	api.HandleFunc("GET /private/access", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 	busy := make(chan struct{}, 1)

@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"yanmingtong/backend/internal/acquisition"
+	"yanmingtong/backend/internal/administration"
 	"yanmingtong/backend/internal/core"
 	"yanmingtong/backend/internal/domain"
 	"yanmingtong/backend/internal/files"
@@ -40,6 +41,7 @@ const (
 
 type server struct {
 	auth        *identity.Service
+	admin       *administration.Service
 	files       *files.Service
 	inbox       *inbox.Service
 	acquisition *acquisition.Service
@@ -66,7 +68,7 @@ func New(auth *identity.Service, fileService *files.Service, notifications *inbo
 	if err != nil {
 		panic("invalid embedded HTTP contract: " + err.Error())
 	}
-	s := &server{auth: auth, files: fileService, inbox: notifications, acquisition: acq, workflow: workflow, origin: origin, spec: spec}
+	s := &server{auth: auth, admin: administration.New(workflow.DB, auth), files: fileService, inbox: notifications, acquisition: acq, workflow: workflow, origin: origin, spec: spec}
 	if u, err := url.Parse(origin); err == nil {
 		switch u.Hostname() {
 		case "localhost", "127.0.0.1", "::1":
@@ -147,6 +149,7 @@ func (s *server) guard(next http.Handler) http.Handler {
 		// decisions belong to the matched method and route, not that spelling.
 		login := r.Method == http.MethodPost && path == "/sessions"
 		publicRead := r.Method == http.MethodGet && (path == "/public/opportunities" || path == "/public/opportunities/{id}/preview" || path == "/public/library/{id}/content" || path == "/public/library/{id}/attachment")
+		anonymous := login || publicRead || path == "/system/bootstrap"
 		callback := r.Method == http.MethodPost && path == "/public/payments/stripe"
 		write := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
 		if write && !callback && (s.origin == "" || s.origin == "null" || soleHeader(r, "Origin") != s.origin) {
@@ -162,16 +165,16 @@ func (s *server) guard(next http.Handler) http.Handler {
 		if len(cookies) == 1 {
 			rs.token = cookies[0].Value
 		}
-		if !callback && ((!publicRead && !login) || rs.token != "") {
+		if !callback && (!anonymous || rs.token != "") {
 			if rs.token == "" {
 				writeError(w, r, core.Fail(401, "unauthenticated", "Authentication required."))
 				return
 			}
 			sess, err := s.auth.Authenticate(r.Context(), rs.token)
 			if err != nil {
-				// A stale cookie does not prevent anonymous reads or a fresh login.
+				// A stale cookie does not prevent a fresh login or first-run setup.
 				var p *core.Problem
-				if (!login && !publicRead) || !errors.As(err, &p) || p.Status != 401 {
+				if !anonymous || !errors.As(err, &p) || p.Status != 401 {
 					writeError(w, r, err)
 					return
 				}
@@ -185,6 +188,10 @@ func (s *server) guard(next http.Handler) http.Handler {
 					r.Method == http.MethodDelete && path == "/sessions/current" ||
 					r.Method == http.MethodPost && path == "/me/password") {
 					writeError(w, r, core.Fail(403, "password_change_required", "请先修改临时密码并重新登录"))
+					return
+				}
+				if strings.HasPrefix(path, "/system/") && !anonymous && !sess.SystemAdmin {
+					writeError(w, r, core.Fail(403, "admin_required", "仅超级管理员可访问系统管理。"))
 					return
 				}
 				if path == "/sessions/preview" && (!s.local || sess.PreviewAdminID == "") {
@@ -232,6 +239,9 @@ func (s *server) guard(next http.Handler) http.Handler {
 				}
 				rs.stripeBody = raw
 				r.Body = io.NopCloser(bytes.NewReader(raw))
+			}
+			if path == "/system/admin/{section}" {
+				limit = 64 << 10
 			}
 			if r.Method == http.MethodPost && (path == "/announcements" || path == "/academic/library/dispatches") {
 				limit = batchJSONLimit

@@ -1,11 +1,12 @@
 openapi: 3.0.3
 info:
   title: 研明通 API
-  version: 0.11.0
+  version: 0.12.0
   description: >-
     Same-origin API. All responses carry a server-issued X-Request-ID and Cache-Control: no-store.
     Browser writes require the configured exact Origin, and a live session requires its X-CSRF-Token.
     Anonymous catalogue, previews, explicitly released library content and the provider-signed Stripe callback do not require a session.
+    First-run setup needs an operator-issued single-use code and a pristine database.
     No roles, departments or actor IDs from client headers are trusted.
 servers:
   - url: /api/v1
@@ -88,6 +89,124 @@ paths:
         '415': *UnsupportedType
         '422': *Invalid
         '429': { $ref: '#/components/responses/Throttled' }
+        default: *Unexpected
+  /system/bootstrap:
+    get:
+      operationId: getBootstrapStatus
+      summary: 空库才显示首次初始化入口，不返回验证码或账号信息
+      security: []
+      responses:
+        '200':
+          description: 首次安装状态
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available]
+                properties:
+                  available: { type: boolean }
+        '403': *Forbidden
+        default: *Unexpected
+    post:
+      operationId: bootstrapSystem
+      summary: 凭部署终端签发的短期一次码初始化唯一超级管理员及所属部门
+      security:
+        - trustedOrigin: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, name, identifier, department, departmentName, password]
+              properties:
+                code: { type: string, minLength: 1, maxLength: 128, writeOnly: true }
+                name: { type: string, minLength: 1 }
+                identifier: { type: string, minLength: 1 }
+                department: { type: string, minLength: 1 }
+                departmentName: { type: string, minLength: 1 }
+                password: { type: string, minLength: 12, format: password, writeOnly: true }
+      responses:
+        '204': { description: 已关闭初始化入口，请用临时密码登录并改密。 }
+        '403': *Forbidden
+        '409': *Conflict
+        '413': *TooLarge
+        '415': *UnsupportedType
+        '422': *Invalid
+        '429': { $ref: '#/components/responses/Throttled' }
+        default: *Unexpected
+  /system/overview:
+    get:
+      operationId: getSystemOverview
+      summary: 超级管理员只读查看指定部门的业务汇总，不切换登录身份
+      parameters:
+        - { in: query, name: department, description: 部门编码，省略时为当前身份的部门, schema: { type: string, maxLength: 48 } }
+      responses:
+        '200':
+          description: 累计业务量、按原币种分列的合同收款与规则配置状态
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SystemOverview' }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': *Invalid
+        default: *Unexpected
+  /system/admin/{section}:
+    get:
+      operationId: readAdministration
+      summary: 超级管理员查看部门、员工、规则或审计日志
+      parameters:
+        - { in: path, name: section, required: true, schema: { type: string, enum: [units, people, rules, audit], x-go-type: string } }
+        - { in: query, name: q, schema: { type: string, maxLength: 512 } }
+        - { in: query, name: department, schema: { type: string, maxLength: 48 } }
+        - { in: query, name: role, schema: { type: string, maxLength: 32 } }
+        - { in: query, name: offset, schema: { type: string, pattern: '^[0-9]{1,10}$' } }
+        - { in: query, name: cursor, schema: { type: string, pattern: '^[0-9]{1,19}$' } }
+        - { in: query, name: from, schema: { type: string, maxLength: 48 } }
+        - { in: query, name: until, schema: { type: string, maxLength: 48 } }
+        - { in: query, name: action, schema: { type: string, maxLength: 80 } }
+      responses:
+        '200':
+          description: 对应管理列表的投影；不含凭据和完整导入原行。
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object, additionalProperties: true, x-go-type: json.RawMessage }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': *Invalid
+        default: *Unexpected
+    post:
+      operationId: executeAdministration
+      summary: 按操作类型严格校验并保存部门、员工、授权或业务规则变更
+      description: 经办人取自当前会话。data 使用本机管理工作台相同的分操作字段与并发版本检查。
+      security: *writeAuth
+      parameters:
+        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, payee, policy, commission], x-go-type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, data]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 128 }
+                data: { type: object, additionalProperties: true, x-go-type: json.RawMessage }
+      responses:
+        '204': { description: 变更已生效并写入审计。 }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': *Conflict
+        '413': *TooLarge
+        '415': *UnsupportedType
+        '422': *Invalid
         default: *Unexpected
   /sessions/preview:
     get:
@@ -4798,6 +4917,38 @@ components:
         departmentName: { type: string }
         role: { $ref: '#/components/schemas/Role' }
         displayName: { type: string }
+    SystemOverview:
+      type: object
+      x-go-type: administration.Overview
+      x-go-type-import: { path: yanmingtong/backend/internal/administration, name: administration }
+      required: [department, departments, employees, leads, students, contracts, deliveries, openIssues, academicPolicy, balances]
+      properties:
+        department: { type: string }
+        departments:
+          type: array
+          items:
+            type: object
+            required: [code, name]
+            properties:
+              code: { type: string }
+              name: { type: string }
+        employees: { type: integer }
+        leads: { type: integer }
+        students: { type: integer }
+        contracts: { type: integer }
+        deliveries: { type: integer }
+        openIssues: { type: integer }
+        academicPolicy: { type: boolean }
+        balances:
+          type: array
+          items:
+            type: object
+            required: [currency, receivable, received, outstanding]
+            properties:
+              currency: { type: string }
+              receivable: { type: string }
+              received: { type: string }
+              outstanding: { type: string }
     SessionView:
       type: object
       required: [userId, displayName, bindingId, departmentId, departmentName, role, csrfToken, expiresAt, mustChangePassword]
@@ -4811,6 +4962,9 @@ components:
         csrfToken: { type: string }
         expiresAt: { type: string, format: date-time }
         previewAdminBindingId: { $ref: '#/components/schemas/Id' }
+        systemAdmin:
+          type: boolean
+          description: 当前直接登录身份拥有独立的系统授权。普通负责人、预览身份不返回本标志。
         mustChangePassword:
           type: boolean
           description: 为 true 时仅可查看当前身份、修改本人密码或退出登录。

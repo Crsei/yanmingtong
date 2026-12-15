@@ -18,16 +18,21 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sys/unix"
 	"yanmingtong/backend/internal/core"
 	"yanmingtong/backend/internal/identity"
 )
 
-const usage = `account provision --identifier ID [--identifier ALIAS] --display-name NAME --department CODE --role ROLE
+const usage = `account bootstrap
+account provision --identifier ID [--identifier ALIAS] --display-name NAME --department CODE --role ROLE
 account grant --identifier ID --department CODE --role ROLE
 account reset|disable --identifier ID
 account fixtures --prefix CODE
 
-DATABASE_URL is required. Supply one password line via piped stdin for provision/reset,
+DATABASE_URL is required. On a blank installation, run bootstrap with stdin and stdout
+attached to a terminal. It prints a single-use setup code valid for 15 minutes.
+Running bootstrap again replaces the code. Never log, redirect or share it.
+For other commands, supply one password line via piped stdin for provision/reset,
 or four distinct lines for fixtures: academic-a, academic-b, teacher, multi.
 Password: at least 12 characters and at most 1024 UTF-8 bytes. No default password.
 Provision/reset issue a temporary password. The user must change it on first login.
@@ -35,7 +40,7 @@ Provision/reset issue a temporary password. The user must change it on first log
 Provision/grant flags: --department-name, --major-code, --major-name, --valid-from,
 --valid-until (RFC3339). Use uppercase dictionary codes; omitted names reuse existing
 names, defaulting to the code only for new entries. Use --reason for a non-sensitive
-change reason/ticket. Output is JSON; no password or session secret is emitted.`
+change reason/ticket. Except for bootstrap, output is JSON. No password is emitted.`
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -53,6 +58,13 @@ func run(ctx context.Context, args []string) error {
 	cmd := args[0]
 	var defaultReason string
 	switch cmd {
+	case "bootstrap":
+		if len(args) != 1 {
+			return errors.New("account bootstrap accepts no arguments")
+		}
+		if !terminal(os.Stdin) || !terminal(os.Stdout) {
+			return errors.New("account bootstrap requires an interactive terminal on stdin and stdout")
+		}
 	case "provision":
 		defaultReason = "运营开通账号及初始身份"
 	case "grant":
@@ -78,10 +90,10 @@ func run(ctx context.Context, args []string) error {
 	}
 	var display, prefix, start, end string
 	var g identity.GrantSpec
-	if cmd != "fixtures" {
-		f.Func("identifier", "login identifier", func(s string) error { ids = append(ids, s); return nil })
-	} else {
+	if cmd == "fixtures" {
 		f.StringVar(&prefix, "prefix", "", "fixture identifier and department prefix")
+	} else if cmd != "bootstrap" {
+		f.Func("identifier", "login identifier", func(s string) error { ids = append(ids, s); return nil })
 	}
 	if cmd == "provision" {
 		f.StringVar(&display, "display-name", "", "account display name")
@@ -102,7 +114,7 @@ func run(ctx context.Context, args []string) error {
 	} else if err != nil || f.NArg() != 0 {
 		return errors.New("invalid arguments; see account --help")
 	}
-	if (cmd != "fixtures" && len(ids) == 0) || (cmd != "provision" && len(ids) > 1) {
+	if (cmd != "fixtures" && cmd != "bootstrap" && len(ids) == 0) || (cmd != "provision" && len(ids) > 1) {
 		return errors.New("provide --identifier (repeat only for provision)")
 	}
 	for _, arg := range []struct {
@@ -132,6 +144,13 @@ func run(ctx context.Context, args []string) error {
 	svc := identity.New(pool)
 	var out any
 	switch cmd {
+	case "bootstrap":
+		var code string
+		code, err = svc.IssueBootstrap(ctx)
+		if err == nil {
+			_, err = fmt.Fprintln(os.Stdout, code)
+			return err
+		}
 	case "provision", "reset", "fixtures":
 		count := 1
 		if cmd == "fixtures" {
@@ -189,6 +208,13 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("account operation failed; check operator connection, migration and privileges")
 	}
 	return json.NewEncoder(os.Stdout).Encode(out)
+}
+
+// Character devices also include /dev/null. Require a terminal ioctl on both
+// streams before issuing a code, so redirection cannot rotate or capture it.
+func terminal(f *os.File) bool {
+	_, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
+	return err == nil
 }
 
 type userResult struct {

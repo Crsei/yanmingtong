@@ -15,7 +15,7 @@ const currency={maxLength:3,pattern:'[A-Z]{3}',value:'CNY'};
 const version={maxLength:96,placeholder:'按核准件填写'};
 const show=(input,on)=>{input.parentElement.hidden=input.disabled=!on;};
 
-export function ruleDesk({content,dept,policies,node,button,edit,field,detail,box,line,facts,tag,time,read}) {
+export function ruleDesk({content,dept,policies,node,button,edit,field,detail,box,line,facts,tag,time,read,canManage}) {
   const {academic,fees:commissions,finance}=policies;
   function group(title, rows, add, render) {
     const pane=box('admin-unit',box('title',line(node('h2',title),tag(`${rows.length} 版`)),button('发布'+title,add)));
@@ -89,7 +89,7 @@ export function ruleDesk({content,dept,policies,node,button,edit,field,detail,bo
           try {
             const rows=await read('people',{department:dept,q:lookup.value.trim()});
             if (current!==seq) return;
-            const choices=rows.filter(x=>!x.disabled && !x.preview && x.bindings.some(b=>b.department===dept && b.state==='current'));
+            const choices=rows.filter(x=>!x.disabled && canManage(x) && x.bindings.some(b=>b.department===dept && b.state==='current'));
             matches.replaceChildren(new Option(!choices.length?'未找到有效人员':rows.length>30?'仅显示前 30 项，请缩小范围':'请选择人员',''),
               ...choices.slice(0,30).map(x=>new Option(`${x.name} · ${x.identifiers[0]}`,x.id)));
           } catch(error) { if (current===seq) matches.replaceChildren(new Option(error.message,'')); }

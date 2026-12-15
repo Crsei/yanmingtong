@@ -137,6 +137,7 @@ export default function PortalLayout({ signOut, error }: { signOut: ReactNode; e
   const more = order ? menu.filter(item => !order.includes(item.path) && item.path !== '/finance/dividends' && (!learner || item.path !== '/inbox')) : [];
   const granted = order && menu.find(item => item.path === '/finance/dividends');
   if (granted) main.push(granted);
+  if (session.systemAdmin) main.unshift({ path: '/system', title: '系统管理', icon: 'LayoutDashboard' });
   const space = `${spaceLabel[role] ?? userRole}工作空间`;
   const workspaceMenu = more.length ? <MorePages key={path} title={learner ? displayName : more.find(i => i.path === active)?.title ?? space}>
     {more.map(itemLink)}

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { components } from '@yanmingtong/api-client';
 import { ApiFailure } from '../../lib/api';
 import { roleLabel } from '../../lib/roles';
+import { SetupLink } from '../setup/SetupScreen';
 import { BrandRail } from './BrandRail';
 import { isLoginIdentifier, trimIdentifier } from './identifier';
 import styles from './LoginScreen.module.css';
@@ -181,6 +182,7 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
               </div>
               <button type="submit" className={styles.submit} disabled={isSubmitting}>{isSubmitting ? '登录中…' : '登录'}</button>
             </form>
+            <SetupLink />
             <p className={styles.assistance}>账号由教务管理员统一开通</p>
             <p className={styles.privacy}>登录即表示同意隐私政策与服务条款</p>
           </div>

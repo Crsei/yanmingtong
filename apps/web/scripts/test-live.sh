@@ -2,6 +2,7 @@
 # From repo root: pnpm install --frozen-lockfile && pnpm --dir apps/web run build && bash apps/web/scripts/test-live.sh
 # Sales preview: build dist-sales-preview first, then pass sales. Pass sales-gate to check the normal build as a salesperson.
 # Workspace preview: build dist-workspace-preview, then pass portal. portal-gate exercises dist instead.
+# First run: admin (workspace) or admin-release (dist). Requires util-linux script for a disposable installer PTY.
 # Requires Node/pnpm from the workspace, Go from backend/go.mod, Docker, OpenSSL, curl and Chrome/Chromium on PATH.
 # Optional: CHROMIUM_PATH, CADDY_BIN, B0_POSTGRES_IMAGE (PG16), B0_MINIO_IMAGE, SCREENSHOT_DIR (password-free).
 # WEB_TEST_LOCAL_HTTP=1 exercises the certificate-free localhost portal with Caddy.
@@ -12,7 +13,7 @@ umask 077
 web=$(cd "$(dirname "$0")/.." && pwd)
 backend=$(cd "$web/../../backend" && pwd)
 fail() { printf 'Live acceptance: %s\n' "$*" >&2; exit 1; }
-(( $# <= 2 )) || fail 'usage: test-live.sh [sales|sales-gate|portal|portal-gate] [spec[:line]]'
+(( $# <= 2 )) || fail 'usage: test-live.sh [sales|sales-gate|portal|portal-gate|admin|admin-release] [spec[:line]]'
 mode=${1:-login}
 dist=dist
 case "$mode" in
@@ -21,7 +22,12 @@ case "$mode" in
   sales-gate) tests=('sales.*\.spec\.ts$' --grep '@sales-gate') ;;
   portal) dist=${WEB_TEST_WORKSPACE_DIR:-dist-workspace-preview}; tests=('portal.*\.spec\.ts$' --grep '@portal\b' --grep-invert '@portal-gate\b') ;;
   portal-gate) tests=('portal.*\.spec\.ts$' --grep '@portal-gate\b') ;;
-  *) fail 'usage: test-live.sh [sales|sales-gate|portal|portal-gate]' ;;
+  admin|admin-release)
+    [[ $mode != admin ]] || dist=${WEB_TEST_WORKSPACE_DIR:-dist-workspace-preview}
+    (( $# == 1 )) || fail 'admin runs its own blank database scenario'
+    command -v script >/dev/null || fail 'admin requires util-linux script'
+    tests=('system-admin\.spec\.ts$') ;;
+  *) fail 'usage: test-live.sh [sales|sales-gate|portal|portal-gate|admin|admin-release]' ;;
 esac
 if [[ $mode == portal && ${2:-} == pilot ]]; then
   tests=('portal-(acceptance|academic|matrix|pilot|preview)\.spec\.ts$' "${tests[@]:1}")
@@ -80,7 +86,7 @@ fi
 allow_http=false
 tls_args=(--cacert "$WEB_TLS_CERT")
 if [[ ${WEB_TEST_LOCAL_HTTP:-0} == 1 ]]; then
-  [[ $mode == portal && -n ${CADDY_BIN:-} ]] || fail 'local HTTP acceptance requires portal mode and CADDY_BIN'
+  [[ ( $mode == portal || $mode == admin ) && -n ${CADDY_BIN:-} ]] || fail 'local HTTP acceptance requires portal or admin mode and CADDY_BIN'
   allow_http=true
   export WEB_ORIGIN="http://localhost:$port" S3_PUBLIC_ENDPOINT="localhost:$port" S3_PUBLIC_TLS=false
   tls_args=()
@@ -106,6 +112,11 @@ if [[ $mode == login ]]; then
   provision "$E2E_MULTI" "$E2E_MULTI_NAME" "$E2E_MULTI_PASSWORD"
   "$scratch/account" grant --identifier "$E2E_MULTI" --department E2EB --role finance >/dev/null
   actor_env=(E2E_USER E2E_NAME E2E_PASSWORD E2E_MULTI E2E_MULTI_NAME E2E_MULTI_PASSWORD)
+elif [[ $mode == admin* ]]; then
+  # Keep the real installer code private to the browser test, not API/worker logs.
+  E2E_BOOTSTRAP_CODE=$(cd "$scratch" && script -qec './account bootstrap' /dev/null </dev/null | tr -d '\r\n')
+  [[ $E2E_BOOTSTRAP_CODE =~ ^[A-Za-z0-9_-]{43}$ ]] || fail 'the installer did not issue a code'
+  actor_env=(E2E_BOOTSTRAP_CODE)
 else
   actor_env=()
   actor() {
@@ -186,7 +197,9 @@ if [[ -n ${CADDY_BIN:-} ]]; then
   } >"$scratch/Caddyfile"
   XDG_DATA_HOME="$scratch/data" XDG_CONFIG_HOME="$scratch/config" "$CADDY_BIN" run --config "$scratch/Caddyfile" >"$scratch/preview.log" 2>&1 & preview=$!
 else
-  (cd "$web" && exec node node_modules/vite/bin/vite.js preview --outDir "$dist" --host 127.0.0.1 --port "$port" --strictPort) >"$scratch/preview.log" 2>&1 & preview=$!
+  pushd "$web" >/dev/null
+  node node_modules/vite/bin/vite.js preview --outDir "$dist" --host 127.0.0.1 --port "$port" --strictPort >"$scratch/preview.log" 2>&1 & preview=$!
+  popd >/dev/null
 fi
 preview_ready() { kill -0 "$preview" 2>/dev/null || { cat "$scratch/preview.log" >&2; fail 'web gateway exited'; }; curl --noproxy '*' -fsS --max-time 1 "${tls_args[@]}" "$WEB_ORIGIN/healthz" 2>/dev/null | grep -q '"status":"ok"'; }
 await_ready 'Same-origin /healthz' preview_ready

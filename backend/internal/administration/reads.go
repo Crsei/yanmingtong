@@ -1,14 +1,17 @@
-package main
+package administration
 
 import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"yanmingtong/backend/internal/core"
+	"yanmingtong/backend/internal/identity"
 )
 
 // Only project the fields the desk needs. In particular, never serialize a
@@ -29,6 +32,7 @@ const peopleQuery = `WITH page AS (
  SELECT json_build_object('id',p.id,'name',p.display_name,'version',p.version,'disabled',p.disabled_at IS NOT NULL,'temporary',p.must_change_password,
  'identifiers',ARRAY(SELECT normalized FROM login_identifiers WHERE user_id=p.id ORDER BY namespace,normalized),
  'preview',EXISTS(SELECT FROM preview_grants g JOIN role_bindings b ON b.id=g.admin_binding_id WHERE b.user_id=p.id),
+ 'systemAdmin',EXISTS(SELECT FROM system_administrators a JOIN role_bindings b ON b.id=a.binding_id WHERE b.user_id=p.id),
  'payees',ARRAY(SELECT json_build_object('department',d.code,'kind',f.kind) FROM fin_payees f JOIN departments d ON d.id=f.department_id WHERE f.user_id=p.id ORDER BY d.code,f.kind),
  'bindings',ARRAY(SELECT json_build_object('id',b.id,'role',b.role,'department',d.code,'departmentName',d.name,'major',m.name,
  'from',b.valid_from,'until',b.valid_until,'state',CASE WHEN b.valid_until<=statement_timestamp() THEN 'expired' WHEN b.valid_from>statement_timestamp() THEN 'planned' ELSE 'current' END,
@@ -66,23 +70,42 @@ const auditQuery = `WITH page AS (
  AND current.version=p.version AND k.key NOT IN ('version','ddl_version') AND current.snapshot->k.key IS DISTINCT FROM old.snapshot->k.key) END)
  FROM page p ORDER BY p.id DESC`
 
-func (a *administration) list(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
+func (s *Service) Read(ctx context.Context, session identity.Session, view string, q url.Values) ([]json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var items []json.RawMessage
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.auth.AuthorizeSystem(ctx, tx, session); err != nil {
+			return err
+		}
+		var err error
+		items, err = read(ctx, tx, view, q)
+		return err
+	})
+	if err != nil {
+		return nil, problem(err)
+	}
+	return items, nil
+}
+
+type querier interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
+func read(ctx context.Context, db querier, view string, q url.Values) ([]json.RawMessage, error) {
 	keyword, dept := strings.TrimSpace(q.Get("q")), q.Get("department")
 	if len(keyword) > 512 || len(dept) > 48 || len(q.Get("action")) > 80 {
-		adminError(w, rejected("查询条件过长"))
-		return
+		return nil, rejected("查询条件过长")
 	}
 	var sql string
 	var args []any
-	switch r.PathValue("view") {
+	switch view {
 	case "units":
 		sql = unitsQuery
 	case "people":
 		offset, err := strconv.ParseInt(q.Get("offset"), 10, 32)
 		if offset < 0 || (q.Get("offset") != "" && err != nil) {
-			adminError(w, rejected("页码不正确"))
-			return
+			return nil, rejected("页码不正确")
 		}
 		sql, args = peopleQuery, []any{keyword, dept, q.Get("role"), offset}
 	case "rules":
@@ -90,8 +113,7 @@ func (a *administration) list(w http.ResponseWriter, r *http.Request) {
 	case "audit":
 		cursor, err := strconv.ParseInt(q.Get("cursor"), 10, 64)
 		if cursor < 0 || (q.Get("cursor") != "" && err != nil) {
-			adminError(w, rejected("日志位置不正确"))
-			return
+			return nil, rejected("日志位置不正确")
 		}
 		var dates [2]*time.Time
 		for i, key := range []string{"from", "until"} {
@@ -100,31 +122,20 @@ func (a *administration) list(w http.ResponseWriter, r *http.Request) {
 			}
 			t, err := time.Parse(time.RFC3339, q.Get(key))
 			if err != nil {
-				adminError(w, rejected("请选择有效的查询时间"))
-				return
+				return nil, rejected("请选择有效的查询时间")
 			}
 			dates[i] = &t
 		}
 		if dates[0] != nil && dates[1] != nil && !dates[0].Before(*dates[1]) {
-			adminError(w, rejected("开始日期不得晚于结束日期"))
-			return
+			return nil, rejected("开始日期不得晚于结束日期")
 		}
 		sql, args = auditQuery, []any{keyword, q.Get("action"), cursor, dates[0], dates[1]}
 	default:
-		http.NotFound(w, r)
-		return
+		return nil, core.Fail(http.StatusNotFound, "not_found", "没有此管理视图。")
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-	rows, err := a.pool.Query(ctx, sql, args...)
+	rows, err := db.Query(ctx, sql, args...)
 	if err != nil {
-		adminError(w, err)
-		return
+		return nil, err
 	}
-	items, err := pgx.CollectRows(rows, pgx.RowTo[json.RawMessage])
-	if err != nil {
-		adminError(w, err)
-		return
-	}
-	reply(w, items)
+	return pgx.CollectRows(rows, pgx.RowTo[json.RawMessage])
 }

@@ -1,0 +1,18 @@
+.entry, .back { display: block; text-align: center; padding-top: 16px; font-weight: 600; color: var(--primary); }
+.entry:hover, .back:hover { text-decoration: underline; }
+.screen { min-height: 100svh; padding-bottom: 1px; }
+.screen .card { max-width: min(660px, calc(100% - 32px)); margin-block: clamp(20px, 4vh, 48px); padding: clamp(18px, 4vw, 32px); }
+.card h1 { font-size: clamp(24px, 3vw, 28px); }
+.help { margin-top: 14px; border-radius: var(--radius-control); background: #eff6ff; padding: 10px 14px; }
+.help summary { cursor: pointer; color: #1853c5; font-weight: 600; }
+.help p { margin-top: 8px; color: #334155; }
+.help code { display: block; margin-top: 4px; border-radius: 4px; padding: 8px; font-size: 13px; background: var(--surface); overflow-wrap: anywhere; user-select: all; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 18px; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; }
+.field:first-child { grid-column: 1 / -1; }
+.field p { font-size: 13px; }
+.card [role='alert'] { color: var(--danger); }
+@media (max-width: 560px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .field input { font-size: 16px; }
+}

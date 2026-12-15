@@ -1,11 +1,38 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	"yanmingtong/backend/internal/identity"
 )
+
+func TestBootstrapRejectsExtraArgumentsBeforeIssuingCode(t *testing.T) {
+	for _, arg := range []string{"--fixture", "--identifier=ADMIN", "--role=director", "--reason=setup", "--", "extra"} {
+		err := run(t.Context(), []string{"bootstrap", arg})
+		if err == nil || !strings.Contains(err.Error(), "accepts no arguments") {
+			t.Fatalf("bootstrap did not reject %q before terminal or database access", arg)
+		}
+	}
+}
+
+func TestBootstrapRejectsRedirectionAndNonTerminalDevices(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	null, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	if terminal(r) || terminal(w) || terminal(null) {
+		t.Fatal("bootstrap could issue a code without an interactive terminal")
+	}
+}
 
 func TestFixtureBypassIsRestrictedToTheIsolatedRoster(t *testing.T) {
 	t.Setenv("DATABASE_URL", "test-only")

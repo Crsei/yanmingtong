@@ -16,13 +16,29 @@ Go API 与后台任务、PostgreSQL、MinIO、React 工作区、OpenAPI 契约�
 docker compose --env-file infra/.env -f infra/compose.yaml --profile local-http up -d --build http-web worker
 ```
 
-打开 `http://localhost:8080/login`。新库没有默认账号。可从本机管理工作台导入已核准的 01 组织与账号，或建立部门并开通员工。新账号和重置后的账号用独立临时密码登录，首次登录必须改密。系统管理仅按需启动，与业务登录和只读预览隔离。
+## 在空库开通超级管理员
+
+已部署但还没有账号的机器：先 `git pull --ff-only`，保留原 `infra/.env` 和数据卷，重新执行上面的 `docker compose … up -d --build http-web worker`。账号、部门、岗位都保存在数据库中，**不复制演示用的 `.env.accounts`**。本机浏览器打开 `http://localhost:8080/login`，空库才显示「初始化系统」。
+
+1. 在部署机器的项目根目录、交互式终端中执行以下命令（不要加 `-T`，不要重定向输出）：
+
+   ```bash
+   docker compose --env-file infra/.env -f infra/compose.yaml --profile local-http exec http-api /app/account bootstrap
+   ```
+
+   使用 HTTPS 服务时改用 `docker compose --env-file infra/.env -f infra/compose.yaml exec api /app/account bootstrap`，访问已部署的 HTTPS 登录页。初始化码有效 15 分钟，重新执行会使旧码失效。不要把码放进网址、环境文件、聊天或日志。
+
+2. 点「初始化系统」，输入初始化码、管理员姓名、登录账号、首个部门编码与名称、独立临时密码。部门编码须与后续表格一致。先初始化，再导入组织数据。没有通用账号或密码。
+3. 成功后用临时密码登录，修改为本人密码并重新登录。进入「系统管理」→「部门与专业」建部门，再到「员工与权限」新增员工或分配岗位。详见[管理与审计](docs/试运行操作手册.md#系统管理)。
+
+初始化成功后入口永久关闭。已有部门、账号或岗位的数据库也不能初始化，升级不会把负责人或只读预览账号转成超级管理员。此类环境继续使用[本机管理工作台](docs/数据收集/批量导入操作说明.md#打开工作台)，不要为启用入口而清库。
 
 ## 开发和验证
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm build:web:workspace
+bash apps/web/scripts/test-live.sh admin
 bash apps/web/scripts/test-live.sh portal pilot
 bash backend/integration/test-backend.sh pilot
 ```

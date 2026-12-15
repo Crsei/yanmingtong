@@ -1,0 +1,202 @@
+// Package administration shares management operations between the system
+// administrator API and the separate, locally authenticated operator desk.
+package administration
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"yanmingtong/backend/internal/acquisition"
+	"yanmingtong/backend/internal/batch"
+	"yanmingtong/backend/internal/core"
+	"yanmingtong/backend/internal/identity"
+)
+
+type Service struct {
+	pool *pgxpool.Pool
+	auth *identity.Service
+}
+
+func New(pool *pgxpool.Pool, auth *identity.Service) *Service {
+	return &Service{pool: pool, auth: auth}
+}
+
+// The database stamps all audit entries in this transaction, including those
+// written by nested account commands, procedures and finance triggers.
+func (s *Service) authorizeCommand(ctx context.Context, tx pgx.Tx, session identity.Session) error {
+	if err := s.auth.AuthorizeSystem(ctx, tx, session); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `SELECT set_config('ymt.system_binding',$1,true)`, session.Actor.BindingID)
+	return err
+}
+
+func (s *Service) Execute(ctx context.Context, session identity.Session, command, reason string, data json.RawMessage) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.authorizeCommand(ctx, tx, session); err != nil {
+			return err
+		}
+		apply, ok := commands[command]
+		if !ok {
+			return core.Fail(http.StatusNotFound, "not_found", "没有此管理操作。")
+		}
+		reason = strings.TrimSpace(reason)
+		if !validReason(reason) {
+			return rejected("请填写已核实的审批依据。")
+		}
+		return apply(s, ctx, tx, data, reason)
+	})
+	if err != nil {
+		return problem(err)
+	}
+	return nil
+}
+
+type operation func(*Service, context.Context, pgx.Tx, json.RawMessage, string) error
+
+// Each command has its own input shape. Neither the operator identity nor a
+// system grant is a field in any command.
+var commands = map[string]operation{
+	"unit":       typed((*Service).unit),
+	"create":     typed((*Service).create),
+	"rename":     typed((*Service).rename),
+	"grant":      typed((*Service).grant),
+	"disable":    typed((*Service).disable),
+	"enable":     typed((*Service).enable),
+	"reset":      typed((*Service).reset),
+	"revoke":     typed((*Service).revoke),
+	"qualify":    typed((*Service).qualify),
+	"payee":      typed((*Service).payee),
+	"policy":     typed((*Service).policy),
+	"commission": typed((*Service).commission),
+}
+
+func decode(r io.Reader, dst any) bool {
+	d := json.NewDecoder(r)
+	d.DisallowUnknownFields()
+	return d.Decode(dst) == nil && d.Decode(new(any)) == io.EOF
+}
+
+func typed[T any](apply func(*Service, context.Context, pgx.Tx, T, string) error) operation {
+	return func(s *Service, ctx context.Context, tx pgx.Tx, data json.RawMessage, reason string) error {
+		var in *T
+		if !decode(bytes.NewReader(data), &in) || in == nil {
+			return rejected("提交内容格式不正确")
+		}
+		return apply(s, core.WithTransaction(ctx, s.pool, tx), tx, *in, reason)
+	}
+}
+
+func validReason(reason string) bool {
+	return validText(reason, 128) && reason != "无" && reason != "待确认" &&
+		!strings.Contains(reason, "待核实") && !strings.Contains(reason, "示例")
+}
+
+func validText(s string, max int) bool {
+	return strings.TrimSpace(s) != "" && utf8.RuneCountInString(s) <= max && strings.IndexFunc(s, unicode.IsControl) < 0
+}
+func rejected(message string) *core.Problem { return core.Fail(422, "invalid_input", message) }
+func stale() *core.Problem {
+	return core.Fail(409, "stale", "记录不存在或已改变，请刷新列表后重新核对。")
+}
+func problem(err error) *core.Problem {
+	var p *core.Problem
+	var db *pgconn.PgError
+	if !errors.As(err, &p) {
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			p = stale()
+		case errors.As(err, &db) && db.Code == "23505":
+			p = core.Fail(409, "duplicate", "此编号或授权已经存在，请勿重复提交。")
+		case db != nil && (db.Code == "23514" || db.Code == "P0001" || strings.HasPrefix(db.Code, "22")):
+			p = core.Fail(422, "invalid_input", "请核对编码、规则参数、时区及适用范围。")
+		case db != nil && (db.Code == "23503" || db.Code == "40P01" || db.Code == "40001"):
+			p = stale()
+		default:
+			// Never log operator payloads or driver errors containing parameters.
+			var state string
+			if db != nil {
+				state = db.Code
+			}
+			slog.Error("operator command failed", "sqlstate", state)
+			p = core.Fail(500, "unavailable", "未能确认结果，请检查操作日志后再处理。")
+		}
+	}
+	return p
+}
+
+func summarize(ctx context.Context, tx pgx.Tx, summary string) error {
+	_, err := tx.Exec(ctx, `SELECT set_config('ymt.change_summary',$1,true)`, summary)
+	return err
+}
+
+var unitCode = regexp.MustCompile(`^[A-Z0-9][A-Z0-9_-]{0,47}$`)
+
+type ruleInput struct {
+	Department string
+	Sheet      string
+	Fields     map[string]string
+}
+
+func (s *Service) policy(ctx context.Context, tx pgx.Tx, in ruleInput, reason string) error {
+	var dept string
+	if err := tx.QueryRow(ctx, `SELECT id::text FROM departments WHERE code=$1`, in.Department).Scan(&dept); err != nil {
+		return err
+	}
+	summary := in.Department + " · " + in.Sheet + " · " + in.Fields["版本号"] + in.Fields["版本编号"]
+	if in.Sheet == "费用标准" {
+		summary += " · " + in.Fields["费用类型"] + " / " + in.Fields["业务类别"]
+	}
+	if err := summarize(ctx, tx, summary); err != nil {
+		return err
+	}
+	return batch.PublishPolicy(ctx, tx, dept, in.Sheet, reason, in.Fields)
+}
+
+type commissionInput struct {
+	Department     string
+	Origin         string
+	Currency       string
+	Version        string
+	EffectiveFrom  string
+	EffectiveUntil string
+	Precision      *int
+	Rounding       string
+	Lines          json.RawMessage // PublishFeePolicy strictly decodes each line.
+}
+
+func (s *Service) commission(ctx context.Context, tx pgx.Tx, in commissionInput, reason string) error {
+	var dept string
+	if err := tx.QueryRow(ctx, `SELECT id::text FROM departments WHERE code=$1`, in.Department).Scan(&dept); err != nil {
+		return err
+	}
+	if err := summarize(ctx, tx, in.Department+" · "+in.Version+" · "+in.Currency+" · "+in.EffectiveFrom); err != nil {
+		return err
+	}
+	data, err := json.Marshal(map[string]any{"departmentId": dept, "origin": in.Origin, "currency": in.Currency, "version": in.Version, "effectiveFrom": in.EffectiveFrom,
+		"effectiveUntil": in.EffectiveUntil, "precision": in.Precision, "rounding": in.Rounding, "approvalRef": reason, "lines": in.Lines})
+	if err != nil {
+		return err
+	}
+	_, err = acquisition.PublishFeePolicy(ctx, s.pool, bytes.NewReader(data))
+	var p *core.Problem
+	if errors.As(err, &p) && p.Status == 422 {
+		return rejected("签约计费参数无效，请检查明细编号、受益人、来源、计算基数及金额或比例。")
+	}
+	return err
+}

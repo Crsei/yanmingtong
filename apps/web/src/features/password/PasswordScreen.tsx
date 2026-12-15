@@ -74,7 +74,9 @@ export default function PasswordScreen({ session }: { session: Session }) {
           <p>修改后，所有设备均会退出登录。</p>
           <button type="submit" className={login.submit} disabled={busy}>{isSubmitting ? '正在修改…' : '确认修改并重新登录'}</button>
         </form>
-        {!required && !busy && <Link className={styles.back} to="/home">取消，返回工作台</Link>}
+        {!required && !busy && <Link className={styles.back} to={session.systemAdmin ? '/system' : '/home'}>
+          {session.systemAdmin ? '取消，返回系统管理' : '取消，返回工作台'}
+        </Link>}
       </>}
       {failure && <div className="error-panel" role="alert">{failure}</div>}
     </main>

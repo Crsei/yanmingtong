@@ -48,7 +48,8 @@ FOR UPDATE OF u FOR SHARE OF b FOR UPDATE OF s;
 
 -- name: ActiveBindings :many
 SELECT b.id::text AS binding_id, b.department_id::text AS department_id, d.name AS department_name, b.role,
-       EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id = b.id) AS preview_admin
+       EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id = b.id) AS preview_admin,
+       EXISTS (SELECT FROM system_administrators a WHERE a.binding_id = b.id) AS system_admin
 FROM role_bindings b JOIN departments d ON d.id = b.department_id
 WHERE b.user_id = sqlc.arg(user_id)::text::uuid
 AND b.valid_from <= statement_timestamp() AND (b.valid_until IS NULL OR b.valid_until > statement_timestamp())
@@ -65,6 +66,7 @@ RETURNING id::text AS session_id, expires_at;
 -- name: FindSession :one
 SELECT s.user_id::text AS user_id, s.binding_id::text AS binding_id, b.department_id::text AS department_id,
        b.role, u.display_name, d.name AS department_name, s.expires_at, u.must_change_password,
+       EXISTS (SELECT FROM system_administrators a WHERE a.binding_id = b.id) AS system_admin,
        CASE WHEN s.preview_admin_binding_id IS NOT NULL THEN s.preview_admin_binding_id::text
             WHEN EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id = s.binding_id) THEN s.binding_id::text
             ELSE '' END::text AS preview_admin_id

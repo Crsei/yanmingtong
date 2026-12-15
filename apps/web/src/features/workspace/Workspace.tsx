@@ -37,6 +37,7 @@ export function WorkspaceShell() {
     </header>
     <div className="workspace-body">
       <aside className="rail"><p className="rail-label">工作区</p><nav aria-label="工作台导航">
+        {session.systemAdmin && <Link to="/system">系统管理</Link>}
         <Link to="/home" activeProps={{ 'aria-current': 'page' }}>我的工作台</Link>
         {salesPreview && session.role === 'sales' && <Link to="/sales/leads" search={{}} activeProps={{ 'aria-current': 'page' }} activeOptions={{ includeSearch: false }}>销售获客</Link>}
         <Link to="/inbox" search={{}} activeProps={{ 'aria-current': 'page' }} activeOptions={{ includeSearch: false }}>消息通知</Link>

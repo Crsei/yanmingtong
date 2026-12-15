@@ -12,7 +12,8 @@
 .admin-line button,#admin .title button { padding:5px 12px; white-space:normal }
 .admin-line button[aria-pressed=true] { background:#eaf7f1; color:#185c47; border-color:#a3d8c8 }
 .admin-unit p + .admin-line,.admin-person > .admin-line,.admin-binding p + .admin-line { margin-top:10px }
-.admin-dialog { width:min(640px,94vw); max-height:92dvh; color:inherit; border:0; border-radius:14px; padding:26px; box-shadow:0 12px 60px #13274625; overscroll-behavior:contain }
+.admin-dialog { width:min(640px,94vw); max-width:94vw; max-height:92dvh; overflow:auto; color:inherit; border:0; border-radius:14px; padding:26px; box-shadow:0 12px 60px #13274625; overscroll-behavior:contain }
+.admin-dialog label { min-width:0 }
 .admin-dialog::backdrop { background:#14234378 }
 .admin-dialog .columns { grid-template-columns:repeat(2,minmax(0,1fr)) }
 .admin-dialog label button { margin-top:6px }
@@ -46,6 +47,7 @@
   .admin-dialog { padding:16px }
   .admin-dialog .columns { grid-template-columns:minmax(0,1fr) }
   .admin-filters label:first-child { flex-basis:100% }
+  #admin .pager { gap:8px; flex-wrap:wrap }
   .admin-line { gap:8px }
   .admin-person summary .admin-line { display:flex }
   .admin-person summary { list-style:none }

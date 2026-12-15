@@ -17,6 +17,8 @@ func sessionView(session identity.Session) SessionView {
 	v := SessionView{UserId: a.UserID, BindingId: a.BindingID, DepartmentId: a.DepartmentID, DepartmentName: session.DepartmentName, Role: Role(a.Role), DisplayName: session.DisplayName, CsrfToken: session.CSRFToken, ExpiresAt: session.ExpiresAt, MustChangePassword: session.MustChangePassword}
 	if session.PreviewAdminID != "" {
 		v.PreviewAdminBindingId = &session.PreviewAdminID
+	} else if session.SystemAdmin {
+		v.SystemAdmin = &session.SystemAdmin
 	}
 	return v
 }

@@ -1,18 +1,6 @@
-import { createAdmin } from './admin.js';
+import { createAdmin, node, button as makeButton, table } from './admin.js';
 import { openCorrection, closeCorrection } from './corrections.js';
 const $ = id => document.getElementById(id);
-const node = (tag, text, className) => {
-  const el = document.createElement(tag);
-  if (text !== undefined) el.textContent = text;
-  if (className) el.className = className;
-  return el;
-};
-const makeButton = (label, action) => {
-  const button = node('button', label);
-  button.type = 'button';
-  button.onclick = action;
-  return button;
-};
 let token = location.hash.slice(1);
 // Do not put the process credential in any request URL or browser storage.
 history.replaceState(null, '', '/');
@@ -61,18 +49,6 @@ for (const [role, label] of Object.entries({academic:'教务', finance:'财务'}
   const field = node('label', label + '身份号');
   const input = node('input'); input.name = role; input.placeholder = '未指定';
   field.append(input); $('roles').append(field);
-}
-function table(labels, rows) {
-  const wrapper = node('div', undefined, 'scroll');
-  const el = node('table'); const header = el.createTHead().insertRow();
-  labels.forEach(label => header.append(node('th', label)));
-  const body = el.createTBody();
-  for (const values of rows) {
-    const row = body.insertRow();
-    values.forEach(value => row.insertCell().append(value ?? '—'));
-  }
-  wrapper.append(el);
-  return wrapper;
 }
 function stats(info) {
   const block = node('div', undefined, 'stats');
@@ -149,13 +125,13 @@ form.onsubmit = event => { event.preventDefault(); processBatch(false); };
 $('department').oninput = () => { $('commit').disabled = !preview || $('department').value.trim() !== preview.department; };
 $('confirm').onsubmit = event => { event.preventDefault(); processBatch(true); };
 
-const openAdmin = createAdmin({ request, node, makeButton, table, root: $('admin') });
+const openAdmin = createAdmin({ request, root: $('admin') });
 function tab(name) {
   $('records').hidden = name !== 'history';
   $('importer').hidden = name !== 'start';
   $('sectionTitle').textContent = name === 'start' ? '批量导入' : $(name).textContent;
   for (const item of $('sections').children) item.setAttribute('aria-pressed', String(item.id === name));
-  openAdmin(name);
+  openAdmin(name === 'start' || name === 'history' ? null : name);
   window.scrollTo(0, 0);
 }
 function showHistory(id, department) {

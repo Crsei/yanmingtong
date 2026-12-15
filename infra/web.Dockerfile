@@ -8,6 +8,12 @@ COPY apps/web/package.json apps/web/
 COPY packages/api-client/package.json packages/api-client/
 RUN pnpm --filter @yanmingtong/web... install --frozen-lockfile
 COPY packages/api-client/src packages/api-client/src
+COPY backend/cmd/import-data/web/admin.js \
+     backend/cmd/import-data/web/admin.d.ts \
+     backend/cmd/import-data/web/rules.js \
+     backend/cmd/import-data/web/style.css \
+     backend/cmd/import-data/web/admin.css \
+     backend/cmd/import-data/web/
 COPY apps/web/index.html apps/web/tsconfig.json apps/web/vite.config.ts apps/web/
 COPY apps/web/public apps/web/public
 COPY apps/web/src apps/web/src

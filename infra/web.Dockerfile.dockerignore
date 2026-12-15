@@ -7,6 +7,11 @@
 !packages/api-client/package.json
 !packages/api-client/src/
 !packages/api-client/src/**
+!backend/cmd/import-data/web/admin.js
+!backend/cmd/import-data/web/admin.d.ts
+!backend/cmd/import-data/web/rules.js
+!backend/cmd/import-data/web/admin.css
+!backend/cmd/import-data/web/style.css
 !apps/
 !apps/web/
 !apps/web/package.json

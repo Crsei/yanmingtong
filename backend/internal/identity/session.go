@@ -31,6 +31,7 @@ type Session struct {
 	ExpiresAt                   time.Time
 	PreviewAdminID              string // Original binding, never inferred from the active business role.
 	MustChangePassword          bool
+	SystemAdmin                 bool // Applies to the chosen binding only, never to a preview session.
 }
 
 func invalidCredentials() error {
@@ -143,6 +144,8 @@ func (s *Service) Login(ctx context.Context, raw, password, bindingID, previousT
 	session := Session{Actor: actor, DisplayName: u.DisplayName, DepartmentName: binding.DepartmentName, Token: token.encode(), CSRFToken: token.csrf(), ExpiresAt: issued.ExpiresAt.Time, MustChangePassword: u.MustChangePassword}
 	if binding.PreviewAdmin {
 		session.PreviewAdminID = binding.BindingID
+	} else {
+		session.SystemAdmin = binding.SystemAdmin
 	}
 	return session, nil
 }
@@ -159,7 +162,11 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 	if err != nil {
 		return Session{}, err
 	}
-	return Session{Actor: core.Actor{UserID: r.UserID, BindingID: r.BindingID, DepartmentID: r.DepartmentID, Role: r.Role}, DisplayName: r.DisplayName, DepartmentName: r.DepartmentName, CSRFToken: t.csrf(), Token: token, ExpiresAt: r.ExpiresAt.Time, PreviewAdminID: r.PreviewAdminID, MustChangePassword: r.MustChangePassword}, nil
+	return Session{
+		Actor:       core.Actor{UserID: r.UserID, BindingID: r.BindingID, DepartmentID: r.DepartmentID, Role: r.Role},
+		DisplayName: r.DisplayName, DepartmentName: r.DepartmentName, CSRFToken: t.csrf(), Token: token, ExpiresAt: r.ExpiresAt.Time,
+		PreviewAdminID: r.PreviewAdminID, MustChangePassword: r.MustChangePassword, SystemAdmin: r.SystemAdmin && r.PreviewAdminID == "",
+	}, nil
 }
 
 func (s *Service) Logout(ctx context.Context, token string, a core.Actor) error {

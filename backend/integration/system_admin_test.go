@@ -1,0 +1,277 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"yanmingtong/backend/internal/administration"
+	"yanmingtong/backend/internal/core"
+	"yanmingtong/backend/internal/identity"
+)
+
+func TestB0SystemAdmin(t *testing.T) {
+	const setup = "/system/bootstrap"
+	const overview = "/system/overview"
+	const admin = "/system/admin/"
+	type fields = map[string]any
+	ctx := t.Context()
+	db := pilotDatabase(t)
+	pool, err := pgxpool.New(ctx, os.Getenv("B0_TEST_DATABASE_URL"))
+	must(t, err)
+	t.Cleanup(pool.Close)
+	auth := identity.New(pool)
+	gateway := endpoint(t)
+	b := newBrowser(t, gateway)
+	issue := func() string {
+		t.Helper()
+		code, err := auth.IssueBootstrap(ctx)
+		must(t, err)
+		return code
+	}
+	available := func() bool {
+		t.Helper()
+		return decodeB1[struct{ Available bool }](t, b.call(t, "GET", setup, nil, nil, 200)).Available
+	}
+	checkClosed := func() {
+		t.Helper()
+		var p *core.Problem
+		if _, err := auth.IssueBootstrap(ctx); !errors.As(err, &p) || p.Status != 409 || available() {
+			t.Fatal("a populated installation must not offer setup or issue a new code")
+		}
+	}
+	initial, personal := nonce(t), nonce(t)
+	login := account{Identifier: "HQ-ADMIN"}
+	input := fields{"name": "总部管理员", "identifier": login.Identifier, "password": initial, "department": "HQ", "departmentName": "总部", "code": nonce(t)}
+	if !available() {
+		t.Fatal("empty installation did not offer setup")
+	}
+	b.call(t, "GET", overview, nil, nil, 401)
+	b.call(t, "POST", admin+"create", nil, nil, 401)
+	b.call(t, "POST", setup, input, nil, 403)
+	input["code"] = issue()
+	_, err = db.Exec(ctx, `UPDATE system_bootstrap SET expires_at=now()-interval '1 second'`)
+	must(t, err)
+	b.call(t, "POST", setup, input, nil, 403)
+	input["code"] = issue()
+	code := issue()
+	b.call(t, "POST", setup, input, nil, 403)
+	input["code"] = code
+	b.call(t, "POST", setup, input, map[string]string{"Origin": "https://elsewhere.invalid"}, 403)
+	input["department"] = "invalid code"
+	b.call(t, "POST", setup, input, nil, 422)
+	input["department"] = "HQ"
+	// The failed attempt must roll back consumption. Only one request can redeem the same code.
+	type result struct {
+		status int
+		err    error
+	}
+	results := make(chan result, 2)
+	start := make(chan struct{})
+	for range 2 {
+		client := newBrowser(t, gateway)
+		req := client.request(t, "POST", setup, input, nil)
+		go func() {
+			<-start
+			res, err := client.Do(req)
+			if err != nil {
+				results <- result{err: err}
+				return
+			}
+			res.Body.Close()
+			results <- result{status: res.StatusCode}
+		}()
+	}
+	close(start)
+	one, two := <-results, <-results
+	must(t, one.err)
+	must(t, two.err)
+	if !(one.status == 204 && two.status == 409 || one.status == 409 && two.status == 204) {
+		t.Fatalf("simultaneous setup status: %d %d", one.status, two.status)
+	}
+	checkClosed()
+	b.call(t, "POST", setup, input, nil, 409)
+	var binding string
+	must(t, db.QueryRow(ctx, `SELECT b.user_id::text,b.id::text FROM system_administrators a JOIN role_bindings b ON b.id=a.binding_id
+		WHERE (SELECT completed_at IS NOT NULL AND code_hash IS NULL AND expires_at IS NULL FROM system_bootstrap)
+		AND (SELECT count(*)=1 FROM users) AND (SELECT count(*)=1 FROM departments) AND (SELECT count(*)=1 FROM role_bindings)`).Scan(&login.UserID, &binding))
+	b.login(t, login, initial, "")
+	b.call(t, "GET", overview, nil, nil, 403)
+	b.call(t, "GET", admin+"people", nil, nil, 403)
+	b.call(t, "POST", admin+"unit", nil, nil, 403)
+	b.call(t, "POST", "/me/password", fields{"oldPassword": initial, "newPassword": personal}, nil, 204)
+	b.call(t, "GET", overview, nil, nil, 401)
+	b.login(t, login, personal, "")
+	type me struct {
+		SystemAdmin, MustChangePassword bool
+		BindingID, DepartmentID, Role   string
+	}
+	self := decodeB1[me](t, b.call(t, "GET", "/me", nil, nil, 200))
+	if self.MustChangePassword || !self.SystemAdmin || self.BindingID != binding || self.Role != "director" {
+		t.Fatal("wrong system binding after rotation")
+	}
+	get := func(path string) administration.Overview {
+		t.Helper()
+		return decodeB1[administration.Overview](t, b.call(t, "GET", path, nil, nil, 200))
+	}
+	if v := get(overview); v.Department != "HQ" || v.Employees != 1 || v.AcademicPolicy || v.Contracts != 0 || v.Balances == nil {
+		t.Fatal("new department must be readable without manufactured policies or contracts")
+	}
+	b.call(t, "GET", overview+"?department=UNKNOWN", nil, nil, 404)
+	b.call(t, "GET", overview+"?department=HQ&department=X", nil, nil, 422)
+	approval := func(data fields) fields { return fields{"reason": "经核准的组织变更-001", "data": data} }
+	write := func(action string, data fields, status int) {
+		t.Helper()
+		b.call(t, "POST", admin+action, approval(data), nil, status)
+	}
+	branch := fields{"name": "教学二部", "code": "BRANCH"}
+	b.call(t, "POST", admin+"unit", approval(branch), map[string]string{"X-CSRF-Token": ""}, 403)
+	b.call(t, "POST", admin+"unit", approval(branch), map[string]string{"Origin": ""}, 403)
+	spoof := approval(branch)
+	spoof["operator"] = "伪造经办人"
+	b.call(t, "POST", admin+"unit", spoof, nil, 422)
+	write("unit", branch, 204)
+	write("unit", fields{"parent": "BRANCH", "name": "设计", "code": "DESIGN"}, 204)
+	write("unit", fields{"name": "越权", "code": "FORGED", "systemAdmin": true}, 422)
+	type employee struct {
+		ID                     string
+		Version                int64
+		SystemAdmin, Temporary bool
+		Bindings               []struct{ ID, Role string }
+	}
+	lookup := func(id string) employee {
+		t.Helper()
+		list := decodeB1[[]employee](t, b.call(t, "GET", admin+"people?q="+id, nil, nil, 200))
+		if len(list) != 1 {
+			t.Fatalf("expected one employee for %s", id)
+		}
+		return list[0]
+	}
+	root := lookup(login.Identifier)
+	if !root.SystemAdmin || root.ID != login.UserID {
+		t.Fatal("missing protected account marker")
+	}
+	write("disable", fields{"id": root.ID, "version": root.Version}, 422)
+	write("reset", fields{"id": root.ID, "version": root.Version, "password": nonce(t)}, 422)
+	write("revoke", fields{"id": root.ID, "version": root.Version, "binding": binding}, 422)
+	staffPassword, reset := nonce(t), nonce(t)
+	create := fields{"identifier": "STAFF-1", "name": "分部教师", "department": "BRANCH", "role": "system_admin", "password": staffPassword}
+	write("create", create, 422)
+	create["role"], create["major"] = "teacher", "DESIGN"
+	write("create", create, 204)
+	u := lookup("STAFF-1")
+	if u.SystemAdmin || !u.Temporary || len(u.Bindings) != 1 || u.Bindings[0].Role != "teacher" {
+		t.Fatal("wrong new employee access")
+	}
+	staff := newBrowser(t, gateway)
+	staff.login(t, account{Identifier: "STAFF-1", UserID: u.ID}, staffPassword, "")
+	write("grant", fields{"id": u.ID, "version": u.Version, "department": "HQ", "role": "academic"}, 204)
+	u = lookup("STAFF-1")
+	if len(u.Bindings) != 2 {
+		t.Fatal("additional grant missing")
+	}
+	write("reset", fields{"id": u.ID, "version": u.Version, "password": reset}, 204)
+	staff.call(t, "GET", "/me", nil, nil, 401)
+	staff.login(t, account{Identifier: "STAFF-1", UserID: u.ID}, reset, u.Bindings[0].ID)
+	if v := decodeB1[me](t, staff.call(t, "GET", "/me", nil, nil, 200)); !v.MustChangePassword || v.SystemAdmin {
+		t.Fatal("reset credential bypassed password gate")
+	}
+	write("disable", fields{"id": u.ID, "version": u.Version}, 409)
+	policy := fields{"版本号": "1", "批准时间": "2024-01-02 10:30", "部门时区": "Asia/Shanghai", "每周首日": "周一", "到期当日算逾期": "否", "临期自然日": "3", "进行中状态集": "open", "已完成状态集": "done", "应跟进范围": "全部学生", "零样本显示": "显示为空"}
+	write("policy", fields{"department": "BRANCH", "sheet": "统计规则", "fields": policy}, 204)
+	if v := get(overview + "?department=BRANCH"); !v.AcademicPolicy || v.Employees != 1 {
+		t.Fatal("department policy or employee scope incorrect")
+	}
+	// Real signed facts in a different department must never be merged into HQ.
+	sales, teacher := provision(t, gateway, "STUDY", "sales"), provision(t, gateway, "STUDY", "teacher")
+	seedPilot(t, db, sales, teacher, 2, 1)
+	view := get(overview + "?department=STUDY")
+	if view.Leads != 2 || view.Students != 2 || view.Contracts != 2 || view.Deliveries != 2 || len(view.Balances) != 1 || view.Balances[0].Currency != "CNY" {
+		t.Fatal("incorrect signed department totals")
+	}
+	b4Amount(t, view.Balances[0].Outstanding, "2000.50")
+	if get(overview).Contracts != 0 || decodeB1[me](t, b.call(t, "GET", "/me", nil, nil, 200)) != self {
+		t.Fatal("overview changed the login scope")
+	}
+	audit := b.call(t, "GET", admin+"audit", nil, nil, 200)
+	for _, secret := range []string{code, initial, personal, reset, staffPassword, "argon2id"} {
+		if bytes.Contains(audit.data, []byte(secret)) {
+			t.Fatal("credential leaked into audit")
+		}
+	}
+	for _, action := range []string{"system.bootstrap", "system.overview", "department.create", "edu.policy.publish", "account.provision", "binding.grant"} {
+		var found bool
+		must(t, db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM audit_log WHERE action=$1 AND actor_id=$2 AND binding_id=$3 AND role='director'
+			AND ($1='system.bootstrap' OR operator_name='总部管理员'))`, action, login.UserID, binding).Scan(&found))
+		if !found {
+			t.Fatalf("missing authenticated audit: %s", action)
+		}
+	}
+	ordinary := provision(t, gateway, "BRANCH", "director")
+	for _, other := range []member{sales, ordinary} {
+		other.call(t, "GET", overview, nil, map[string]string{"X-Role": "director", "X-System-Admin": "true"}, 403)
+		other.call(t, "GET", admin+"people", nil, nil, 403)
+		other.call(t, "POST", admin+"unit", approval(branch), nil, 403)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO preview_grants(admin_binding_id,target_binding_id) VALUES($1,$2)`, ordinary.grant, binding)
+	must(t, err)
+	ordinary.call(t, "GET", overview, nil, nil, 403)
+	ordinary.call(t, "POST", "/sessions/preview", fields{"bindingId": binding}, nil, 204)
+	if v := decodeB1[me](t, ordinary.call(t, "GET", "/me", nil, nil, 200)); v.SystemAdmin || v.BindingID != binding {
+		t.Fatal("preview inherited system privilege")
+	}
+	ordinary.call(t, "GET", admin+"audit", nil, nil, 403)
+	// A second ordinary binding on the same person does not carry system access.
+	var alternate struct{ BindingID string }
+	must(t, json.Unmarshal(accountCmd(t, "", "grant", "--identifier", login.Identifier, "--department", "BRANCH", "--role", "director"), &alternate))
+	other := newBrowser(t, gateway)
+	other.login(t, login, personal, alternate.BindingID)
+	other.call(t, "GET", overview, nil, nil, 403)
+	request := b.request(t, http.MethodGet, "/me", nil, nil)
+	var token string
+	for _, cookie := range b.Jar.Cookies(request.URL) {
+		if cookie.Name == "__Host-ymt_session" {
+			token = cookie.Value
+		}
+	}
+	cached, err := auth.Authenticate(ctx, token)
+	must(t, err)
+	b.call(t, "DELETE", "/sessions/current", nil, nil, 204)
+	b.call(t, "GET", overview, nil, nil, 401)
+	_, err = administration.New(pool, auth).Overview(ctx, cached, "")
+	var p *core.Problem
+	if !errors.As(err, &p) || p.Status != 401 {
+		t.Fatal("stale session passed transaction authorization")
+	}
+	checkClosed()
+}
+
+func TestB0ExistingOrganizationCannotBootstrap(t *testing.T) {
+	db := pilotDatabase(t)
+	pool, err := pgxpool.New(t.Context(), os.Getenv("B0_TEST_DATABASE_URL"))
+	must(t, err)
+	t.Cleanup(pool.Close)
+	auth := identity.New(pool)
+	code, err := auth.IssueBootstrap(t.Context())
+	must(t, err)
+	_, err = db.Exec(t.Context(), `INSERT INTO departments(code,name) VALUES ('OLD','已有部门')`)
+	must(t, err)
+	if enabled, err := auth.BootstrapAvailable(t.Context()); err != nil || enabled {
+		t.Fatal("organization-only database exposed setup")
+	}
+	if next, err := auth.IssueBootstrap(t.Context()); err == nil || strings.TrimSpace(next) != "" {
+		t.Fatal("unexpected new code after provisioning")
+	}
+	err = auth.Bootstrap(t.Context(), identity.BootstrapInput{Code: code, Name: "普通用户", Identifier: "STAFF", Department: "OLD", DepartmentName: "已有部门", Password: nonce(t)})
+	var p *core.Problem
+	if !errors.As(err, &p) || p.Status != 409 {
+		t.Fatal("outstanding code must not claim a populated installation")
+	}
+}

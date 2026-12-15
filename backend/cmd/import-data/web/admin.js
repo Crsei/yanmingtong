@@ -5,6 +5,7 @@ const roles = { ...staff, student:'学生', guest:'游客' };
 const lessons = { paper:'论文', portfolio:'作品集', competition:'竞赛', patent:'专利', writing:'文书', interview:'面试' };
 const payees = { teacher:'教师', fixed:'固定人员', frontend:'前端人员', vendor:'供应商' };
 const events = {
+  'system.bootstrap':'初始化超级管理员', 'system.overview':'查看部门概览',
   'session.login':'登录', 'session.logout':'退出', 'session.rotate':'轮换会话', 'session.preview':'切换预览',
   'account.provision':'开通账号', 'account.reset_password':'重置密码', 'account.change_password':'本人改密', 'account.disable':'停用账号',
   'account.enable':'恢复账号', 'account.rename':'修改姓名', 'department.create':'新建部门', 'department.rename':'部门更名',
@@ -21,7 +22,35 @@ const changedFields = { teacher_binding_id:'教师身份', advisor_binding_id:'�
   target:'目标', target_school:'目标院校', content:'交付内容', notes:'备注', kind:'类别', major_id:'专业', cohort:'届别', class_type:'班型', destination:'去向', level:'层次', entry_date:'入学日' };
 const time = s => new Date(s).toLocaleString('zh-CN', { hour12:false });
 
-export function createAdmin({ request, node, makeButton:button, table, root }) {
+// These helpers have no dependency on the local operator entrypoint or its credential.
+export function node(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+export function button(label, action) {
+  const el = node('button', label);
+  el.type = 'button';
+  el.onclick = action;
+  return el;
+}
+export function table(labels, rows) {
+  const wrapper = node('div', undefined, 'scroll');
+  const el = node('table'); const header = el.createTHead().insertRow();
+  labels.forEach(label => header.append(node('th', label)));
+  const body = el.createTBody();
+  for (const values of rows) {
+    const row = body.insertRow();
+    values.forEach(value => row.insertCell().append(value ?? '—'));
+  }
+  wrapper.append(el);
+  return wrapper;
+}
+
+export function createAdmin({ request, root, actor }) {
+  const isAdmin = user => user.systemAdmin || user.id === actor?.userId;
+  const canManage = user => !user.preview && !isAdmin(user);
   let section, units, generation = 0, activeDept = '', operator = '';
   let query = {}, page = 0, cursors = [], reload;
   const box = (cls,...children) => { const x = node('div',undefined,cls); x.append(...children); return x; };
@@ -46,7 +75,21 @@ export function createAdmin({ request, node, makeButton:button, table, root }) {
     return input;
   }
   const departmentChoices = () => Object.fromEntries(units.map(d=>[d.code, `${d.name} · ${d.code}`]));
-  const read = async (path, args) => (await request('admin/'+path+'?'+new URLSearchParams(args))).json();
+  async function read(path, args = {}) {
+    const params = new URLSearchParams();
+    for (const [key,value] of Object.entries(args)) {
+      const text = String(value).trim();
+      if (text) params.set(key,text);
+    }
+    try {
+      const response = await request('admin/'+path+(params.size?'?'+params:''));
+      return await response.json();
+    } catch (error) {
+      if (error instanceof TypeError) throw Error('暂时无法连接服务，请检查网络后重试。');
+      if (error instanceof SyntaxError) throw Error('未能读取服务返回的数据，请重新加载。');
+      throw error;
+    }
+  }
   function edit(title, help, route, setup) {
     const modal = node('dialog',undefined,'admin-dialog');
     modal.setAttribute('aria-label',title);
@@ -59,7 +102,9 @@ export function createAdmin({ request, node, makeButton:button, table, root }) {
     body.append(node('h2',title),node('p',help,'admin-note'),grid);
     const get = setup(grid,body);
     const approval=box('columns admin-approval');
-    field(approval,'经办人','operator',{maxLength:64,value:operator,placeholder:'记录在操作日志'});
+    field(approval,'经办人','operator',actor
+      ? {value:actor.displayName,readOnly:true}
+      : {maxLength:64,value:operator,placeholder:'记录在操作日志'});
     field(approval,'审批依据 / 变更原因','reason',{maxLength:128,placeholder:'单号或核实依据，勿填密码'});
     body.append(approval,error,box('admin-line admin-footer',cancel,submit));
     form.append(body); modal.append(form); root.append(modal);
@@ -73,10 +118,13 @@ export function createAdmin({ request, node, makeButton:button, table, root }) {
       try {
         const data=get(fields);
         body.disabled=true; submit.textContent='正在提交…';
-        await request('admin/'+route, JSON.stringify({operator:who,reason,data}));
-        operator=who.trim(); modal.close();
+        await request('admin/'+route, JSON.stringify(actor ? {reason,data} : {operator:who,reason,data}));
+        if (!modal.isConnected) return;
+        if (!actor) operator=who.trim();
+        modal.close();
         await reload(`${title}已完成，可前往操作日志核对。`);
       } catch (cause) {
+        if (!modal.isConnected) return;
         error.textContent = cause instanceof TypeError ? '连接中断，请先核对操作日志，不要重复提交。' : cause.message;
         body.disabled=false; submit.textContent='确认提交'; error.scrollIntoView({block:'nearest'});
       }
@@ -129,7 +177,7 @@ export function createAdmin({ request, node, makeButton:button, table, root }) {
       if (action==='create') field(grid,'登录标识','identifier',{maxLength:254,placeholder:'工号 / 邮箱 / 手机号'});
       if (['grant','create'].includes(action)) position(grid);
       if (['reset','create','enable'].includes(action)) {
-        const attrs={type:'password',autoComplete:'new-password',minLength:12,placeholder:'至少 12 个字符'};
+        const attrs={type:'password',autocomplete:'new-password',minLength:12,placeholder:'至少 12 个字符'};
         field(grid,'临时密码','password',attrs); field(grid,'再次输入临时密码','confirm',attrs);
       }
       if (action==='payee') {
@@ -149,11 +197,16 @@ export function createAdmin({ request, node, makeButton:button, table, root }) {
   }
   function person(u) {
     const current=u.bindings.filter(b=>b.state==='current');
-    const summary = line(node('strong',u.name),node('span',u.identifiers.join(' / ')),tag(u.preview?'预览管理员':u.disabled?'已停用':u.temporary?'待改密':'可用'));
+    const editable = canManage(u);
+    const summary = line(node('strong',u.name),node('span',u.identifiers.join(' / ')),tag(u.disabled?'已停用':u.temporary?'待改密':'可用'));
+    if (isAdmin(u)) summary.append(tag('超级管理员'));
+    if (u.preview) summary.append(tag('预览管理员'));
+    if (u.id===actor?.userId) summary.append(tag('本人'));
     const x=node('details',undefined,'admin-person'); const head=node('summary');
     head.append(summary,node('small',current.map(b=>`${b.departmentName} · ${roles[b.role]}${b.major?' / '+b.major:''}`).join('　') || '暂无有效岗位'));
     x.append(head,node('p','账号编号：'+u.id));
-    if (!u.preview) {
+    if (!editable) x.append(node('p','受保护账号，仅可查看。'));
+    else {
       const actions=u.disabled?[button('重新启用',()=>account('enable',u))]:[
         button('添加岗位',()=>account('grant',u)),button('修改姓名',()=>account('rename',u)),button('重置密码',()=>account('reset',u)),button('停用账号',()=>account('disable',u))];
       if (!u.disabled && current.some(b=>b.role in staff)) actions.push(button('登记收款对象',()=>account('payee',u)));
@@ -163,9 +216,9 @@ export function createAdmin({ request, node, makeButton:button, table, root }) {
     for (const b of u.bindings) {
       const label = `${b.departmentName} · ${roles[b.role]} · ${b.major || '整个部门'}`;
       const top = line(node('b',label),tag(({current:u.disabled?'暂停':'生效中',planned:'待生效',expired:'已失效'})[b.state]));
-      if (b.state==='current' && !u.preview) top.append(button('撤销岗位',()=>account('revoke',u,b)));
+      if (b.state==='current' && editable) top.append(button('撤销岗位',()=>account('revoke',u,b)));
       const row=box('admin-binding',top,node('p',`${time(b.from)} 至 ${b.until?time(b.until):'长期'} · ${b.id}`));
-      if (b.role==='teacher' && b.state==='current' && !u.disabled && !u.preview) {
+      if (b.role==='teacher' && b.state==='current' && !u.disabled && editable) {
         const kinds=line(node('span','授课资格'));
         for (const [k,label] of Object.entries(lessons)) {
           const yes=b.qualifications.some(q=>q.kind===k && q.enabled);
@@ -195,7 +248,7 @@ export function createAdmin({ request, node, makeButton:button, table, root }) {
       field(form,'部门','department',{choices:{'':'所有部门',...departmentChoices()},optional:true,value:query.department});
       field(form,'岗位','role',{choices:{'':'所有岗位',...roles},value:query.role,optional:true});
     } else {
-      field(form,'操作类别','action',{choices:{'':'所有类别','account.':'账号','binding.':'岗位','session.':'登录与退出','department.':'部门','major.':'专业','batch.':'导入与更正','export.':'导出','edu.':'教务','fee_policy.':'签约规则','finance.':'财务','lead.':'客户','student.':'学生','teaching.':'教学'},optional:true,value:query.action});
+      field(form,'操作类别','action',{choices:{'':'所有类别','system.':'系统管理','account.':'账号','binding.':'岗位','session.':'登录与退出','department.':'部门','major.':'专业','batch.':'导入与更正','export.':'导出','edu.':'教务','fee_policy.':'签约规则','finance.':'财务','lead.':'客户','student.':'学生','teaching.':'教学'},optional:true,value:query.action});
       for (const [k,name] of [['from','起始日'],['until','截止日']]) field(form,name,k,{value:query[k],type:'date',optional:true});
     }
     form.append(node('button','查询','primary'),button('重置',()=>{query={};page=0;cursors=[];reload();}));
@@ -228,7 +281,9 @@ export function createAdmin({ request, node, makeButton:button, table, root }) {
   reload=async message=>{
     const serial=++generation;
     const status=node('p','正在读取…');status.role='status';root.replaceChildren(status);
-    if (message) root.prepend(node('p',message,'admin-success'));
+    if (message) {
+      const success=node('p',message,'admin-success'); success.role='status'; root.prepend(success);
+    }
     const content=box('card');
     try {
       if (section!=='audit') units=await read('units');
@@ -244,19 +299,20 @@ export function createAdmin({ request, node, makeButton:button, table, root }) {
             dept.onchange=()=>{activeDept=dept.value;reload();};
             const [policies]=await read('rules',{department:activeDept});
             if (serial!==generation) return;
-            ruleDesk({content,dept:activeDept,policies,node,button,edit,field,detail,box,line,facts,tag,time,read});
+            ruleDesk({content,dept:activeDept,policies,node,button,edit,field,detail,box,line,facts,tag,time,read,canManage});
           }
         } else await list(content,serial);
       }
       status.remove();
     } catch (error) {
       if (serial!==generation) return;
-      status.className='error'; status.textContent=error.message;status.append(' ',button('重新加载',()=>reload()));
+      status.role='alert'; status.className='error'; status.textContent=error.message;status.append(' ',button('重新加载',()=>reload()));
     }
   };
   return name=>{
     section=name; query={};page=0;cursors=[];generation++;
-    root.replaceChildren();root.hidden=['history','start'].includes(name);
+    root.querySelector('dialog[open]')?.close();
+    root.replaceChildren();root.hidden=name===null;
     if (!root.hidden) reload();
   };
 }

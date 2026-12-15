@@ -61,6 +61,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/bootstrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 空库才显示首次初始化入口，不返回验证码或账号信息 */
+        get: operations["getBootstrapStatus"];
+        put?: never;
+        /** 凭部署终端签发的短期一次码初始化唯一超级管理员及所属部门 */
+        post: operations["bootstrapSystem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 超级管理员只读查看指定部门的业务汇总，不切换登录身份 */
+        get: operations["getSystemOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/admin/{section}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 超级管理员查看部门、员工、规则或审计日志 */
+        get: operations["readAdministration"];
+        put?: never;
+        /**
+         * 按操作类型严格校验并保存部门、员工、授权或业务规则变更
+         * @description 经办人取自当前会话。data 使用本机管理工作台相同的分操作字段与并发版本检查。
+         */
+        post: operations["executeAdministration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sessions/preview": {
         parameters: {
             query?: never;
@@ -3688,6 +3744,26 @@ export interface components {
             role: components["schemas"]["Role"];
             displayName: string;
         };
+        SystemOverview: {
+            department: string;
+            departments: {
+                code: string;
+                name: string;
+            }[];
+            employees: number;
+            leads: number;
+            students: number;
+            contracts: number;
+            deliveries: number;
+            openIssues: number;
+            academicPolicy: boolean;
+            balances: {
+                currency: string;
+                receivable: string;
+                received: string;
+                outstanding: string;
+            }[];
+        };
         SessionView: {
             userId: components["schemas"]["Id"];
             displayName: string;
@@ -3699,6 +3775,8 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
             previewAdminBindingId?: components["schemas"]["Id"];
+            /** @description 当前直接登录身份拥有独立的系统授权。普通负责人、预览身份不返回本标志。 */
+            systemAdmin?: boolean;
             /** @description 为 true 时仅可查看当前身份、修改本人密码或退出登录。 */
             mustChangePassword: boolean;
         };
@@ -4415,6 +4493,170 @@ export interface operations {
             415: components["responses"]["UnsupportedType"];
             422: components["responses"]["Invalid"];
             429: components["responses"]["Throttled"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    getBootstrapStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 首次安装状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        available: boolean;
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    bootstrapSystem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    name: string;
+                    identifier: string;
+                    department: string;
+                    departmentName: string;
+                    /** Format: password */
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已关闭初始化入口，请用临时密码登录并改密。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedType"];
+            422: components["responses"]["Invalid"];
+            429: components["responses"]["Throttled"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    getSystemOverview: {
+        parameters: {
+            query?: {
+                /** @description 部门编码，省略时为当前身份的部门 */
+                department?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 累计业务量、按原币种分列的合同收款与规则配置状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemOverview"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    readAdministration: {
+        parameters: {
+            query?: {
+                q?: string;
+                department?: string;
+                role?: string;
+                offset?: string;
+                cursor?: string;
+                from?: string;
+                until?: string;
+                action?: string;
+            };
+            header?: never;
+            path: {
+                section: "units" | "people" | "rules" | "audit";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 对应管理列表的投影；不含凭据和完整导入原行。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    executeAdministration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "payee" | "policy" | "commission";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                    data: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description 变更已生效并写入审计。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedType"];
+            422: components["responses"]["Invalid"];
             default: components["responses"]["Unexpected"];
         };
     };
