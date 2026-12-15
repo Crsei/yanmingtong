@@ -1,0 +1,130 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Only project the fields the desk needs. In particular, never serialize a
+// user, session or import row wholesale. Audit cursors remain decimal strings.
+const unitsQuery = `SELECT json_build_object('id',d.id,'code',d.code,'name',d.name,
+ 'members',(SELECT count(DISTINCT user_id) FROM edu_active_bindings WHERE department_id=d.id),
+ 'directors',(SELECT string_agg(u.display_name,'、' ORDER BY u.display_name) FROM edu_active_bindings b JOIN users u ON u.id=b.user_id WHERE b.department_id=d.id AND b.role='director'),
+ 'majors',ARRAY(SELECT json_build_object('code',m.code,'name',m.name) FROM majors m WHERE m.department_id=d.id ORDER BY m.code))
+ FROM departments d ORDER BY d.code`
+
+const peopleQuery = `WITH page AS (
+ SELECT u.id,u.display_name,u.version,u.disabled_at,u.must_change_password,u.created_at FROM users u
+ WHERE ($1='' OR strpos(lower(u.display_name),lower($1))>0 OR u.id::text=$1 OR EXISTS(
+ SELECT 1 FROM login_identifiers i WHERE i.user_id=u.id AND strpos(lower(i.normalized),lower($1))>0))
+ AND (($2='' AND $3='') OR EXISTS(SELECT 1 FROM role_bindings b JOIN departments d ON d.id=b.department_id
+ WHERE b.user_id=u.id AND ($2='' OR d.code=$2) AND ($3='' OR b.role=$3) AND (b.valid_until IS NULL OR b.valid_until>statement_timestamp())))
+ ORDER BY u.created_at DESC,u.id LIMIT 31 OFFSET $4)
+ SELECT json_build_object('id',p.id,'name',p.display_name,'version',p.version,'disabled',p.disabled_at IS NOT NULL,'temporary',p.must_change_password,
+ 'identifiers',ARRAY(SELECT normalized FROM login_identifiers WHERE user_id=p.id ORDER BY namespace,normalized),
+ 'preview',EXISTS(SELECT FROM preview_grants g JOIN role_bindings b ON b.id=g.admin_binding_id WHERE b.user_id=p.id),
+ 'payees',ARRAY(SELECT json_build_object('department',d.code,'kind',f.kind) FROM fin_payees f JOIN departments d ON d.id=f.department_id WHERE f.user_id=p.id ORDER BY d.code,f.kind),
+ 'bindings',ARRAY(SELECT json_build_object('id',b.id,'role',b.role,'department',d.code,'departmentName',d.name,'major',m.name,
+ 'from',b.valid_from,'until',b.valid_until,'state',CASE WHEN b.valid_until<=statement_timestamp() THEN 'expired' WHEN b.valid_from>statement_timestamp() THEN 'planned' ELSE 'current' END,
+ 'qualifications',ARRAY(SELECT json_build_object('kind',kind,'revision',revision,'enabled',enabled) FROM edu_teacher_eligibility WHERE binding_id=b.id ORDER BY kind))
+ FROM role_bindings b JOIN departments d ON d.id=b.department_id LEFT JOIN majors m ON m.id=b.major_id WHERE b.user_id=p.id
+ ORDER BY b.valid_until DESC NULLS FIRST,d.code,b.role,b.valid_from DESC)) FROM page p ORDER BY p.created_at DESC,p.id`
+
+// Keep the previous and current approved policy versions available. Source
+// money never passes through a JavaScript floating point conversion.
+const rulesQuery = `WITH department AS (SELECT id FROM departments WHERE code=$1)
+ SELECT json_build_object('academic',ARRAY(SELECT to_json(p) FROM edu_policies p JOIN department d ON d.id=p.department_id ORDER BY version DESC),
+ 'fees',ARRAY(SELECT to_json(f) FROM acq_fee_policies f JOIN department d ON d.id=f.department_id ORDER BY effective_from DESC,origin,version),
+ 'finance',ARRAY(SELECT to_jsonb(f)||jsonb_build_object('rate',f.rate::text) FROM fin_policies f JOIN department d ON d.id=f.department_id ORDER BY valid_from DESC,kind,version)) FROM department`
+
+// Use a keyset rather than an offset: a new login or file operation between
+// pages must not push an already viewed event onto the next page. The detail
+// projection for academic changes deliberately excludes notes and materials.
+const auditQuery = `WITH page AS (
+ SELECT l.id,l.created_at,l.action,l.object_type,l.object_id,l.reason,l.version,l.operator_name,l.change_summary,
+ l.actor_id,l.role,l.binding_id,l.database_actor,u.display_name,d.name department
+ FROM audit_log l LEFT JOIN users u ON u.id=l.actor_id LEFT JOIN role_bindings b ON b.id=l.binding_id LEFT JOIN departments d ON d.id=b.department_id
+ WHERE ($1='' OR strpos(lower(concat_ws(' ',l.action,l.object_id,l.actor_id,l.binding_id,l.operator_name,l.change_summary,l.reason,u.display_name,d.name,l.database_actor)),lower($1))>0)
+ AND ($2='' OR starts_with(l.action,$2)) AND ($3::bigint=0 OR l.id<$3)
+ AND ($4::timestamptz IS NULL OR l.created_at>=$4) AND ($5::timestamptz IS NULL OR l.created_at<$5)
+ ORDER BY l.id DESC LIMIT 31)
+ SELECT json_build_object('id',p.id::text,'time',p.created_at,'operator',p.operator_name,'actor',p.display_name,'account',p.actor_id,
+ 'database',p.database_actor,'role',p.role,'department',p.department,'binding',p.binding_id,'action',p.action,'type',p.object_type,
+ 'object',p.object_id,'version',p.version,'reason',p.reason,'summary',p.change_summary,
+ 'changes',CASE WHEN p.object_type IN ('edu_service','edu_plan') AND p.version>1 THEN (
+ SELECT jsonb_object_agg(k.key,CASE WHEN k.key IN ('deadline','status','service_status','teacher_binding_id','advisor_binding_id','major_id')
+ THEN jsonb_build_array(old.snapshot->k.key,current.snapshot->k.key) ELSE 'true'::jsonb END)
+ FROM edu_revisions current JOIN edu_revisions old ON old.id=current.id AND old.resource=current.resource AND old.version=current.version-1
+ CROSS JOIN LATERAL jsonb_object_keys(current.snapshot) k(key)
+ WHERE current.resource=substr(p.object_type,5) AND current.id=(CASE WHEN p.object_type IN ('edu_service','edu_plan') THEN p.object_id::uuid END)
+ AND current.version=p.version AND k.key NOT IN ('version','ddl_version') AND current.snapshot->k.key IS DISTINCT FROM old.snapshot->k.key) END)
+ FROM page p ORDER BY p.id DESC`
+
+func (a *administration) list(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	keyword, dept := strings.TrimSpace(q.Get("q")), q.Get("department")
+	if len(keyword) > 512 || len(dept) > 48 || len(q.Get("action")) > 80 {
+		adminError(w, rejected("查询条件过长"))
+		return
+	}
+	var sql string
+	var args []any
+	switch r.PathValue("view") {
+	case "units":
+		sql = unitsQuery
+	case "people":
+		offset, err := strconv.ParseInt(q.Get("offset"), 10, 32)
+		if offset < 0 || (q.Get("offset") != "" && err != nil) {
+			adminError(w, rejected("页码不正确"))
+			return
+		}
+		sql, args = peopleQuery, []any{keyword, dept, q.Get("role"), offset}
+	case "rules":
+		sql, args = rulesQuery, []any{dept}
+	case "audit":
+		cursor, err := strconv.ParseInt(q.Get("cursor"), 10, 64)
+		if cursor < 0 || (q.Get("cursor") != "" && err != nil) {
+			adminError(w, rejected("日志位置不正确"))
+			return
+		}
+		var dates [2]*time.Time
+		for i, key := range []string{"from", "until"} {
+			if q.Get(key) == "" {
+				continue
+			}
+			t, err := time.Parse(time.RFC3339, q.Get(key))
+			if err != nil {
+				adminError(w, rejected("请选择有效的查询时间"))
+				return
+			}
+			dates[i] = &t
+		}
+		if dates[0] != nil && dates[1] != nil && !dates[0].Before(*dates[1]) {
+			adminError(w, rejected("开始日期不得晚于结束日期"))
+			return
+		}
+		sql, args = auditQuery, []any{keyword, q.Get("action"), cursor, dates[0], dates[1]}
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	rows, err := a.pool.Query(ctx, sql, args...)
+	if err != nil {
+		adminError(w, err)
+		return
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowTo[json.RawMessage])
+	if err != nil {
+		adminError(w, err)
+		return
+	}
+	reply(w, items)
+}

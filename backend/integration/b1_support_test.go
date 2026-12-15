@@ -33,7 +33,7 @@ func provision(t *testing.T, g *httptest.Server, dept, role string) member {
 	t.Helper()
 	id := "U" + nonce(t)[:12]
 	pw := nonce(t)
-	out := accountCmd(t, pw+"\n", "provision", "--identifier", id, "--display-name", id, "--department", dept, "--major-code", "STUDY", "--role", role)
+	out := accountCmd(t, pw+"\n", "provision", "--fixture", "--identifier", id, "--display-name", id, "--department", dept, "--major-code", "STUDY", "--role", role)
 	var grant struct{ UserID, DepartmentID, BindingID string }
 	must(t, json.Unmarshal(out, &grant))
 	a := account{Identifier: id, UserID: grant.UserID}

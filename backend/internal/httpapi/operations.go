@@ -14,7 +14,7 @@ import (
 
 func sessionView(session identity.Session) SessionView {
 	a := session.Actor
-	v := SessionView{UserId: a.UserID, BindingId: a.BindingID, DepartmentId: a.DepartmentID, DepartmentName: session.DepartmentName, Role: Role(a.Role), DisplayName: session.DisplayName, CsrfToken: session.CSRFToken, ExpiresAt: session.ExpiresAt}
+	v := SessionView{UserId: a.UserID, BindingId: a.BindingID, DepartmentId: a.DepartmentID, DepartmentName: session.DepartmentName, Role: Role(a.Role), DisplayName: session.DisplayName, CsrfToken: session.CSRFToken, ExpiresAt: session.ExpiresAt, MustChangePassword: session.MustChangePassword}
 	if session.PreviewAdminID != "" {
 		v.PreviewAdminBindingId = &session.PreviewAdminID
 	}
@@ -44,10 +44,14 @@ func (s *server) Logout(ctx context.Context, _ LogoutRequestObject) (LogoutRespo
 	if err := s.auth.Logout(ctx, rs.token, rs.session.Actor); err != nil {
 		return nil, err
 	}
+	return Logout204Response{Headers: Logout204ResponseHeaders{SetCookie: expiredSessionCookie()}}, nil
+}
+
+func expiredSessionCookie() *string {
 	c := sessionCookie("", time.Unix(1, 0))
 	c.MaxAge = -1
 	cookie := c.String()
-	return Logout204Response{Headers: Logout204ResponseHeaders{SetCookie: &cookie}}, nil
+	return &cookie
 }
 
 func (s *server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponseObject, error) {

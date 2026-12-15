@@ -58,7 +58,7 @@ try {
       id = `YMT-${slot}-${randomBytes(3).toString('hex').toUpperCase()}`;
       const password = randomBytes(18).toString('base64url');
       const title = department === 'PREVIEW' ? '本地预览部门' : '升学规划二部';
-      docker(['exec', '-i', container, '/app/account', 'provision',
+      docker(['exec', '-i', container, '/app/account', 'provision', '--fixture',
         '--department', department, '--department-name', title, '--major-code', 'PREVIEW-STUDY', '--role', role,
         '--identifier', id, '--display-name', name, '--reason', '本地预览分角色验收'], `${password}\n`);
       append(`\n# ${name}\n${key}_ID=${id}\n${key}_PASSWORD=${password}\n`);

@@ -115,9 +115,8 @@ for (const role of Object.keys(matrix) as Role[]) test(`@portal ${role} 的桌�
         if (await entry.isHidden()) await rail.getByLabel(/^更多工作台入口/).click();
         const [read] = await Promise.all([
           page.waitForResponse(r => new URL(r.url()).pathname === api && r.request().method() === 'GET'),
-          entry.click(),
+          entry.click().then(() => expect(page).toHaveURL(url => url.pathname === path)),
         ]);
-        await expect(page).toHaveURL(url => url.pathname === path);
         const restricted = unbound && projection !== '/teaching/library';
         expect(read.status(), `${role}: ${api}`).toBe(restricted ? 404 : 200);
         const main = await loadedPage(page);

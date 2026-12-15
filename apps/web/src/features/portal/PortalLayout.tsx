@@ -7,6 +7,7 @@ import { roleLabel } from '../../lib/roles';
 import { useWorkspace } from '../../lib/workspace';
 import { PageLink } from '../../ui/Business';
 import { Failure } from '../../ui/Feedback';
+import ExportMenu from '../exports/ExportMenu';
 import { menuFor, type Role } from './catalog';
 import './workspace.css';
 
@@ -144,6 +145,7 @@ export default function PortalLayout({ signOut, error }: { signOut: ReactNode; e
     {session.previewAdminBindingId
       ? <Link className="preview-return" to="/preview" title={`${departmentName} · ${userRole}（只读）`}>切换预览<span> · 只读</span></Link>
       : <time title="本机日期">{calendar.format(new Date()).replace('星期', ' · 星期')}</time>}
+    {!learner && !session.previewAdminBindingId && <ExportMenu />}
     <FindPage entries={entries} />
     <Link className="tool-icon" to="/inbox" search={{}} aria-label="打开收件箱"><img src="/workspace/Bell.svg" alt="" /></Link>
     {learner ? workspaceMenu : <>

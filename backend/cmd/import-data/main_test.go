@@ -11,12 +11,17 @@ import (
 func TestOperatorBoundary(t *testing.T) {
 	token := rand.Text()
 	host := "localhost:8091"
-	h := handler(nil, host, token, "../../../docs/数据收集/研明通-分岗填报包.zip")
+	h := handler(nil, nil, host, token, "../../../docs/数据收集/研明通-分岗填报包.zip")
 	for _, c := range []struct {
 		method, path, host, origin, auth string
 		code                             int
 	}{
 		{"GET", "/private/history", host, "", "", 401},
+		{"GET", "/private/admin/audit", host, "", "", 401},
+		{"GET", "/private/admin/people", host, "", "invalid", 401},
+		{"POST", "/private/admin/grant", host, "http://localhost:8080", token, 403},
+		{"POST", "/private/admin/reset", host, "http://localhost:8091", "", 401},
+		{"POST", "/private/admin/reset", host, "http://localhost:8091", token, 422},
 		{"GET", "/private/access", host, "", "invalid", 401},
 		{"GET", "/private/access", host, "", token, 204},
 		{"GET", "/private/history/123/attachment", "other.invalid", "", token, 403},

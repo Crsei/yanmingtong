@@ -5,6 +5,7 @@ import { Empty, Failure } from '../../ui/Feedback';
 import { weeklyRiskLabels } from '../../lib/weekly-risk';
 import { Notice } from '../../ui/Design';
 import { Assignments, DeliveryBoard, DeliveryTable, DeliveryTimeline } from './DeliveryViews';
+import { useBulkDeliveries } from './BulkDeliveries';
 import { DeliveryLink, Field, StudentLink, kinds, studentPath, useBrowse, useOverview, useSupervision, type S } from './shared';
 import { DeliveryActions } from './DeliveryActions';
 import { ReportOverlay } from './Delivery';
@@ -51,8 +52,10 @@ function DeliveryRows({ data, detailed }: { data: S['B2Overview']; detailed: boo
     if (!a.deadline || !b.deadline) return Number(!a.deadline) - Number(!b.deadline);
     return a.deadline.localeCompare(b.deadline) * (order === 'asc' ? 1 : -1);
   });
+  const bulk = useBulkDeliveries(rows, filtered, assigning);
+  const shown = detailed || view === 'list' || assigning ? bulk.rows : filtered;
   let nearCount = 0, overdueCount = 0;
-  if (detailed) for (const row of filtered) {
+  if (detailed) for (const row of shown) {
     if (row.alert === 'near') nearCount++;
     if (row.alert === 'overdue') overdueCount++;
   }
@@ -89,7 +92,8 @@ function DeliveryRows({ data, detailed }: { data: S['B2Overview']; detailed: boo
       </select></Field>
       <button type="button" className="text-action" onClick={reset} disabled={!search && !kind && (!teacher || assigning) && !status && !progress && !alert && !order}>重置筛选</button>
     </div>;
-  if (assigning) return <Assignments rows={filtered} all={rows} controls={controls} filtered={!!(search || kind || status || progress || alert || order)} />;
+  if (assigning) return <Assignments rows={bulk.only ? shown.filter(r => !r.delivery.teacherBindingId) : shown} all={rows}
+    selection={bulk.selection} toolbar={bulk.toolbar} controls={controls} filtered={!!(search || kind || status || progress || alert || order)} />;
   return <>
     {!detailed && <div className="page-heading">
       <div className="biz-tabs" aria-label="交付类别">
@@ -101,12 +105,13 @@ function DeliveryRows({ data, detailed }: { data: S['B2Overview']; detailed: boo
         <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>{views[key]}</button>)}</div>
     </div>}
     {controls}
-    <div className="page-heading academic-count"><span role="status">显示 {filtered.length} / {rows.length} 项交付
+    <div className="page-heading academic-count"><span role="status">显示 {shown.length} / {rows.length} 项交付
       {detailed && `　·　临近 DDL ${nearCount} 项　·　逾期 ${overdueCount} 项`}</span>
       <span>业务日 {businessDate} · 规则版本 {policyVersion}</span>
     </div>
-    {filtered.length ?
-      detailed || view === 'list' ? <DeliveryTable rows={filtered} detailed={detailed} ordered={!!order} key={JSON.stringify([kind, alert, progress, teacher, status, term, order])} />
+    {(detailed || view === 'list') && bulk.toolbar}
+    {shown.length ?
+      detailed || view === 'list' ? <DeliveryTable rows={shown} selection={bulk.selection} detailed={detailed} ordered={!!order} key={JSON.stringify([kind, alert, progress, teacher, status, term, order, bulk.only])} />
       : view === 'board' ? <DeliveryBoard rows={filtered} /> : <DeliveryTimeline rows={filtered} today={businessDate} />
       : <Empty title={rows.length ? '没有匹配的交付' : '暂无交付'}>
       {rows.length ? '调整筛选条件后重试。' : '从学生履约计划新增服务。'}

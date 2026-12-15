@@ -23,7 +23,9 @@ case "$mode" in
   portal-gate) tests=('portal.*\.spec\.ts$' --grep '@portal-gate\b') ;;
   *) fail 'usage: test-live.sh [sales|sales-gate|portal|portal-gate]' ;;
 esac
-if (( $# == 2 )); then
+if [[ $mode == portal && ${2:-} == pilot ]]; then
+  tests=('portal-(acceptance|academic|matrix|pilot|preview)\.spec\.ts$' "${tests[@]:1}")
+elif (( $# == 2 )); then
   [[ $mode != login && $2 =~ ^(sales|portal)(-[a-z]+)*\.spec\.ts(:[1-9][0-9]*)?$ ]] || fail 'spec filter must name a sales or portal Playwright spec, optionally with a line number'
   tests=("$2" "${tests[@]:1}")
 fi
@@ -99,7 +101,7 @@ nonce=$(openssl rand -hex 4)
 if [[ $mode == login ]]; then
   E2E_USER="E2E-A-$nonce"; E2E_NAME="验收教务-$nonce"; E2E_PASSWORD=$(openssl rand -hex 24)
   E2E_MULTI="E2E-M-$nonce"; E2E_MULTI_NAME="验收多身份-$nonce"; E2E_MULTI_PASSWORD=$(openssl rand -hex 24)
-  provision() { printf '%s\n' "$3" | "$scratch/account" provision --identifier "$1" --display-name "$2" --department E2EA --role academic >/dev/null; }
+  provision() { printf '%s\n' "$3" | B0_TEST_DATABASE_URL="$DATABASE_URL" "$scratch/account" provision --fixture --identifier "$1" --display-name "$2" --department E2EA --role academic >/dev/null; }
   provision "$E2E_USER" "$E2E_NAME" "$E2E_PASSWORD"
   provision "$E2E_MULTI" "$E2E_MULTI_NAME" "$E2E_MULTI_PASSWORD"
   "$scratch/account" grant --identifier "$E2E_MULTI" --department E2EB --role finance >/dev/null
@@ -109,7 +111,7 @@ else
   actor() {
     local slot=$1 dept=$2 role=$3 name=$4 identifier="E2E-$1-$nonce" password
     password=$(openssl rand -hex 24)
-    printf '%s\n' "$password" | "$scratch/account" provision --identifier "$identifier" --display-name "$name" --department "$dept" --role "$role" "${@:5}" >/dev/null
+    printf '%s\n' "$password" | B0_TEST_DATABASE_URL="$DATABASE_URL" "$scratch/account" provision --fixture --identifier "$identifier" --display-name "$name" --department "$dept" --role "$role" "${@:5}" >/dev/null
     printf -v "E2E_${slot}_ID" '%s' "$identifier"
     printf -v "E2E_${slot}_PASSWORD" '%s' "$password"
     actor_env+=("E2E_${slot}_ID" "E2E_${slot}_PASSWORD")
@@ -126,6 +128,10 @@ else
       # All configuration below is applied only to this run's private tmpfs DB.
       actor REVIEWER E2EA finance 独立核验财务 --major-code STUDY
       actor PREVIEW E2EA guest 全局预览管理员
+      # Separate initial credential for the password gate; never mutate a shared role's password.
+      E2E_PILOT_ID="PILOT-$nonce"; E2E_PILOT_PASSWORD=$(openssl rand -hex 24)
+      printf '%s\n' "$E2E_PILOT_PASSWORD" | "$scratch/account" provision --identifier "$E2E_PILOT_ID" --display-name 首次登录 --department PILOT --role sales >/dev/null
+      actor_env+=(E2E_PILOT_ID E2E_PILOT_PASSWORD)
       sql=(docker exec -i "$pg" psql -XqAt -v ON_ERROR_STOP=1 -U postgres)
       "${sql[@]}" <"$web/e2e/portal-seed.sql"
       dept=$("${sql[@]}" -c "select id from departments where code='E2EA'")
@@ -163,7 +169,7 @@ if [[ $allow_http == false ]]; then
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' -keyout "$WEB_TLS_KEY" -out "$WEB_TLS_CERT" >/dev/null 2>&1
 fi
 APP_ADDR=127.0.0.1:0 APP_ORIGIN="$WEB_ORIGIN" APP_ALLOW_LOCAL_HTTP=$allow_http APP_TRUSTED_PROXY=127.0.0.1 "$scratch/api" >"$scratch/api.log" 2>&1 & api=$!
-"$scratch/worker" >"$scratch/worker.log" 2>&1 & worker=$!
+YMT_WECOM_ROUTES= YMT_WECOM_ORIGIN= "$scratch/worker" >"$scratch/worker.log" 2>&1 & worker=$!
 await_ready 'Go API' grep -q '"msg":"listening"' "$scratch/api.log"
 await_ready 'River worker' grep -q '"msg":"notification worker started"' "$scratch/worker.log"
 WEB_API_TARGET="http://$(sed -n 's/^.*"address":"\(127\.0\.0\.1:[0-9]*\)".*$/\1/p' "$scratch/api.log" | head -1)"

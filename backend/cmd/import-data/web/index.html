@@ -2,20 +2,26 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>批量导入 · 研明通</title>
-  <link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script>
+  <title>系统管理 · 研明通</title>
+  <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/admin.css">
+  <link rel="stylesheet" href="/corrections.css"><script type="module" src="/app.js"></script>
 </head>
 <body>
-<header><div class="bar"><b><span>研</span>研明通</b><span class="divide">数据管理</span><span class="local">仅限本机</span><button id="lock" hidden>锁定</button></div></header>
+<header><div class="bar"><b><span>研</span>研明通</b><span class="divide">系统管理</span><span class="local">仅限本机</span><button id="lock" hidden>锁定</button></div></header>
 <main>
   <section id="gate" class="card" hidden>
-    <h1>接入导入工作台</h1><p>在启动导入服务的终端打开本次链接，或粘贴链接中 # 后的访问口令。此处不使用业务账号密码。</p>
+    <h1>进入系统管理</h1><p>仅限已获授权的经办人。使用本机管理服务终端显示的链接，或粘贴链接中 # 后的访问口令。这里不使用员工账号密码。</p>
     <form id="login"><label>本次访问口令<input id="key" type="password" autocomplete="off" required></label><button class="primary">进入工作台</button></form>
     <p id="loginError" role="alert"></p>
   </section>
   <div id="desk" hidden>
-    <div class="title"><h1>批量导入</h1><a href="/templates.zip" download>下载分岗填报包</a></div>
-    <nav><button id="start" aria-pressed="true">新建导入</button><button id="history" aria-pressed="false">导入记录</button></nav>
+    <div class="title"><h1 id="sectionTitle">批量导入</h1><a href="/templates.zip" download>下载分岗填报包</a></div>
+    <nav id="sections" aria-label="系统管理">
+      <button id="start" aria-pressed="true">新建导入</button><button id="history" aria-pressed="false">导入记录</button>
+      <button id="people" aria-pressed="false">员工与权限</button><button id="units" aria-pressed="false">部门与专业</button>
+      <button id="rules" aria-pressed="false">业务规则</button><button id="audit" aria-pressed="false">操作日志</button>
+    </nav>
+    <div id="admin" hidden></div>
     <div id="importer">
       <form id="source" autocomplete="off"><fieldset>
         <section class="card">

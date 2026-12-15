@@ -5,7 +5,7 @@ import type { components } from '@yanmingtong/api-client';
 import { ApiFailure, dataOrThrow, explain } from '../../lib/api';
 import { useWorkspace } from '../../lib/workspace';
 import { Notice } from '../../ui/Design';
-import { Failure } from '../../ui/Feedback';
+import { Failure, Loading } from '../../ui/Feedback';
 import { clock, directions, LinkMark, sources, webLink } from './records';
 
 type Props = { promotion: boolean; onSaved: (message: string) => void };
@@ -23,13 +23,15 @@ function PromotionChoice() {
   });
   return <div className="blogger-wide">
     <label className="biz-field">关联宣发（可选）
-      <select name="promotionId" defaultValue="">
+      <select name="promotionId" defaultValue="" disabled={q.isPending} aria-busy={q.isFetching}>
         <option value="">不关联</option>
         {q.data?.pages.map(page => page.items.map(r => <option key={r.id} value={r.id}>{r.platform} · {r.account} · {r.url}</option>))}
       </select>
     </label>
-    {q.isError && <Failure error={q.error} retry={() => void q.refetch()} />}
-    {q.hasNextPage && <button type="button" className="text-action" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>查看更多宣发</button>}
+    {q.isPending && <Loading>正在读取本人宣发…</Loading>}
+    {q.isSuccess && !q.data.pages[0]?.items.length && <p className="biz-note">暂无可关联的宣发，可直接登记获客。</p>}
+    {q.isError && <Failure error={q.error} retry={() => void (q.isFetchNextPageError ? q.fetchNextPage() : q.refetch())} />}
+    {q.hasNextPage && !q.isError && <button type="button" className="text-action" disabled={q.isFetching} onClick={() => void q.fetchNextPage()}>{q.isFetchingNextPage ? '正在读取…' : '查看更多宣发'}</button>}
   </div>;
 }
 
@@ -45,9 +47,15 @@ function ReferralFields() {
     <label>客户姓名<input name="customerName" maxLength={128} placeholder="选填" /></label>
     <label>登记单价<input name="unitPrice" inputMode="decimal" required pattern={'[0-9]{1,18}(\\.[0-9]{1,4})?'} placeholder="例如 100.00"
       aria-invalid={!!priceError} aria-describedby={priceError ? 'blogger-price-error' : undefined}
-      onInvalid={e => setPriceError(e.currentTarget.validity.valueMissing ? '请填写单价' : '请输入非负金额，最多四位小数。')}
+      onInvalid={e => {
+        // Keep the inline error visible instead of covering it with a second browser tooltip.
+        e.preventDefault();
+        const input = e.currentTarget;
+        setPriceError(input.validity.valueMissing ? '请填写单价' : '请输入非负金额，最多四位小数。');
+        if (input.form?.querySelector('input:invalid, select:invalid') === input) input.focus();
+      }}
       onInput={() => setPriceError('')} />
-      {priceError && <small id="blogger-price-error">{priceError}</small>}
+      {priceError && <small role="alert" id="blogger-price-error">{priceError}</small>}
     </label>
     <label>币种<input name="currency" defaultValue="CNY" required pattern="[A-Z]{3}" maxLength={3} /></label>
     <PromotionChoice />

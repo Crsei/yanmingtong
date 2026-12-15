@@ -30,6 +30,7 @@ type Session struct {
 	CSRFToken, Token            string
 	ExpiresAt                   time.Time
 	PreviewAdminID              string // Original binding, never inferred from the active business role.
+	MustChangePassword          bool
 }
 
 func invalidCredentials() error {
@@ -71,7 +72,7 @@ func (s *Service) Login(ctx context.Context, raw, password, bindingID, previousT
 		}
 		return none, p
 	}
-	a, err := s.reserve(ctx, raw, remoteIP)
+	a, err := s.reserve(ctx, raw, remoteIP, "")
 	if err != nil {
 		return none, err
 	}
@@ -79,13 +80,10 @@ func (s *Service) Login(ctx context.Context, raw, password, bindingID, previousT
 	if a.credentials.UserID == "" {
 		hash = dummyHash
 	}
-	select {
-	case s.kdfSlots <- struct{}{}:
-	case <-ctx.Done():
-		return none, ctx.Err()
+	verified, err := s.verify(ctx, hash, password)
+	if err != nil {
+		return none, err
 	}
-	verified := verifyPassword(hash, password)
-	<-s.kdfSlots
 	if !verified || a.credentials.UserID == "" {
 		return none, invalidCredentials()
 	}
@@ -104,10 +102,7 @@ func (s *Service) Login(ctx context.Context, raw, password, bindingID, previousT
 	if err != nil {
 		return none, err
 	}
-	if err = q.RefundAttempt(ctx, a.address); err != nil {
-		return none, err
-	}
-	if err = q.RefundAttempt(ctx, a.principal); err != nil {
+	if err = a.refund(ctx, q); err != nil {
 		return none, err
 	}
 	rows, err := q.ActiveBindings(ctx, a.credentials.UserID)
@@ -145,7 +140,7 @@ func (s *Service) Login(ctx context.Context, raw, password, bindingID, previousT
 	if err = tx.Commit(ctx); err != nil {
 		return none, err
 	}
-	session := Session{Actor: actor, DisplayName: u.DisplayName, DepartmentName: binding.DepartmentName, Token: token.encode(), CSRFToken: token.csrf(), ExpiresAt: issued.ExpiresAt.Time}
+	session := Session{Actor: actor, DisplayName: u.DisplayName, DepartmentName: binding.DepartmentName, Token: token.encode(), CSRFToken: token.csrf(), ExpiresAt: issued.ExpiresAt.Time, MustChangePassword: u.MustChangePassword}
 	if binding.PreviewAdmin {
 		session.PreviewAdminID = binding.BindingID
 	}
@@ -164,7 +159,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 	if err != nil {
 		return Session{}, err
 	}
-	return Session{Actor: core.Actor{UserID: r.UserID, BindingID: r.BindingID, DepartmentID: r.DepartmentID, Role: r.Role}, DisplayName: r.DisplayName, DepartmentName: r.DepartmentName, CSRFToken: t.csrf(), Token: token, ExpiresAt: r.ExpiresAt.Time, PreviewAdminID: r.PreviewAdminID}, nil
+	return Session{Actor: core.Actor{UserID: r.UserID, BindingID: r.BindingID, DepartmentID: r.DepartmentID, Role: r.Role}, DisplayName: r.DisplayName, DepartmentName: r.DepartmentName, CSRFToken: t.csrf(), Token: token, ExpiresAt: r.ExpiresAt.Time, PreviewAdminID: r.PreviewAdminID, MustChangePassword: r.MustChangePassword}, nil
 }
 
 func (s *Service) Logout(ctx context.Context, token string, a core.Actor) error {

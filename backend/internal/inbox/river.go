@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -58,7 +59,7 @@ func (w *scopedWorker) Work(ctx context.Context, job *river.Job[scopedDelivery])
 	if !validBinding(job.Args.BindingID) {
 		return river.JobCancel(errors.New("invalid notification scope"))
 	}
-	return persist(ctx, w.pool, job.Args.delivery, job.Args.BindingID)
+	return persist(ctx, w.pool, job.Args.delivery, job.Args.BindingID, job.CreatedAt)
 }
 func validBinding(s string) bool {
 	return len(s) == 36 && uuid.Validate(s) == nil && s != uuid.Nil.String()
@@ -81,22 +82,22 @@ type deliveryWorker struct {
 }
 
 func (w *deliveryWorker) Work(ctx context.Context, job *river.Job[delivery]) error {
-	return persist(ctx, w.pool, job.Args, "")
+	return persist(ctx, w.pool, job.Args, "", job.CreatedAt)
 }
 
-func persist(ctx context.Context, pool *pgxpool.Pool, d delivery, bindingID string) error {
+func persist(ctx context.Context, pool *pgxpool.Pool, d delivery, bindingID string, queuedAt time.Time) error {
 	if err := d.validate(); err != nil {
 		return river.JobCancel(err)
 	}
 	// Commit before acknowledging the job. Re-delivery after a crash hits the
 	// unique constraint and does not change read_at or wake browsers again.
 	_, err := pool.Exec(ctx, `INSERT INTO inbox_notifications
-		(recipient_id, event_key, kind, resource_id, binding_id)
-		SELECT $1,$2,$3,$4,NULLIF($5::text,'')::uuid
+		(recipient_id, event_key, kind, resource_id, binding_id, external_source_at)
+		SELECT $1,$2,$3,$4,NULLIF($5::text,'')::uuid,$6
 		WHERE $5='' OR EXISTS (SELECT 1 FROM role_bindings b JOIN users u ON u.id=b.user_id
 		  WHERE b.id=NULLIF($5,'')::uuid AND b.user_id=$1 AND u.disabled_at IS NULL
 		  AND b.valid_from<=now() AND (b.valid_until IS NULL OR b.valid_until>now()))
-		ON CONFLICT (recipient_id,binding_id,event_key) DO NOTHING`, d.RecipientID, d.EventKey, d.KindCode, d.ResourceID, bindingID)
+		ON CONFLICT (recipient_id,binding_id,event_key) DO NOTHING`, d.RecipientID, d.EventKey, d.KindCode, d.ResourceID, bindingID, queuedAt)
 	var dbErr *pgconn.PgError
 	if errors.As(err, &dbErr) && dbErr.Code == "23503" {
 		return river.JobCancel(errors.New("inbox recipient no longer exists"))

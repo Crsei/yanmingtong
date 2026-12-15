@@ -23,6 +23,7 @@
 .teacher-list { display: flex; flex-direction: column; position: relative; }
 .teacher-list .biz-tabs { gap: 18px; margin: 0 0 12px; border: 0; }
 .teacher-list .biz-tabs span { font-variant-numeric: tabular-nums; }
+.teacher-list .empty-state .text-action { display: flex; margin: 10px auto 0; }
 .teacher-home .teacher-list .biz-tabs { margin-right: 120px; }
 .teacher-list .biz-tabs button[aria-pressed=false] { color: #697f9f; }
 .teacher-list .teacher-register { position: absolute; top: 21px; right: 18px; font-size: 13px; }
@@ -222,6 +223,11 @@
   .teacher-records .panel-heading h2 { font-size: 16px; }
   .teacher-detail .teacher-snapshots > section, .teacher-detail .teacher-snapshots > .teacher-entries { padding-inline: 14px; }
   .teacher-detail .teacher-snapshots > section { margin-top: 14px; }
+  .teacher-detail .teacher-snapshots > .teacher-entries,
+  .teacher-detail .teacher-snapshots > section .teach-files { max-height: none; }
+  .teacher-detail .teacher-records > .teach-dialog { overflow: auto; }
+  .teacher-detail .teacher-records > .teach-dialog > header { position: sticky; top: 0; z-index: 1; background: white; }
+  .teacher-detail .teacher-records > .teach-dialog :focus-visible { scroll-margin-top: 52px; }
   .teacher-detail .teach-history, .teacher-inspect .teach-history { max-height: 55dvh; }
   :is(.teacher-detail, .teacher-inspect) .table-scroll.teach-history table { display: block; min-width: 0; }
   .teach-history thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }

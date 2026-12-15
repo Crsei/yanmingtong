@@ -162,17 +162,16 @@ func (s *server) guard(next http.Handler) http.Handler {
 		if len(cookies) == 1 {
 			rs.token = cookies[0].Value
 		}
-		if !publicRead && !callback && (!login || rs.token != "") {
+		if !callback && ((!publicRead && !login) || rs.token != "") {
 			if rs.token == "" {
 				writeError(w, r, core.Fail(401, "unauthenticated", "Authentication required."))
 				return
 			}
 			sess, err := s.auth.Authenticate(r.Context(), rs.token)
 			if err != nil {
-				// A stale cookie is not an authenticated identity. Permit fresh
-				// password authentication, but never overlook a store failure.
+				// A stale cookie does not prevent anonymous reads or a fresh login.
 				var p *core.Problem
-				if !login || !errors.As(err, &p) || p.Status != 401 {
+				if (!login && !publicRead) || !errors.As(err, &p) || p.Status != 401 {
 					writeError(w, r, err)
 					return
 				}
@@ -180,6 +179,12 @@ func (s *server) guard(next http.Handler) http.Handler {
 			} else {
 				if write && (sess.CSRFToken == "" || subtle.ConstantTimeCompare([]byte(soleHeader(r, "X-CSRF-Token")), []byte(sess.CSRFToken)) != 1) {
 					writeError(w, r, core.Fail(403, "csrf_failed", "Invalid CSRF token."))
+					return
+				}
+				if sess.MustChangePassword && !(r.Method == http.MethodGet && path == "/me" ||
+					r.Method == http.MethodDelete && path == "/sessions/current" ||
+					r.Method == http.MethodPost && path == "/me/password") {
+					writeError(w, r, core.Fail(403, "password_change_required", "请先修改临时密码并重新登录"))
 					return
 				}
 				if path == "/sessions/preview" && (!s.local || sess.PreviewAdminID == "") {
@@ -195,7 +200,7 @@ func (s *server) guard(next http.Handler) http.Handler {
 				rs.session = sess
 			}
 		}
-		if login {
+		if login || path == "/me/password" {
 			rs.remoteIP = r.RemoteAddr
 			if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 				rs.remoteIP = host

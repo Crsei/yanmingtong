@@ -1,4 +1,5 @@
-'use strict';
+import { createAdmin } from './admin.js';
+import { openCorrection, closeCorrection } from './corrections.js';
 const $ = id => document.getElementById(id);
 const node = (tag, text, className) => {
   const el = document.createElement(tag);
@@ -19,19 +20,25 @@ let preview, current, offset = 0, sequence = 0;
 const form = $('source');
 function lock() {
   token = '';
+  closeCorrection();
+  $('desk').hidden = true;
   location.replace('/');
 }
 $('lock').onclick = lock;
 async function request(route, body) {
   const response = await fetch('/private/' + route, {
-    method: body ? 'POST' : 'GET', headers: {Authorization: 'Bearer ' + token},
-    credentials: 'omit', body, cache: 'no-store'
+    method: body ? 'POST' : 'GET', headers: {Authorization: 'Bearer ' + token,
+      ...(typeof body === 'string' ? {'Content-Type':'application/json'} : {})},
+    credentials: 'omit', body, cache: 'no-store', mode: 'same-origin', redirect: 'error'
   });
   if (response.status === 401) {
     if (!$('desk').hidden) lock();
     throw Error('口令不可用，请使用当前终端提供的入口。');
   }
-  if (!response.ok) throw Error('请求失败，请检查本机导入服务。');
+  if (!response.ok) {
+    const detail = response.headers.get('content-type')?.includes('application/json') && await response.json();
+    throw Error(detail?.error || '请求失败，请检查本机管理服务。');
+  }
   return response;
 }
 async function login() {
@@ -125,7 +132,8 @@ async function processBatch(commit) {
     return status('文件合计超过 128 MiB，请拆分批次。', 'error');
   }
   const fieldset = form.querySelector('fieldset');
-  fieldset.disabled = $('history').disabled = true;
+  fieldset.disabled = true;
+  for (const item of $('sections').children) item.disabled = true;
   status(commit ? '正在确认写入，请勿关闭页面…' : '正在校验表格、附件和业务关联…');
   try {
     const resp = await request(commit ? 'commit' : 'preview', fields);
@@ -133,27 +141,31 @@ async function processBatch(commit) {
   } catch (error) {
     status(commit ? '无法确认结果，请先查看导入记录，再用原文件重新预检。' : error.message, 'error');
   } finally {
-    fieldset.disabled = $('history').disabled = false;
+    fieldset.disabled = false;
+    for (const item of $('sections').children) item.disabled = false;
   }
 }
 form.onsubmit = event => { event.preventDefault(); processBatch(false); };
 $('department').oninput = () => { $('commit').disabled = !preview || $('department').value.trim() !== preview.department; };
 $('confirm').onsubmit = event => { event.preventDefault(); processBatch(true); };
 
-function tab(records) {
-  $('records').hidden = !records; $('importer').hidden = records;
-  $('start').setAttribute('aria-pressed', String(!records));
-  $('history').setAttribute('aria-pressed',String(records));
+const openAdmin = createAdmin({ request, node, makeButton, table, root: $('admin') });
+function tab(name) {
+  $('records').hidden = name !== 'history';
+  $('importer').hidden = name !== 'start';
+  $('sectionTitle').textContent = name === 'start' ? '批量导入' : $(name).textContent;
+  for (const item of $('sections').children) item.setAttribute('aria-pressed', String(item.id === name));
+  openAdmin(name);
   window.scrollTo(0, 0);
 }
 function showHistory(id, department) {
-  tab(true); current = id; offset = 0;
+  tab('history'); current = id; offset = 0;
   $('back').hidden = !id; $('search').value = '';
   $('search').placeholder = id ? '搜索工作表、编号或原始内容' : '搜索部门编码、审批单号、经办人或批次号';
   $('historyTitle').textContent = id ? department + ' · 批次 ' + id : '导入记录';
   load();
 }
-$('start').onclick = () => tab(false);
+for (const item of $('sections').children) item.onclick = () => tab(item.id);
 $('history').onclick = $('back').onclick = () => showHistory();
 $('query').onsubmit = e => { e.preventDefault(); offset = 0; load(); };
 $('prev').onclick = () => { offset -= 50; load(); };
@@ -171,6 +183,13 @@ function entryRow(item) {
   const el = node('details');
   const id = current;
   el.append(node('summary', `${item.book} ${item.sheet} · 第 ${item.line} 行 · ${item.key}　${item.archived ? '核对留档' : '业务写入'}`));
+  el.append(makeButton('更正与历史', () => openCorrection({ request, batchId:id, sheet:item.sheet, key:item.key, onClose:load })));
+  if (item.revision) {
+    el.querySelector('summary').append(node('span', `已更正 ${item.revision} 次`, 'admin-tag'));
+    const diff = node('dl');
+    for (const [k, v] of Object.entries(item.corrected ?? {})) diff.append(node('dt', k), node('dd', v || '已清空'));
+    el.append(node('h3','更正后字段'),diff,node('h3','原始填报（保留原件）'));
+  }
   for (const values of [item.data, item.meta]) {
     const list = node('dl');
     for (const [name, value] of Object.entries(values)) {

@@ -1,0 +1,57 @@
+.correction {
+  width: min(680px, 94vw);
+  max-height: 90dvh;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0 24px 24px;
+  color: inherit;
+  background: white;
+  box-shadow: 0 20px 70px #16356335;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.correction::backdrop { background: #14243d70; }
+.correction .correction-bar, .correction .correction-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.correction .correction-bar { position: sticky; top: 0; background: white; z-index: 1; }
+.correction .correction-buttons { justify-content: flex-end; }
+.correction .correction-location, .correction .correction-status:not(:empty) {
+  padding: 12px 16px;
+  margin-top: 14px;
+  border-radius: 8px;
+  background: #f5f8fc;
+}
+.correction .correction-location p { font-size: 13px; margin-top: 4px; }
+.correction .correction-status:not(:empty) { color: #12469e; background: #e8f1ff; scroll-margin-top: 82px; }
+.correction .correction-status.error:not(:empty) { color: #a72d2d; background: #fff1f1; }
+.correction .correction-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.correction h3 { font-size: 15px; margin: 16px 0 10px; }
+.correction label { margin-top: 12px; min-width: 0; }
+.correction input, .correction textarea, .correction select { scroll-margin-top: 82px; }
+.correction textarea, .correction select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: #25405f;
+  font: inherit;
+  font-weight: 400;
+  background: white;
+  resize: vertical;
+}
+.correction dl { display: grid; grid-template-columns: 80px 1fr; margin: 12px 0; gap: 6px 8px; }
+.correction dt { color: var(--body); }
+.correction dd { margin: 0; min-width: 0; white-space: pre-wrap; }
+@media (max-width: 540px) {
+  .correction { padding: 0 14px 18px; }
+  .correction .correction-columns { grid-template-columns: 1fr; gap: 0; }
+  .correction .correction-buttons { flex-wrap: wrap; }
+}

@@ -74,7 +74,7 @@ func (r *run) index(rows []*row) error {
 		}
 	}
 	if r.dept != "" {
-		cur, err := r.tx.Query(r.ctx, `SELECT b.sheet,b.external_key,b.digest,b.target_id FROM batch_rows b
+		cur, err := r.tx.Query(r.ctx, `SELECT b.sheet,b.external_key,b.digest,b.target_id,nullif(b.corrected,'{}'::jsonb) FROM batch_row_history b
    JOIN unnest($2::text[],$3::text[]) i(s,k) ON b.sheet=i.s AND b.external_key=i.k WHERE b.department_id=$1`, r.dept, sheets, ids)
 		if err != nil {
 			return err
@@ -84,7 +84,8 @@ func (r *run) index(rows []*row) error {
 			var k recordKey
 			var digest []byte
 			var target string
-			if err = cur.Scan(&k.sheet, &k.key, &digest, &target); err != nil {
+			var corrected map[string]string
+			if err = cur.Scan(&k.sheet, &k.key, &digest, &target, &corrected); err != nil {
 				return err
 			}
 			v := r.keys[k]
@@ -92,6 +93,11 @@ func (r *run) index(rows []*row) error {
 				return v.row.fail("首列编号", "此编号已导入，内容或附件不同。请按原业务更正流程处理，不会覆盖。")
 			}
 			v.id, v.matched = target, true
+			// Replay is judged against the original evidence. Subsequent
+			// references in a mixed packet must see the corrected values.
+			for field, value := range corrected {
+				v.row.V[field] = value
+			}
 		}
 		if err := cur.Err(); err != nil {
 			return err
@@ -114,7 +120,7 @@ func (r *run) previous(k recordKey) (*record, error) {
 	if r.dept == "" {
 		return nil, missing(k)
 	}
-	err := r.tx.QueryRow(r.ctx, `SELECT book,line,target_id,data,meta FROM batch_rows WHERE department_id=$1 AND sheet=$2 AND external_key=$3`, r.dept, k.sheet, k.key).Scan(&x.Book, &x.Line, &v.id, &x.V, &x.Meta)
+	err := r.tx.QueryRow(r.ctx, `SELECT book,line,target_id,data||corrected,meta FROM batch_row_history WHERE department_id=$1 AND sheet=$2 AND external_key=$3`, r.dept, k.sheet, k.key).Scan(&x.Book, &x.Line, &v.id, &x.V, &x.Meta)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, missing(k)
 	}

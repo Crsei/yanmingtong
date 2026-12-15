@@ -11,6 +11,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const accountPassword = `-- name: AccountPassword :one
+SELECT password_hash FROM users WHERE id = $1::text::uuid AND disabled_at IS NULL
+`
+
+func (q *Queries) AccountPassword(ctx context.Context, userID string) (string, error) {
+	row := q.db.QueryRow(ctx, accountPassword, userID)
+	var password_hash string
+	err := row.Scan(&password_hash)
+	return password_hash, err
+}
+
 const activeBindings = `-- name: ActiveBindings :many
 SELECT b.id::text AS binding_id, b.department_id::text AS department_id, d.name AS department_name, b.role,
        EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id = b.id) AS preview_admin
@@ -164,7 +175,7 @@ func (q *Queries) EnsureMajor(ctx context.Context, arg EnsureMajorParams) (strin
 
 const findSession = `-- name: FindSession :one
 SELECT s.user_id::text AS user_id, s.binding_id::text AS binding_id, b.department_id::text AS department_id,
-       b.role, u.display_name, d.name AS department_name, s.expires_at,
+       b.role, u.display_name, d.name AS department_name, s.expires_at, u.must_change_password,
        CASE WHEN s.preview_admin_binding_id IS NOT NULL THEN s.preview_admin_binding_id::text
             WHEN EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id = s.binding_id) THEN s.binding_id::text
             ELSE '' END::text AS preview_admin_id
@@ -178,14 +189,15 @@ AND (s.preview_admin_binding_id IS NULL OR EXISTS (
 `
 
 type FindSessionRow struct {
-	UserID         string
-	BindingID      string
-	DepartmentID   string
-	Role           string
-	DisplayName    string
-	DepartmentName string
-	ExpiresAt      pgtype.Timestamptz
-	PreviewAdminID string
+	UserID             string
+	BindingID          string
+	DepartmentID       string
+	Role               string
+	DisplayName        string
+	DepartmentName     string
+	ExpiresAt          pgtype.Timestamptz
+	MustChangePassword bool
+	PreviewAdminID     string
 }
 
 func (q *Queries) FindSession(ctx context.Context, tokenHash []byte) (FindSessionRow, error) {
@@ -199,6 +211,7 @@ func (q *Queries) FindSession(ctx context.Context, tokenHash []byte) (FindSessio
 		&i.DisplayName,
 		&i.DepartmentName,
 		&i.ExpiresAt,
+		&i.MustChangePassword,
 		&i.PreviewAdminID,
 	)
 	return i, err
@@ -232,7 +245,8 @@ func (q *Queries) IssueSession(ctx context.Context, arg IssueSessionParams) (Iss
 }
 
 const lockAccount = `-- name: LockAccount :one
-SELECT u.id::text AS user_id, (u.disabled_at IS NOT NULL)::boolean AS disabled, u.version
+SELECT u.id::text AS user_id, (u.disabled_at IS NOT NULL)::boolean AS disabled, u.version,
+       EXISTS (SELECT FROM preview_grants g JOIN role_bindings b ON b.id = g.admin_binding_id WHERE b.user_id = u.id) AS preview_admin
 FROM users u JOIN login_identifiers i ON i.user_id = u.id
 WHERE i.namespace = $1 AND i.normalized = $2 FOR UPDATE OF u
 `
@@ -243,39 +257,72 @@ type LockAccountParams struct {
 }
 
 type LockAccountRow struct {
-	UserID   string
-	Disabled bool
-	Version  int64
+	UserID       string
+	Disabled     bool
+	Version      int64
+	PreviewAdmin bool
 }
 
 func (q *Queries) LockAccount(ctx context.Context, arg LockAccountParams) (LockAccountRow, error) {
 	row := q.db.QueryRow(ctx, lockAccount, arg.Namespace, arg.Normalized)
 	var i LockAccountRow
-	err := row.Scan(&i.UserID, &i.Disabled, &i.Version)
+	err := row.Scan(
+		&i.UserID,
+		&i.Disabled,
+		&i.Version,
+		&i.PreviewAdmin,
+	)
 	return i, err
 }
 
 const lockEnabledCredentials = `-- name: LockEnabledCredentials :one
-SELECT display_name, password_hash FROM users
+SELECT display_name, password_hash, must_change_password FROM users
 WHERE id = $1::text::uuid AND disabled_at IS NULL FOR SHARE
 `
 
 type LockEnabledCredentialsRow struct {
-	DisplayName  string
-	PasswordHash string
+	DisplayName        string
+	PasswordHash       string
+	MustChangePassword bool
 }
 
 func (q *Queries) LockEnabledCredentials(ctx context.Context, userID string) (LockEnabledCredentialsRow, error) {
 	row := q.db.QueryRow(ctx, lockEnabledCredentials, userID)
 	var i LockEnabledCredentialsRow
-	err := row.Scan(&i.DisplayName, &i.PasswordHash)
+	err := row.Scan(&i.DisplayName, &i.PasswordHash, &i.MustChangePassword)
 	return i, err
+}
+
+const lockPasswordSession = `-- name: LockPasswordSession :one
+SELECT u.password_hash FROM users u
+JOIN role_bindings b ON b.user_id = u.id
+JOIN sessions s ON s.user_id = u.id AND s.binding_id = b.id
+WHERE u.id = $1::text::uuid AND u.disabled_at IS NULL
+AND b.id = $2::text::uuid AND s.token_hash = $3::bytea
+AND s.preview_admin_binding_id IS NULL AND s.expires_at > statement_timestamp()
+AND NOT EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id = b.id)
+AND b.valid_from <= statement_timestamp() AND (b.valid_until IS NULL OR b.valid_until > statement_timestamp())
+FOR UPDATE OF u FOR SHARE OF b FOR UPDATE OF s
+`
+
+type LockPasswordSessionParams struct {
+	UserID    string
+	BindingID string
+	TokenHash []byte
+}
+
+func (q *Queries) LockPasswordSession(ctx context.Context, arg LockPasswordSessionParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockPasswordSession, arg.UserID, arg.BindingID, arg.TokenHash)
+	var password_hash string
+	err := row.Scan(&password_hash)
+	return password_hash, err
 }
 
 const lockPreviewTarget = `-- name: LockPreviewTarget :one
 SELECT admin_user_id::text, admin_department_id::text, admin_role
-FROM preview_targets
+FROM preview_targets t
 WHERE admin_binding_id = $1::text::uuid AND binding_id = $2::text::uuid
+AND EXISTS (SELECT FROM users u WHERE u.id = t.user_id AND NOT u.must_change_password)
 FOR SHARE
 `
 
@@ -321,16 +368,17 @@ func (q *Queries) LookupCredentials(ctx context.Context, arg LookupCredentialsPa
 }
 
 const newAccount = `-- name: NewAccount :one
-INSERT INTO users(display_name, password_hash) VALUES ($1, $2) RETURNING id::text AS user_id
+INSERT INTO users(display_name, password_hash, must_change_password) VALUES ($1, $2, $3) RETURNING id::text AS user_id
 `
 
 type NewAccountParams struct {
-	DisplayName  string
-	PasswordHash string
+	DisplayName        string
+	PasswordHash       string
+	MustChangePassword bool
 }
 
 func (q *Queries) NewAccount(ctx context.Context, arg NewAccountParams) (string, error) {
-	row := q.db.QueryRow(ctx, newAccount, arg.DisplayName, arg.PasswordHash)
+	row := q.db.QueryRow(ctx, newAccount, arg.DisplayName, arg.PasswordHash, arg.MustChangePassword)
 	var user_id string
 	err := row.Scan(&user_id)
 	return user_id, err
@@ -338,7 +386,8 @@ func (q *Queries) NewAccount(ctx context.Context, arg NewAccountParams) (string,
 
 const previewTargets = `-- name: PreviewTargets :many
 SELECT binding_id::text, department_id::text, department_name, role, display_name
-FROM preview_targets WHERE admin_binding_id = $1::text::uuid
+FROM preview_targets t WHERE admin_binding_id = $1::text::uuid
+AND EXISTS (SELECT FROM users u WHERE u.id = t.user_id AND NOT u.must_change_password)
 ORDER BY department_name, department_id, role, display_name, binding_id
 `
 
@@ -467,16 +516,18 @@ func (q *Queries) ReserveAttempt(ctx context.Context, arg ReserveAttemptParams) 
 }
 
 const resetPassword = `-- name: ResetPassword :one
-UPDATE users SET password_hash = $1, version = version + 1 WHERE id = $2::text::uuid RETURNING version
+UPDATE users SET password_hash = $1, must_change_password = $2, version = version + 1
+WHERE id = $3::text::uuid RETURNING version
 `
 
 type ResetPasswordParams struct {
-	PasswordHash string
-	UserID       string
+	PasswordHash       string
+	MustChangePassword bool
+	UserID             string
 }
 
 func (q *Queries) ResetPassword(ctx context.Context, arg ResetPasswordParams) (int64, error) {
-	row := q.db.QueryRow(ctx, resetPassword, arg.PasswordHash, arg.UserID)
+	row := q.db.QueryRow(ctx, resetPassword, arg.PasswordHash, arg.MustChangePassword, arg.UserID)
 	var version int64
 	err := row.Scan(&version)
 	return version, err

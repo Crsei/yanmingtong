@@ -3,6 +3,7 @@ import { dataOrThrow } from '../../lib/api';
 import { useWorkspace } from '../../lib/workspace';
 import { PageLink, PageTitle, Panel, QueryState } from '../../ui/Business';
 import { Notice } from '../../ui/Design';
+import { Failure, Loading } from '../../ui/Feedback';
 import { Deadline, Facts, TeachingDialog, Tickets, deliveryStage, field, kindName, useAppend, useOverview, useTask, type Schema } from './common';
 import { AssignmentTable, LessonPanels, ProgressHistory } from './Lessons';
 import './teacher.css';
@@ -107,7 +108,7 @@ function TaskProgress({ task }: { task: Schema['B3Task'] }) {
   }
   return <section className="panel teacher-records">
     <div className="panel-heading">
-      <h2>交付任务 × {others.length + 1}</h2>
+      <h2>{overview.isSuccess ? `交付任务 × ${others.length + 1}` : '当前交付任务'}</h2>
       <button type="button" className="text-action" onClick={() => setDialog('history')}>查看历史进度 →</button>
     </div>
     <div className="teacher-scroll">
@@ -125,6 +126,11 @@ function TaskProgress({ task }: { task: Schema['B3Task'] }) {
         </dl> : <p className="biz-note">尚未登记教学进度。</p>}
         <details><summary>任务与负责老师</summary><Facts rows={[[ '任务编号', d.id ], [ '负责老师', d.teacherId ?? '未分配' ]]} /></details>
       </article>
+      {overview.isPending && <Loading>正在读取同一学生的其他任务…</Loading>}
+      {overview.isError && <div>
+        <p className="biz-note">无法核对同一学生的其他任务，当前仅展示本次交付。</p>
+        <Failure error={overview.error} retry={() => void overview.refetch()} />
+      </div>}
       {others.map(other => <article className="teacher-assignment" key={other.id}>
         <div><b>{kindName(other.kind)}</b><span>当前阶段：{deliveryStage(other.status)}</span><Deadline alert={other.alert} />
           <PageLink to={`/teaching/tasks/${other.id}`}>切换任务 →</PageLink>

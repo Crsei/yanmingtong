@@ -1,0 +1,10 @@
+.workbook-form, .workbook-form fieldset { display: grid; gap: 14px; min-width: 0; }
+.workbook-form fieldset { margin: 0; border: 0; padding: 0; }
+.workbook-form :is(p, .panel-heading) { margin: 0; }
+.workbook-form p { color: var(--portal-body); font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
+.workbook-form .error-panel p { color: inherit; }
+.workbook-form :is(select, input) { min-width: 0; width: 100%; min-height: 40px; padding: 8px 10px; background: var(--surface); color: var(--ink); font-size: 13px; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.workbook-form .biz-note { color: var(--muted); font-size: 12px; }
+.workbook-form .biz-primary { min-height: 42px; }
+.workbook-form .biz-primary:disabled { opacity: .7; }
+.workbook-period { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px,100%),1fr)); gap: 12px; }

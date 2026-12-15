@@ -35,6 +35,13 @@ function Upload({purpose, resourceId, label, picker, disabled, onReady, onPendin
     request.current?.abort(); request.current = null; pending.current = null;
     setStep(undefined); setError(''); setReady(undefined); notify.current(null); onPendingChange?.(false);
   }
+  function clearSelection() {
+    reset();
+    if (input.current) {
+      input.current.value = '';
+      input.current.focus();
+    }
+  }
   async function send(draft: Pending) {
     if (request.current) return;
     const work = new AbortController(); request.current = work;
@@ -78,7 +85,9 @@ function Upload({purpose, resourceId, label, picker, disabled, onReady, onPendin
     if (!mime(file.type) || (imageOnly && file.type === 'application/pdf') || file.size < 1 || file.size > 10*1024*1024) {setError(`请选择非空 ${formats} 文件，最大 10 MiB。`); return;}
     const draft={file,key:crypto.randomUUID(),type:file.type}; pending.current=draft; void send(draft);
   }}/></label><small>{formats} · 最大 10 MiB</small>
-  {step && <p role="status">{stepText[step]}… <button type="button" className="text-action" onClick={()=>{reset(); if(input.current)input.current.value='';}}>取消上传</button></p>}
+  {step && <p role="status">{stepText[step]}… <button type="button" className="text-action" onClick={clearSelection}>取消上传</button></p>}
   {error && <p role="alert">{error} {pending.current && !step && <button type="button" className="button outline" disabled={disabled} onClick={()=>{if(pending.current)void send(pending.current);}}>{pending.current.staged?'重试确认':'重试上传'}</button>}</p>}
-  {ready && <p role="status">已确认：{ready.filename}</p>}</div>;
+  {ready && <p role="status">已确认：{ready.filename}</p>}
+  {!picker && (error || ready) && <button type="button" className="text-action" disabled={disabled} onClick={clearSelection}>移除所选文件</button>}
+  </div>;
 }

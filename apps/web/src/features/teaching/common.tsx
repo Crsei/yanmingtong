@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { components } from '@yanmingtong/api-client';
 import { ApiFailure, dataOrThrow, explain } from '../../lib/api';
@@ -91,7 +91,8 @@ export function TeachingDialog({ title, drawer, onDismiss, children }: {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const Title = drawer ? 'h1' : 'h2';
-  useEffect(() => {
+  // Close while the modal is still connected so the browser restores its opener.
+  useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
     return () => dialog.close();

@@ -3,12 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:-all}" in
-  b0) cases='^TestB0$' ;;
+  b0) cases='^TestB0' ;;
+  pilot) cases='^(TestB0|TestB0PasswordSecurity|TestB1|TestB2Fulfillment|TestB2DeliveryReminders|TestB2BulkDeliveries|TestB6WorkbookExports|TestB6PilotPerformance)$' ;;
   import) ;;
   b1) cases='^TestB1' ;;
   b[2-6]) cases="^TestB${1#b}" ;;
   all) cases='^TestB[0-6]' ;;
-  *) echo 'usage: test-backend.sh [b0|b1|b2|b3|b4|b5|b6|import|all]' >&2; exit 2 ;;
+  *) echo 'usage: test-backend.sh [b0|b1|b2|b3|b4|b5|b6|import|pilot|all]' >&2; exit 2 ;;
 esac
 B0_BIN_DIR=$(mktemp -d); export B0_BIN_DIR
 pg= blob=
@@ -41,11 +42,13 @@ go build -o "$B0_BIN_DIR/" ./cmd/...
 B0_ALLOW_DB_RESET=yes "$B0_BIN_DIR/setup" db-down-all
 "$B0_BIN_DIR/setup" db-up
 "$B0_BIN_DIR/setup" init
-if [[ ${1:-all} == import ]]; then
+if [[ ${1:-all} == import || ${1:-all} == pilot ]]; then
   go test -count=1 -tags=integration -v -timeout=4m ./internal/batch ./cmd/import-data
-  exit 0
+  if [[ $1 == import ]]; then exit 0; fi
+  go test -count=1 ./cmd/account ./internal/identity ./internal/exports ./internal/wecom ./internal/inbox
+else
+  go test -count=1 ./cmd/api ./cmd/account ./cmd/fee-policy ./cmd/import-data ./internal/...
 fi
-go test -count=1 ./cmd/api ./cmd/account ./cmd/fee-policy ./cmd/import-data ./internal/...
 go test -count=1 -tags=integration -v -timeout=6m ./integration -run "$cases"
 if [[ ${1:-all} == all || ${1:-all} == b6 ]]; then bash integration/restore-drill.sh "$pg"; fi
-if [[ ${1:-all} == all ]]; then go test -count=1 -tags=integration ./internal/batch -run '^TestBatchImport$'; fi
+if [[ ${1:-all} == all ]]; then go test -count=1 -tags=integration ./internal/batch ./cmd/import-data -run '^(TestBatchImport|TestOperatorControls)$'; fi

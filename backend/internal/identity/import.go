@@ -41,7 +41,7 @@ func (l ImportLogin) Create(ctx context.Context, tx pgx.Tx, name, reason string,
 		hash = hashPassword(newToken().encode())
 	}
 	q := idstore.New(tx)
-	uid, err := q.NewAccount(ctx, idstore.NewAccountParams{DisplayName: name, PasswordHash: hash})
+	uid, err := q.NewAccount(ctx, idstore.NewAccountParams{DisplayName: name, PasswordHash: hash, MustChangePassword: true})
 	if err != nil {
 		return "", err
 	}

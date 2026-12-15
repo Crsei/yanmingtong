@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: 研明通 API
-  version: 0.10.0
+  version: 0.11.0
   description: >-
     Same-origin API. All responses carry a server-issued X-Request-ID and Cache-Control: no-store.
     Browser writes require the configured exact Origin, and a live session requires its X-CSRF-Token.
@@ -60,6 +60,35 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/Invalid' }
         default: { $ref: '#/components/responses/Unexpected' }
+  /me/password:
+    post:
+      operationId: changePassword
+      summary: 修改本人密码并注销全部会话
+      description: 首次登录或管理员重置后，必须先修改临时密码。全局预览及代看身份不可修改密码。新密码须与当前密码不同，至少 12 个字符，最多 1024 个 UTF-8 字节。
+      security: *writeAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [oldPassword, newPassword]
+              properties:
+                oldPassword: { type: string, format: password, minLength: 1, writeOnly: true }
+                newPassword: { type: string, format: password, minLength: 12, writeOnly: true }
+      responses:
+        '204':
+          description: 已修改密码并注销所有会话，请使用新密码重新登录。
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionCookie' }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '413': *TooLarge
+        '415': *UnsupportedType
+        '422': *Invalid
+        '429': { $ref: '#/components/responses/Throttled' }
+        default: *Unexpected
   /sessions/preview:
     get:
       operationId: listPreviewTargets
@@ -801,6 +830,72 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/B2Delivery' }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
+  /academic/deliveries/bulk-assignment-options:
+    post:
+      operationId: listAcademicBulkTeachers
+      summary: Find active teachers qualified for every selected delivery and major (academic only)
+      security: *writeAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/B2BulkSelection' }
+      responses:
+        '200':
+          description: Eligible bindings at the time of lookup; assignment checks again under lock
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/B2BulkTeachers' }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
+  /academic/deliveries/bulk-assignments:
+    post:
+      operationId: assignAcademicDeliveries
+      summary: Assign one eligible teacher to a versioned selection atomically (academic only)
+      security: *writeAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/B2BulkAssignment' }
+      responses:
+        '200':
+          description: Only actual changes create revisions, audit entries and assignment notifications
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/B2BulkResult' }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
+  /academic/deliveries/bulk-deadlines:
+    post:
+      operationId: adjustAcademicDeadlines
+      summary: Set one civil deadline for a versioned selection atomically (academic only)
+      security: *writeAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/B2BulkDeadline' }
+      responses:
+        '200':
+          description: Only actual changes create revisions and audit entries; notes are preserved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/B2BulkResult' }
         '401': *Unauthenticated
         '403': *Forbidden
         '404': *NotFound
@@ -1763,6 +1858,29 @@ paths:
         '409': *Conflict
         '422': *Invalid
         default: *Unexpected
+  /exports/workbook:
+    post:
+      operationId: exportWorkbook
+      summary: 导出当前身份有权查看的 Excel 工作簿，并记录导出审计
+      description: 学生名单为当前快照；合同按签约日、收款按到账日、课时按授课日；财务报表为部门经营分币种汇总。期间可选，省略为全部期间。不接受部门或身份覆盖。
+      security: *writeAuth
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WorkbookInput' } } }
+      responses:
+        '200':
+          description: 仅限本次请求下载的 Excel 工作簿
+          headers:
+            Content-Disposition: { schema: { type: string } }
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+            X-Content-Type-Options: { schema: { type: string, enum: [nosniff] } }
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: { schema: { type: string, format: binary } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
   /me/dividend-access:
     get:
       operationId: b4DividendAccess
@@ -2632,6 +2750,75 @@ components:
       in: query
       schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
   schemas:
+    B2BulkTarget:
+      type: object
+      additionalProperties: false
+      x-go-type: academic.BulkTarget
+      x-go-type-import: { path: yanmingtong/backend/internal/academic, name: academic }
+      required: [id, expectedVersion]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        expectedVersion: { $ref: '#/components/schemas/Version' }
+    B2BulkTargets:
+      type: array
+      description: Distinct delivery IDs in review order. Every expectedVersion must match, including unchanged items.
+      minItems: 1
+      maxItems: 50
+      items: { $ref: '#/components/schemas/B2BulkTarget' }
+    B2BulkSelection:
+      type: object
+      additionalProperties: false
+      x-go-type: academic.BulkSelection
+      x-go-type-import: { path: yanmingtong/backend/internal/academic, name: academic }
+      required: [items]
+      properties:
+        items: { $ref: '#/components/schemas/B2BulkTargets' }
+    B2BulkTeacher:
+      type: object
+      additionalProperties: false
+      x-go-type: academic.BulkTeacher
+      x-go-type-import: { path: yanmingtong/backend/internal/academic, name: academic }
+      required: [teacherBindingId, name]
+      properties:
+        teacherBindingId: { $ref: '#/components/schemas/Id' }
+        name: { type: string }
+    B2BulkTeachers:
+      type: object
+      additionalProperties: false
+      x-go-type: academic.BulkTeachers
+      x-go-type-import: { path: yanmingtong/backend/internal/academic, name: academic }
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/B2BulkTeacher' } }
+    B2BulkAssignment:
+      type: object
+      additionalProperties: false
+      x-go-type: academic.BulkAssignment
+      x-go-type-import: { path: yanmingtong/backend/internal/academic, name: academic }
+      required: [items, teacherBindingId, reason]
+      properties:
+        items: { $ref: '#/components/schemas/B2BulkTargets' }
+        teacherBindingId: { $ref: '#/components/schemas/Id' }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    B2BulkDeadline:
+      type: object
+      additionalProperties: false
+      x-go-type: academic.BulkDeadline
+      x-go-type-import: { path: yanmingtong/backend/internal/academic, name: academic }
+      required: [items, deadline, reason]
+      properties:
+        items: { $ref: '#/components/schemas/B2BulkTargets' }
+        deadline: { $ref: '#/components/schemas/CivilDate' }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    B2BulkResult:
+      type: object
+      additionalProperties: false
+      x-go-type: academic.BulkResult
+      x-go-type-import: { path: yanmingtong/backend/internal/academic, name: academic }
+      required: [updated, unchanged]
+      properties:
+        updated: { type: integer, minimum: 0, maximum: 50 }
+        unchanged: { type: integer, minimum: 0, maximum: 50 }
     B2PlanPatch:
       type: object
       additionalProperties: false
@@ -3068,6 +3255,17 @@ components:
         title: { $ref: '#/components/schemas/ShortText' }
         category: { type: string, enum: [lecture, skills, text] }
         fileId: { $ref: '#/components/schemas/Id' }
+    WorkbookInput:
+      type: object
+      additionalProperties: false
+      x-go-type: exports.Input
+      x-go-type-import: { path: yanmingtong/backend/internal/exports, name: exports }
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [students, contracts, receipts, lessons, finance] }
+        month: { $ref: '#/components/schemas/Month' }
+        year: { type: string, pattern: '^[0-9]{4}$' }
+        studentId: { $ref: '#/components/schemas/Id' }
     B3DispatchRef:
       type: object
       additionalProperties: false
@@ -4602,7 +4800,7 @@ components:
         displayName: { type: string }
     SessionView:
       type: object
-      required: [userId, displayName, bindingId, departmentId, departmentName, role, csrfToken, expiresAt]
+      required: [userId, displayName, bindingId, departmentId, departmentName, role, csrfToken, expiresAt, mustChangePassword]
       properties:
         userId: { $ref: '#/components/schemas/Id' }
         displayName: { type: string }
@@ -4613,6 +4811,9 @@ components:
         csrfToken: { type: string }
         expiresAt: { type: string, format: date-time }
         previewAdminBindingId: { $ref: '#/components/schemas/Id' }
+        mustChangePassword:
+          type: boolean
+          description: 为 true 时仅可查看当前身份、修改本人密码或退出登录。
     UploadInput:
       type: object
       additionalProperties: false

@@ -20,11 +20,12 @@ const categoryKeys = Object.keys(lessonKinds) as (keyof typeof lessonKinds)[];
 function NewLesson({ task, progress }: { task: Schema['B3Task']; progress: Schema['B3Progress'][] }) {
   const { api } = useWorkspace(); const action = useAppend(); const [warning, setWarning] = useState('');
   const [file, setFile] = useState<Schema['FileView'] | null>(null);
+  const [waiting, setWaiting] = useState(false);
   const [open, setOpen] = useState(false);
   const [linkedId, setLinkedId] = useState('');
   const linked = progress.find(p => p.id === linkedId);
   const id = task.delivery.id;
-  function close() { setOpen(false); setWarning(''); setFile(null); setLinkedId(''); }
+  function close() { setOpen(false); setWarning(''); setFile(null); setWaiting(false); setLinkedId(''); }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget); setWarning('');
     const startValue = field(f, 'startedAt'); const start = classTime(startValue); const end = classTime(field(f, 'endedAt'));
@@ -33,9 +34,7 @@ function NewLesson({ task, progress }: { task: Schema['B3Task']; progress: Schem
     if (!start || !end || end.instant <= start.instant || (end.instant - start.instant) % 60000 !== 0 || occurredOn !== startValue.slice(0,10)) { setWarning('结束时间须晚于开始时间，且业务日期须与开始时间的本地日期一致。请检查当地时区的有效整分钟时间。'); return; }
     if (!/^\d{1,4}(\.\d{1,4})?$/.test(units) || !/[1-9]/.test(units)) { setWarning('服务课时须为正数，整数和小数部分分别最多四位。'); return; }
     if (!category || !linked || linked.id !== progressId) { setWarning('请选择本人在本任务登记的进度及实际课时类别。'); return; }
-    if (!file && e.currentTarget.querySelector<HTMLInputElement>('input[type=file]:disabled')?.files?.length) {
-      setWarning('所选凭证尚未确认，请完成上传后再提交。'); return;
-    }
+    if (waiting) return;
     if ((!file && !inputUrl) || (inputUrl && !safeUrl(inputUrl))) { setWarning('请先完成私有凭证上传，或填写不含用户名和密码的可信 HTTP(S) 录屏链接。'); return; }
     const body: Schema['B3LessonInput'] = { occurredOn, startedAt: start.stamp, endedAt: end.stamp, units, category, progressId, ...(file && { proofFileId: file.id }), ...(inputUrl && { proofUrl: inputUrl }) };
     void action.run(async () => {
@@ -68,10 +67,11 @@ function NewLesson({ task, progress }: { task: Schema['B3Task']; progress: Schem
         <fieldset disabled={action.disabled} className="teacher-proof">
           <legend>授课凭证 · 至少提供一项</legend>
           <label className="biz-field">外部录屏链接<input name="proofUrl" type="url" maxLength={2048} placeholder="https://" /></label>
-          <PrivateUpload label="私有课程凭证" purpose="task_evidence" resourceId={id} onReady={setFile} disabled={action.disabled} />
+          <PrivateUpload label="私有课程凭证" purpose="task_evidence" resourceId={id} onReady={setFile} onPendingChange={setWaiting} disabled={action.disabled} />
         </fieldset>
         <p className="biz-note">仅填写可信链接，外部网站不受平台文件权限控制。提交后不可修改。</p>
-        <button type="submit" className="biz-primary" disabled={action.disabled}>登记授课记录</button>
+        {waiting && <p className="biz-note">所选凭证尚未确认。请完成上传，或移除文件后仅使用录屏链接。</p>}
+        <button type="submit" className="biz-primary" disabled={action.disabled || waiting}>登记授课记录</button>
         {warning && <p className="error-panel" role="alert">{warning}</p>}{action.feedback}
       </form>
     </TeachingDialog>}
@@ -144,6 +144,11 @@ export function AssignmentTable({ data, kind, setKind, onInspect }: {
   const [queue, setQueue] = useState<Queue>(data.pending.length ? 'pending' : 'assigned');
   const [keyword, setKeyword] = useState('');
   const [deadline, setDeadline] = useState('');
+  function resetFilters() {
+    setKind('');
+    setKeyword('');
+    setDeadline('');
+  }
   const types = new Set([...data.categories.map(c => c.kind), ...data.assigned.map(d => d.kind)]);
   const search = keyword.trim().toLowerCase();
   const rows = data[queue].filter(d => (!kind || d.kind === kind)
@@ -152,7 +157,7 @@ export function AssignmentTable({ data, kind, setKind, onInspect }: {
   return <section className="panel teacher-list" aria-label="我的教学任务">
     <div role="group" aria-label="任务范围" className="biz-tabs">
       {queueKeys.map(key => <button key={key} type="button" aria-pressed={queue === key} onClick={() => setQueue(key)}>
-        {queues[key]} {onInspect && <span>{kind ? data[key].filter(d => d.kind === kind).length : data[key].length}</span>}
+        {queues[key]} <span>{kind ? data[key].reduce((count, d) => d.kind === kind ? count + 1 : count, 0) : data[key].length}</span>
       </button>)}
     </div>
     <div className="biz-toolbar teacher-filters">
@@ -166,7 +171,7 @@ export function AssignmentTable({ data, kind, setKind, onInspect }: {
       <select aria-label="交付日期" value={deadline} onChange={e => setDeadline(e.target.value)}>
         <option value="">交付日期：全部</option><option value="near">临近 DDL</option><option value="overdue">已逾期</option><option value="unset">未设置</option>
       </select>
-      {(kind || keyword || deadline) && <button type="button" className="text-action" onClick={() => { setKind(''); setKeyword(''); setDeadline(''); }}>重置</button>}
+      {(kind || keyword || deadline) && <button type="button" className="text-action" onClick={resetFilters}>重置</button>}
     </div>
     {rows.length ? <PageRows key={JSON.stringify([queue, kind, keyword, deadline])} items={rows} size={4} unit="项任务">{page =>
       <div className="table-scroll"><table className="teach-tasks">
@@ -182,7 +187,11 @@ export function AssignmentTable({ data, kind, setKind, onInspect }: {
           <td><PageLink to={`/teaching/tasks/${d.id}`}>学生任务</PageLink></td>
         </tr>)}</tbody>
       </table></div>}
-    </PageRows> : <Empty title="当前范围内没有负责的任务。">可调整类型、交付日期或查看全部负责的任务。</Empty>}
+    </PageRows> : !data.assigned.length ? <Empty title="暂无负责的任务">教务分配任务后，可在这里查看学生与交付要求。</Empty>
+      : <Empty title={kind || search || deadline ? '没有符合筛选条件的任务' : `暂无${queues[queue]}`}>
+        {kind || search || deadline ? '请调整学生、服务类型或交付日期筛选。' : '当前没有需要处理的项目。'}
+        <button className="text-action" type="button" onClick={() => { resetFilters(); setQueue('assigned'); }}>查看全部负责的任务 →</button>
+      </Empty>}
     {!onInspect && <PageLink className="teacher-register" to="/teaching/lessons">按任务登记课程</PageLink>}
   </section>;
 }

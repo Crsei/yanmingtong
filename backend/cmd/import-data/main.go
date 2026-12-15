@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"yanmingtong/backend/internal/batch"
 	"yanmingtong/backend/internal/bootstrap"
 )
@@ -48,7 +49,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
-	if _, err = pool.Exec(ctx, `SELECT 1 FROM batch_rows LIMIT 0`); err != nil {
+	if _, err = pool.Exec(ctx, `SELECT operator_name,change_summary FROM audit_log LIMIT 0`); err != nil {
 		return errors.New("请先执行数据库迁移 setup db-up")
 	}
 	objects, jobs, err := bootstrap.Services(pool)
@@ -76,7 +77,7 @@ func run(ctx context.Context) error {
 	} else {
 		fmt.Printf("本机导入入口：http://%s/\n", name)
 	}
-	srv := &http.Server{Handler: handler(batch.New(pool, objects, jobs), name, token, *templates), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 3 * time.Minute, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
+	srv := &http.Server{Handler: handler(batch.New(pool, objects, jobs), pool, name, token, *templates), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 3 * time.Minute, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10, BaseContext: func(net.Listener) context.Context { return ctx }}
 	stopped := make(chan error, 1)
 	go func() { stopped <- srv.Serve(ln) }()
 	select {
@@ -89,11 +90,11 @@ func run(ctx context.Context) error {
 	}
 }
 
-func handler(s *batch.Service, host, token, templates string) http.Handler {
+func handler(s *batch.Service, pool *pgxpool.Pool, host, token, templates string) http.Handler {
 	mux := http.NewServeMux()
 	root, _ := fs.Sub(ui, "web")
 	assets := http.FileServerFS(root)
-	for _, route := range []string{"GET /{$}", "GET /app.js", "GET /style.css"} {
+	for _, route := range []string{"GET /{$}", "GET /app.js", "GET /style.css", "GET /admin.js", "GET /rules.js", "GET /admin.css", "GET /corrections.js", "GET /corrections.css"} {
 		mux.Handle(route, assets)
 	}
 	mux.HandleFunc("GET /templates.zip", func(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +102,8 @@ func handler(s *batch.Service, host, token, templates string) http.Handler {
 		http.ServeFile(w, r, templates)
 	})
 	api := http.NewServeMux()
+	registerAdmin(api, pool)
+	registerCorrections(api, s)
 	api.HandleFunc("GET /private/access", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 	busy := make(chan struct{}, 1)
 	process := func(w http.ResponseWriter, r *http.Request) {

@@ -8,8 +8,12 @@ import { Reader } from './Reader';
 import { GuestLinks, kindLabel, Moment, pageParams, pageSize, PublicationPager, type S } from './view';
 
 const catalogues = {publicLectures:['公开讲座','lecture'],publicResources:['公开资料','material'],publicAdmissions:['招生资讯预览','summer_camp']} as const;
-function CatalogueNav() {
-  return <nav className="biz-actions" aria-label="公共目录"><PageLink to="/public/lectures">公开讲座</PageLink><PageLink to="/public/resources">公开资料</PageLink><PageLink to="/public/admissions">招生资讯预览</PageLink></nav>;
+function CatalogueNav({ screen }: { screen?: keyof typeof catalogues }) {
+  return <nav className="biz-actions public-nav" aria-label="公共目录">
+    <PageLink to="/public/lectures" current={screen === 'publicLectures'}>公开讲座</PageLink>
+    <PageLink to="/public/resources" current={screen === 'publicResources'}>公开资料</PageLink>
+    <PageLink to="/public/admissions" current={screen === 'publicAdmissions'}>招生资讯预览</PageLink>
+  </nav>;
 }
 function Metadata({ item }: {item:S['B5CPreview']}) {
   return <p className="biz-note">{kindLabel(item.kind)} · {item.school || '未指定院校'} · {item.topic || '未指定专业'} · 修订 {item.revision}{item.deadline && <> · {item.kind === 'lecture' ? '开始' : '截止'}：<Moment value={item.deadline} /></>}</p>;
@@ -17,7 +21,9 @@ function Metadata({ item }: {item:S['B5CPreview']}) {
 export function PublicCatalogue({screen}: {screen:keyof typeof catalogues}) {
   const api = usePublicApi();
   const [title,initialKind] = catalogues[screen];
-  const [filters,setFilters] = useState({ school:'',topic:'',kind:String(initialKind),from:'',until:'' });
+  const initial = { school:'', topic:'', kind:String(initialKind), from:'', until:'' };
+  const [filters,setFilters] = useState(initial);
+  const filtered = filters.school || filters.topic || filters.from || filters.until || filters.kind !== initialKind;
   const [cursor,setCursor] = useState<string>();
   const [dateError,setDateError] = useState('');
   const q = useQuery({queryKey:['portal','public','catalogue',filters,cursor], staleTime:0, queryFn:async ({signal}) => dataOrThrow(await api.GET('/public/opportunities',{params:{query:{...pageParams(cursor), school:filters.school || undefined, topic:filters.topic || undefined,kind:filters.kind,from:filters.from || undefined,until:filters.until || undefined}},signal,cache:'no-store'}))});
@@ -26,16 +32,27 @@ export function PublicCatalogue({screen}: {screen:keyof typeof catalogues}) {
     const text = (k:string) => String(data.get(k) ?? '').trim();
     const iso = (k:string) => text(k) ? new Date(text(k)).toISOString() : '';
     const from=iso('from'),until=iso('until');
-    if (from && until && until <= from) {setDateError('结束时间必须晚于开始时间。');return;}
+    if (from && until && until <= from) {
+      setDateError('结束时间必须晚于开始时间。');
+      e.currentTarget.querySelector<HTMLInputElement>('input[name=until]')?.focus();
+      return;
+    }
     setDateError('');setFilters({school:text('school'),topic:text('topic'),kind:text('kind') || initialKind,from,until});setCursor(undefined);
   }
   return <div className="biz-page"><PageTitle eyebrow="研明通 / 公共目录" title={title}>这里只展示已获准发布的摘录。完整内容与附件按当前出版版本单独核验。</PageTitle>
-    <CatalogueNav/><Panel title="筛选公开内容"><form onSubmit={filter} className="biz-fields">
+    <CatalogueNav screen={screen}/><Panel title="筛选公开内容"><form onSubmit={filter} className="biz-fields"
+      onReset={() => { setDateError(''); setFilters(initial); setCursor(undefined); }}>
       {screen === 'publicAdmissions' && <label className="biz-field">资讯类别<select name="kind" defaultValue={initialKind}><option value="summer_camp">夏令营</option><option value="pre_admission">预推免</option></select></label>}
       <label className="biz-field">院校<input name="school" maxLength={250}/></label><label className="biz-field">专业<input name="topic" maxLength={250}/></label>
-      <label className="biz-field">开始时间（含）<input type="datetime-local" name="from"/></label><label className="biz-field">结束时间（不含）<input type="datetime-local" name="until"/></label>
-      <button className="biz-primary">筛选内容</button>{dateError && <p role="alert">{dateError}</p>}</form></Panel>
-    <Panel title="已发布内容"><QueryState query={q}>{rows => <>{rows.length ? <div className="biz-cards">{rows.slice(0,pageSize).map(item => <article className="biz-card" key={item.id}><h3><PageLink to={`/public/items/${encodeURIComponent(item.id)}`}>{item.title}</PageLink></h3><Metadata item={item}/><p>{item.preview}</p></article>)}</div> : <Empty title="暂无公开内容">可切换类别或调整筛选条件。</Empty>}
+      <label className="biz-field">开始时间（含）<input type="datetime-local" name="from" max="9999-12-31T23:59" onChange={() => setDateError('')}/></label>
+      <label className="biz-field">结束时间（不含）<input type="datetime-local" name="until" max="9999-12-31T23:59" onChange={() => setDateError('')}
+        aria-invalid={!!dateError} aria-describedby={dateError ? 'public-date-error' : undefined}/></label>
+      <div className="biz-actions"><button className="biz-primary">筛选内容</button><button type="reset" className="button outline">重置筛选</button></div>
+      {dateError && <p className="error-panel" id="public-date-error" role="alert">{dateError}</p>}
+    </form></Panel>
+    <Panel title="已发布内容"><QueryState query={q}>{rows => <>{rows.length ? <div className="biz-cards">{rows.slice(0,pageSize).map(item => <article className="biz-card" key={item.id}><h3><PageLink to={`/public/items/${encodeURIComponent(item.id)}`}>{item.title}</PageLink></h3><Metadata item={item}/><p>{item.preview}</p></article>)}</div>
+      : filtered ? <Empty title="没有符合筛选条件的公开内容">请调整筛选条件，或重置筛选查看默认目录。</Empty>
+      : <Empty title="暂无公开内容">该目录下尚无可展示的内容，可切换其他目录。</Empty>}
       <PublicationPager rows={rows} idOf={r=>r.id} cursor={cursor} onChange={setCursor}/></>}</QueryState></Panel><GuestLinks/></div>;
 }
 export function PublicItem({id}: {id:string}) {

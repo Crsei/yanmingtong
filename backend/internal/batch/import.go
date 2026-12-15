@@ -110,6 +110,9 @@ func (s *Service) apply(ctx context.Context, p *packet, inputs []Input, opts Opt
 		defer cancel()
 		_ = tx.Rollback(cleanup)
 	}()
+	if _, err = tx.Exec(ctx, `SELECT set_config('ymt.operator_name',$1,true)`, opts.Operator); err != nil {
+		return err
+	}
 	// One import at a time, including across local processes and departments:
 	// employee identifiers are global. Ordinary traffic still uses row locks.
 	var ok bool

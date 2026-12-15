@@ -151,3 +151,8 @@ body:has(.teach-dialog[open]) { overflow: hidden; }
   .teach-drawer > footer .button { font-size: 11px; padding: 5px 7px; }
   .teach-form .biz-fields { gap: 12px; }
 }
+@media (max-height: 420px) {
+  /* Let header, content and footer scroll together when the drawer is shorter than its controls. */
+  .teach-drawer[open] { overflow: auto; }
+  .teach-drawer-content { flex: none; overflow: visible; }
+}

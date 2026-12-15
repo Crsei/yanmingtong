@@ -151,8 +151,10 @@ export function LibraryBrowser({ items, forwarding, manage }: {
           </div>
         </aside>
       </div>;
-    }}</PageRows> : manage ? <Empty title={items.length ? '没有匹配的资料' : '暂无资料'}>{items.length ? '请切换分类或修改关键词。' : '请先上传文件并将其加入本部门资料库。'}</Empty>
-      : <Empty title="暂无已开放资料">当前身份在所选类别下没有匹配的可下载资料。</Empty>}
+    }}</PageRows> : items.length ? <Empty title="没有匹配的资料">请切换分类或修改关键词。
+      <button type="button" className="text-action" onClick={() => { setCategory(''); setKeyword(''); }}>清除资料筛选</button>
+    </Empty> : manage ? <Empty title="暂无资料">请先上传文件并将其加入本部门资料库。</Empty>
+      : <Empty title="暂无已开放资料">当前身份尚无可查看的资料，请联系教务核对开放范围。</Empty>}
     {selected && <Preview item={selected} key={selected.fileId} onDismiss={() => setPreview('')} />}
   </section>;
 }

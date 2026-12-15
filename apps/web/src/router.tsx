@@ -12,6 +12,7 @@ import { PrivateScreen, PublicScreen } from './features/portal/Screen';
 import { workspacePreview } from './features/portal/availability';
 
 const LoginScreen = lazy(() => import('./features/login/LoginScreen').then(({ LoginScreen }) => ({ default: LoginScreen })));
+const PasswordScreen = lazy(() => import('./features/password/PasswordScreen'));
 const SalesAreaView = salesPreview ? lazy(() => import('./features/sales/SalesArea').then(m => ({ default: m.SalesArea }))) : undefined;
 const SalesListView = salesPreview ? lazy(() => import('./features/sales/SalesLeads').then(m => ({ default: m.SalesLeads }))) : undefined;
 const SalesDetailView = salesPreview ? lazy(() => import('./features/sales/SalesLeadDetail').then(m => ({ default: m.SalesLeadDetail }))) : undefined;
@@ -21,7 +22,7 @@ type Landing = '/home' | '/inbox' | '/sales/leads' | '/preview';
 // A redirect belongs to the route that issued it. While the router replaces
 // the URL the old component can render again with the destination's search;
 // never turn that second render into a different navigation.
-function Replace(props: { to: '/login'; returnTo?: Landing } | { to: Landing }) {
+function Replace(props: { to: '/login'; returnTo?: Landing } | { to: Landing | '/password' }) {
   const [target] = useState(props);
   const navigate = useNavigate();
   useLayoutEffect(() => {
@@ -52,14 +53,20 @@ function LoginRoute() {
   const auth = useSession();
   const { returnTo } = signIn.useSearch();
   if (auth.state === 'active') {
+    if (auth.session.mustChangePassword) return <Replace to="/password" />;
     if (PreviewConsole && auth.session.previewAdminBindingId) return <Replace to="/preview" />;
     const sales = salesPreview && returnTo === '/sales/leads' && auth.session.role === 'sales';
     return <Replace to={sales ? '/sales/leads' : returnTo === '/inbox' ? '/inbox' : '/home'} />;
   }
-  return <Suspense fallback={<main className="standalone"><Loading>正在加载登录页…</Loading></main>}><LoginScreen onLogin={login} />{workspacePreview && <a className="public-entry" href="/public/admissions">浏览公开资讯，无需登录</a>}</Suspense>;
+  return <Suspense fallback={<main className="standalone"><Loading>正在加载登录页…</Loading></main>}>
+    {auth.state === 'anonymous' && auth.passwordChanged && <p role="status" className="bg-emerald-50 px-4 py-3 text-center text-sm text-emerald-900">密码已修改，所有设备均已退出。请使用新密码登录。</p>}
+    <LoginScreen onLogin={login} />
+    {workspacePreview && <a className="public-entry" href="/public/admissions">浏览公开资讯，无需登录</a>}
+  </Suspense>;
 }
-const privateLayout = createRoute({ getParentRoute: () => root, id: 'workspace', component: ProtectedWorkspace });
-function ProtectedWorkspace() {
+const password = createRoute({ getParentRoute: () => root, path: 'password', component: () => <ProtectedWorkspace passwordOnly /> });
+const privateLayout = createRoute({ getParentRoute: () => root, id: 'workspace', component: () => <ProtectedWorkspace /> });
+function ProtectedWorkspace({ passwordOnly = false }: { passwordOnly?: boolean }) {
   useEffect(startSession, []);
   const auth = useSession();
   const path = useLocation({ select: state => state.pathname });
@@ -70,9 +77,23 @@ function ProtectedWorkspace() {
     return <Replace to="/login" returnTo={sales ? '/sales/leads' : path === '/inbox' ? '/inbox' : '/home'} />;
   }
   const owner = auth.session.previewAdminBindingId;
+  const verifying = auth.state === 'verifying';
+  // This branch must precede the workspace provider: even mounting it opens
+  // the notification stream and loads business capabilities.
+  if (auth.session.mustChangePassword && !passwordOnly) return <Replace to="/password" />;
+  if (passwordOnly) {
+    if (owner && !auth.session.mustChangePassword) return <Replace to="/home" />;
+    return <>
+      {verifying && <main className="standalone"><Loading>正在核对登录身份…</Loading></main>}
+      <div hidden={verifying} inert={verifying}>
+        <Suspense fallback={<main className="standalone"><Loading>正在打开密码设置…</Loading></main>}>
+          <PasswordScreen key={auth.session.csrfToken} session={auth.session} />
+        </Suspense>
+      </div>
+    </>;
+  }
   if (path === '/preview' && (!PreviewConsole || !owner)) return <Replace to="/home" />;
   if (PreviewConsole && owner === auth.session.bindingId && path !== '/preview') return <Replace to="/preview" />;
-  const verifying = auth.state === 'verifying';
   return <>
     {verifying && <main className="standalone"><Loading>正在核对登录身份…</Loading></main>}
     <div hidden={verifying} inert={verifying}>
@@ -130,7 +151,7 @@ const publicPages = pages.filter(page => page.anonymous).map(page => createRoute
   getParentRoute: () => root, path: page.path.slice(1), component: () => <PublicScreen page={page}/>,
 }));
 export const router = createRouter({
-  routeTree: root.addChildren([index, signIn, ...publicPages, privateLayout.addChildren([home, preview, inbox, salesLayout.addChildren([salesList, salesDetail]), ...privatePages])]),
+  routeTree: root.addChildren([index, signIn, password, ...publicPages, privateLayout.addChildren([home, preview, inbox, salesLayout.addChildren([salesList, salesDetail]), ...privatePages])]),
   search: { strict: true },
   defaultPreload: false,
   // Decimal cursors may exceed JS integer precision; do not parse query values as JSON.

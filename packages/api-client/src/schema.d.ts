@@ -41,6 +41,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 修改本人密码并注销全部会话
+         * @description 首次登录或管理员重置后，必须先修改临时密码。全局预览及代看身份不可修改密码。新密码须与当前密码不同，至少 12 个字符，最多 1024 个 UTF-8 字节。
+         */
+        post: operations["changePassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sessions/preview": {
         parameters: {
             query?: never;
@@ -661,6 +681,57 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createAcademicService"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/academic/deliveries/bulk-assignment-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find active teachers qualified for every selected delivery and major (academic only) */
+        post: operations["listAcademicBulkTeachers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/academic/deliveries/bulk-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assign one eligible teacher to a versioned selection atomically (academic only) */
+        post: operations["assignAcademicDeliveries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/academic/deliveries/bulk-deadlines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set one civil deadline for a versioned selection atomically (academic only) */
+        post: operations["adjustAcademicDeadlines"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1506,6 +1577,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/exports/workbook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导出当前身份有权查看的 Excel 工作簿，并记录导出审计
+         * @description 学生名单为当前快照；合同按签约日、收款按到账日、课时按授课日；财务报表为部门经营分币种汇总。期间可选，省略为全部期间。不接受部门或身份覆盖。
+         */
+        post: operations["exportWorkbook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/dividend-access": {
         parameters: {
             query?: never;
@@ -2251,6 +2342,36 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        B2BulkTarget: {
+            id: components["schemas"]["Id"];
+            expectedVersion: components["schemas"]["Version"];
+        };
+        /** @description Distinct delivery IDs in review order. Every expectedVersion must match, including unchanged items. */
+        B2BulkTargets: components["schemas"]["B2BulkTarget"][];
+        B2BulkSelection: {
+            items: components["schemas"]["B2BulkTargets"];
+        };
+        B2BulkTeacher: {
+            teacherBindingId: components["schemas"]["Id"];
+            name: string;
+        };
+        B2BulkTeachers: {
+            items: components["schemas"]["B2BulkTeacher"][];
+        };
+        B2BulkAssignment: {
+            items: components["schemas"]["B2BulkTargets"];
+            teacherBindingId: components["schemas"]["Id"];
+            reason: string;
+        };
+        B2BulkDeadline: {
+            items: components["schemas"]["B2BulkTargets"];
+            deadline: components["schemas"]["CivilDate"];
+            reason: string;
+        };
+        B2BulkResult: {
+            updated: number;
+            unchanged: number;
+        };
         B2PlanPatch: {
             leadId: components["schemas"]["Id"];
             expectedVersion: components["schemas"]["Version"];
@@ -2556,6 +2677,13 @@ export interface components {
             /** @enum {string} */
             category: "lecture" | "skills" | "text";
             fileId: components["schemas"]["Id"];
+        };
+        WorkbookInput: {
+            /** @enum {string} */
+            kind: "students" | "contracts" | "receipts" | "lessons" | "finance";
+            month?: components["schemas"]["Month"];
+            year?: string;
+            studentId?: components["schemas"]["Id"];
         };
         B3DispatchRef: {
             id: components["schemas"]["Id"];
@@ -3571,6 +3699,8 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
             previewAdminBindingId?: components["schemas"]["Id"];
+            /** @description 为 true 时仅可查看当前身份、修改本人密码或退出登录。 */
+            mustChangePassword: boolean;
         };
         /** @description A contract original binds to its sales lead. Task evidence, student material, financial evidence and released educational material bind to a delivery, student, uploader or department respectively. A promotion_image (PNG or JPEG only) uses the blogger's user ID as resourceId and is private to the uploading binding. An announcement attachment uses the publishing department ID as resourceId and may be published once by its uploading binding. Staging grants no read authority. */
         UploadInput: {
@@ -4250,6 +4380,41 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    changePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: password */
+                    oldPassword: string;
+                    /** Format: password */
+                    newPassword: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已修改密码并注销所有会话，请使用新密码重新登录。 */
+            204: {
+                headers: {
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedType"];
+            422: components["responses"]["Invalid"];
+            429: components["responses"]["Throttled"];
             default: components["responses"]["Unexpected"];
         };
     };
@@ -5512,6 +5677,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["B2Delivery"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    listAcademicBulkTeachers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["B2BulkSelection"];
+            };
+        };
+        responses: {
+            /** @description Eligible bindings at the time of lookup; assignment checks again under lock */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B2BulkTeachers"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    assignAcademicDeliveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["B2BulkAssignment"];
+            };
+        };
+        responses: {
+            /** @description Only actual changes create revisions, audit entries and assignment notifications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B2BulkResult"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    adjustAcademicDeadlines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["B2BulkDeadline"];
+            };
+        };
+        responses: {
+            /** @description Only actual changes create revisions and audit entries; notes are preserved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B2BulkResult"];
                 };
             };
             401: components["responses"]["Unauthenticated"];
@@ -7205,6 +7460,38 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    exportWorkbook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkbookInput"];
+            };
+        };
+        responses: {
+            /** @description 仅限本次请求下载的 Excel 工作簿 */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Cache-Control"?: "no-store";
+                    "X-Content-Type-Options"?: "nosniff";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Invalid"];
             default: components["responses"]["Unexpected"];

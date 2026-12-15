@@ -17,14 +17,16 @@ type Batch struct {
 }
 
 type Entry struct {
-	Book     string            `json:"book"`
-	Sheet    string            `json:"sheet"`
-	Line     int               `json:"line"`
-	Key      string            `json:"key"`
-	Data     map[string]string `json:"data"`
-	Meta     map[string]string `json:"meta"`
-	Archived bool              `json:"archived"`
-	Files    []string          `json:"files"`
+	Book      string            `json:"book"`
+	Sheet     string            `json:"sheet"`
+	Line      int               `json:"line"`
+	Key       string            `json:"key"`
+	Data      map[string]string `json:"data"`
+	Meta      map[string]string `json:"meta"`
+	Archived  bool              `json:"archived"`
+	Files     []string          `json:"files"`
+	Corrected map[string]string `json:"corrected"`
+	Revision  int               `json:"revision"`
 }
 
 func (s *Service) History(ctx context.Context, offset int, q string) ([]Batch, error) {
@@ -41,15 +43,15 @@ func (s *Service) History(ctx context.Context, offset int, q string) ([]Batch, e
 }
 
 func (s *Service) Entries(ctx context.Context, id string, offset int, q string) ([]Entry, error) {
-	rows, err := s.pool.Query(ctx, `SELECT book,sheet,line,external_key,data,meta,review_only,ARRAY(SELECT e.field FROM batch_evidence e WHERE (e.department_id,e.sheet,e.external_key)=(b.department_id,b.sheet,b.external_key) ORDER BY e.field)
- FROM batch_rows b WHERE b.batch_id=$1 AND ($2='' OR strpos(lower(concat_ws(' ',sheet,external_key,data::text)),lower($2))>0)
+	rows, err := s.pool.Query(ctx, `SELECT book,sheet,line,external_key,data,meta,review_only,ARRAY(SELECT e.field FROM batch_evidence e WHERE (e.department_id,e.sheet,e.external_key)=(b.department_id,b.sheet,b.external_key) ORDER BY e.field),corrected,revision
+ FROM batch_row_history b WHERE b.batch_id=$1 AND ($2='' OR strpos(lower(concat_ws(' ',book,sheet,'第 '||line||' 行',external_key,data::text,corrected::text)),lower($2))>0)
  ORDER BY book,sheet,line,external_key LIMIT 51 OFFSET $3`, id, q, offset)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Entry, error) {
 		var e Entry
-		err := row.Scan(&e.Book, &e.Sheet, &e.Line, &e.Key, &e.Data, &e.Meta, &e.Archived, &e.Files)
+		err := row.Scan(&e.Book, &e.Sheet, &e.Line, &e.Key, &e.Data, &e.Meta, &e.Archived, &e.Files, &e.Corrected, &e.Revision)
 		return e, err
 	})
 }

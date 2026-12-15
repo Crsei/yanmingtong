@@ -1,0 +1,58 @@
+#sections { flex-wrap:wrap; gap:0 26px }
+#admin,.admin-dialog { overflow-wrap:anywhere }
+#admin :is(input, select) { min-width:0; width:100%; font:inherit; font-weight:400; background:white; color:#172e4b; border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px; margin-top:6px; display:block; min-height:40px }
+#admin :is(input, select):is([readonly],:disabled) { background:#f2f5fa }
+#admin select:focus-visible { outline:2px solid var(--primary); outline-offset:2px }
+#admin h2 { line-height:1.4 }
+#admin .card > label { max-width:360px }
+#admin .title + details,#admin .title + .admin-line { margin-top:12px }
+#admin .admin-unit { border-top:1px solid var(--line); margin-top:20px; padding-top:18px }
+.admin-line { display:flex; gap:8px 12px; flex-wrap:wrap; align-items:center }
+.admin-line > * { min-width:0 }
+.admin-line button,#admin .title button { padding:5px 12px; white-space:normal }
+.admin-line button[aria-pressed=true] { background:#eaf7f1; color:#185c47; border-color:#a3d8c8 }
+.admin-unit p + .admin-line,.admin-person > .admin-line,.admin-binding p + .admin-line { margin-top:10px }
+.admin-dialog { width:min(640px,94vw); max-height:92dvh; color:inherit; border:0; border-radius:14px; padding:26px; box-shadow:0 12px 60px #13274625; overscroll-behavior:contain }
+.admin-dialog::backdrop { background:#14234378 }
+.admin-dialog .columns { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.admin-dialog label button { margin-top:6px }
+.admin-dialog .admin-approval { padding-top:14px; border-top:1px solid var(--line) }
+.admin-footer { margin-top:18px; justify-content:flex-end }
+.admin-tag { display:inline-block; padding:2px 9px; border-radius:6px; background:#eef4ff; color:#1d54ba; font-size:12px; font-weight:500 }
+#list summary .admin-tag { margin-left:8px }
+#admin .admin-person { padding:14px 0 }
+.admin-person summary .admin-line { display:inline-flex }
+.admin-person summary .admin-line span:not(.admin-tag) { color:#465b77; font-weight:400 }
+.admin-person small { display:block; font-size:13px; color:var(--body); margin:4px 0 0 19px; font-weight:400 }
+.admin-binding { border:1px solid var(--line); border-radius:10px; padding:14px; margin:12px 0; background:#f8faff }
+.admin-binding p { font-size:13px }
+.admin-filters { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin:16px 0 20px }
+.admin-filters label { flex:1 0 126px; min-width:0 }
+.admin-filters label:first-child { flex-grow:2; flex-basis:200px }
+.admin-filters button { min-height:41px }
+.admin-empty { text-align:center; padding:42px 8px; border-block:1px solid var(--line) }
+#admin .admin-success,.admin-note { background:#eef4ff; color:#174597; padding:12px 16px; border-radius:8px; margin-bottom:16px }
+#admin .admin-success { color:#15674d; background:#eaf7f1 }
+#admin table { min-width:720px }
+#admin td:first-child { width:160px }
+#admin td details { border:0; padding:0; min-width:152px }
+#admin td details[open] { min-width:300px }
+#admin td details dl { grid-template-columns:80px minmax(0,1fr) }
+#admin td details table { min-width:270px }
+#admin td details td:first-child { width:86px }
+@media(max-width:640px) {
+  #sections { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 5px }
+  #sections button { font-size:13px; padding-inline:0 }
+  .admin-dialog { padding:16px }
+  .admin-dialog .columns { grid-template-columns:minmax(0,1fr) }
+  .admin-filters label:first-child { flex-basis:100% }
+  .admin-line { gap:8px }
+  .admin-person summary .admin-line { display:flex }
+  .admin-person summary { list-style:none }
+  .admin-person summary:after { content:'查看账号与授权'; font-size:12px }
+  .admin-person[open] summary:after { content:'收起账号与授权' }
+  .admin-person small { margin-left:0 }
+  .admin-binding { padding:10px }
+  .admin-dialog button { white-space:normal }
+  #admin dl { grid-template-columns:84px minmax(0,1fr) }
+}

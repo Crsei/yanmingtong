@@ -44,10 +44,18 @@ type attempt struct {
 	principal   idstore.RefundAttemptParams
 }
 
+func (a attempt) refund(ctx context.Context, q *idstore.Queries) error {
+	if err := q.RefundAttempt(ctx, a.address); err != nil {
+		return err
+	}
+	return q.RefundAttempt(ctx, a.principal)
+}
+
 // Charge before doing expensive work, including for a nonexistent identifier.
 // Independent DB windows survive process restarts; an alias of a real account
 // uses the same principal budget. Success refunds the matching window only.
-func (s *Service) reserve(ctx context.Context, raw, remote string) (attempt, error) {
+// A password change is charged to the authenticated user, not to a supplied alias.
+func (s *Service) reserve(ctx context.Context, raw, remote, userID string) (attempt, error) {
 	var a attempt
 	if s.attempts.Add(1)%4 == 1 {
 		// Autocommit bounded sweeps: never hold cleanup locks during login.
@@ -73,7 +81,16 @@ func (s *Service) reserve(ctx context.Context, raw, remote string) (attempt, err
 		return a, err
 	}
 	id, valid := normalize(raw)
-	if valid {
+	if userID != "" {
+		a.credentials.UserID = userID
+		a.credentials.PasswordHash, err = q.AccountPassword(ctx, userID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return a, unauthenticated()
+		}
+		if err != nil {
+			return a, err
+		}
+	} else if valid {
 		a.credentials, err = q.LookupCredentials(ctx, idstore.LookupCredentialsParams{Namespace: id.kind, Normalized: id.value})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return a, err
@@ -101,4 +118,4 @@ func (s *Service) reserve(ctx context.Context, raw, remote string) (attempt, err
 	return a, nil
 }
 
-func throttled() error { return core.Fail(429, "rate_limited", "登录尝试过多，请稍后重试") }
+func throttled() error { return core.Fail(429, "rate_limited", "密码验证尝试过多，请稍后重试") }

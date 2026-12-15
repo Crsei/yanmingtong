@@ -4,6 +4,7 @@ import { Empty } from '../../ui/Feedback';
 import { When } from '../dossier/Records';
 import { DeliveryLink, StudentLink, deliveryPath, kinds, studentPath, type S } from './shared';
 import { DeliveryActionLink, DeliveryActions } from './DeliveryActions';
+import type { BulkSelection } from './BulkDeliveries';
 
 type Row = S['B2OverviewItem'];
 
@@ -25,43 +26,31 @@ function grouped(rows: Row[], key: (row: Row) => string | undefined) {
   return groups;
 }
 
-export function DeliveryTable({ rows, detailed, ordered }: { rows: Row[]; detailed: boolean; ordered: boolean }) {
-  const [selected, setSelected] = useState(new Set<string>());
-  const [onlySelected, setOnlySelected] = useState(false);
+export function DeliveryTable({ rows, detailed, ordered, selection }: { rows: Row[]; detailed: boolean; ordered: boolean; selection: BulkSelection }) {
   const [page, setPage] = useState(0);
   const columns = detailed ? ['学生 / 老师', '最近上课', '交付内容 / 目标', '学管回访', '交付状态', 'DDL / 风险', '操作']
     : ['学生', '交付内容', '目标', '进度', 'DDL', '状态', '备注', '老师 / 学管', '操作'];
   // Keep one student's work together unless an explicit DDL order takes priority.
   const groups = grouped(rows, ({delivery: d}) => detailed || ordered ? d.id : d.studentId);
-  const visible = [...groups.values()].filter(group => !onlySelected || selected.has(group[0]!.delivery.studentId));
+  const visible = [...groups.values()];
   const size = detailed ? 6 : 10;
   const pages = Math.ceil(visible.length / size);
   const current = Math.max(0, Math.min(page, pages - 1));
   return <>
-    {!!selected.size && <div className="biz-actions academic-count">
-      <strong>已选择 {selected.size} 位学生</strong>
-      <button className="text-action" type="button" aria-pressed={onlySelected} onClick={() => { setOnlySelected(!onlySelected); setPage(0); }}>{onlySelected ? '查看全部' : '仅看已选'}</button>
-      <button className="text-action" type="button" onClick={() => { setSelected(new Set()); setOnlySelected(false); setPage(0); }}>清空选择</button>
-    </div>}
     <div className="table-scroll academic-table"><table className="academic-deliveries" data-detailed={detailed} aria-label={detailed ? '教学跟进明细' : '部门交付项目'}>
       <thead><tr>{columns.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-      {visible.slice(current * size, (current + 1) * size).map(group => <tbody key={group[0]!.delivery.id} data-selected={selected.has(group[0]!.delivery.studentId)}>{group.map((row, i) => {
+      {visible.slice(current * size, (current + 1) * size).map(group => <tbody key={group[0]!.delivery.id} data-selected={group.every(selection.has)}>{group.map((row, i) => {
         const { delivery: d, studentName, advisorName, latestLesson, latestFollowUp, contactResult, feedback } = row;
         const teacher = row.teacherName || (d.teacherBindingId ? d.teacherBindingId.slice(0, 8) : '未有效指派');
         const status = <span className="badge" data-tone={d.completed ? 'green' : row.alert === 'overdue' ? 'red' : 'blue'}>{d.status || '未填状态'}</span>;
-        return <tr key={d.id} data-alert={row.alert}>
+        return <tr key={d.id} data-alert={row.alert} data-selected={selection.has(row)}>
           <td>{i === 0 ? <>
-            {!detailed && <input type="checkbox" aria-label={`选择学生 ${studentName}`} checked={selected.has(d.studentId)} onChange={e => {
-              const next = new Set(selected);
-              if (e.target.checked) next.add(d.studentId); else next.delete(d.studentId);
-              if (!next.size) setOnlySelected(false);
-              setSelected(next);
-            }} />}
+            {!detailed && !ordered && selection.group(group)}
             <strong><StudentLink id={d.studentId}>{studentName}</StudentLink></strong>
             {detailed && <small>{teacher} · {kinds[d.kind]}</small>}
           </> : <span className="academic-mobile">{studentName}</span>}</td>
           {detailed && <td data-label="最近上课">{latestLesson ? <When value={latestLesson} /> : '暂无上课记录'}</td>}
-          <td data-label="交付内容"><DeliveryLink id={d.id}>{d.content}</DeliveryLink>
+          <td data-label="交付内容">{selection.check(row)}<DeliveryLink id={d.id}>{d.content}</DeliveryLink>
             <details><summary>{kinds[d.kind]} · 编号</summary><p>学生编号：{d.studentId}</p><p>交付编号：{d.id}</p>
               {d.teacherBindingId && <p>教师绑定：{d.teacherBindingId}</p>}{d.teacherId && <p>教师用户编号：{d.teacherId}</p>}
             </details>
@@ -85,7 +74,9 @@ export function DeliveryTable({ rows, detailed, ordered }: { rows: Row[]; detail
   </>;
 }
 
-export function Assignments({ rows, all, controls, filtered }: { rows: Row[]; all: Row[]; controls: ReactNode; filtered: boolean }) {
+export function Assignments({ rows, all, controls, filtered, selection, toolbar }: {
+  rows: Row[]; all: Row[]; controls: ReactNode; filtered: boolean; selection: BulkSelection; toolbar: ReactNode;
+}) {
   const [staff, setStaff] = useState(false);
   const [role, setRole] = useState('advisor');
   const [selected, setSelected] = useState('');
@@ -125,6 +116,8 @@ export function Assignments({ rows, all, controls, filtered }: { rows: Row[]; al
         </details>}
         {staff && <small>按当前指派汇总，非完整人员名单</small>}
       </div>
+      {!staff && toolbar}
+      {!staff && tasks.length > 0 && <label className="academic-bulk-student">{selection.group(tasks)}选择该学生的全部 {tasks.length} 项待派交付</label>}
       {!tasks.length && <Empty title={staff ? '没有匹配的服务人员' : '没有匹配的交付'}>{search || filtered ? '请调整搜索条件或类别。' : staff ? '本部门尚无此类别的有效指派。' : '暂无待分配交付，可切换至查看服务人员。'}</Empty>}
       <div className="academic-cards">
         {plans && [...plans].map(([lead, items]) => {
@@ -152,19 +145,22 @@ export function Assignments({ rows, all, controls, filtered }: { rows: Row[]; al
             </div>)}
             <PageLink to={`${studentPath(id)}#advisor`}>更换学管</PageLink>
           </article>;
-        }) : tasks.map(({ delivery: d, alert }) => <article className="biz-card" key={d.id} data-alert={alert}>
-          <div className="page-heading"><strong>{kinds[d.kind]}</strong>
+        }) : tasks.map(row => {
+          const { delivery: d, alert } = row;
+          return <article className="biz-card" key={d.id} data-alert={alert} data-selected={selection.has(row)}>
+          <div className="page-heading"><strong>{selection.check(row)}{kinds[d.kind]}</strong>
             <span className="badge" data-tone={alert === 'overdue' ? 'red' : undefined}>{alert === 'overdue' ? '已逾期 · ' : ''}待指派</span></div>
           <div><DeliveryLink id={d.id}>{d.content}</DeliveryLink><small>{d.target || '未填目标'} · {d.deadline || '未设 DDL'}</small></div>
           <div className="biz-actions">
             {d.kind === 'other' ? <DeliveryActionLink id={d.id} action="deadline">修改服务类别</DeliveryActionLink> : <DeliveryActionLink id={d.id} action="assign">教师分配</DeliveryActionLink>}
             <DeliveryActionLink id={d.id} action="adjust">调整 DDL</DeliveryActionLink>
           </div>
-        </article>)}
+        </article>;
+        })}
       </div>
       {!!tasks.length && <footer className="academic-assignment-footer">
         {!!overdue && <p>当前有 {overdue} 项交付已逾期，请核对负责人和截止日期。</p>}
-        {staff ? '选择交付可核对具体目标和人员。' : '教师按交付逐项确认，学管按服务计划调整。'}
+        {staff ? '选择交付可核对具体目标和人员。' : '勾选交付后可切换学生继续选择。学管按服务计划调整。'}
       </footer>}
     </section>
   </div>;

@@ -52,7 +52,10 @@ func notify(ctx context.Context, s *domain.Store, tx pgx.Tx, binding, kind, id s
 	if err := tx.QueryRow(ctx, `SELECT user_id::text FROM edu_active_bindings WHERE id=$1`, binding).Scan(&recipient); err != nil {
 		return scopedErr(err)
 	}
-	return s.Jobs.EnqueueScopedMany(ctx, tx, []inbox.ScopedDelivery{{RecipientID: recipient, BindingID: binding, Kind: kind, ResourceID: id, EventKey: fmt.Sprintf("%s:%s:%d", kind, id, version)}})
+	return s.Jobs.EnqueueScopedMany(ctx, tx, []inbox.ScopedDelivery{scopedNotification(recipient, binding, kind, id, version)})
+}
+func scopedNotification(recipient, binding, kind, id string, version int64) inbox.ScopedDelivery {
+	return inbox.ScopedDelivery{RecipientID: recipient, BindingID: binding, Kind: kind, ResourceID: id, EventKey: fmt.Sprintf("%s:%s:%d", kind, id, version)}
 }
 func lockPlan(ctx context.Context, tx pgx.Tx, dept, student, lead string) (int64, error) {
 	var v int64
@@ -169,6 +172,14 @@ func approveStatus(ctx context.Context, tx pgx.Tx, dept, status string) error {
 	}
 	return nil
 }
+
+const qualifiedTeacher = `
+ JOIN role_bindings b ON b.department_id=p.department_id AND b.role='teacher'
+ AND (b.major_id IS NULL OR b.major_id=p.major_id)
+ AND b.valid_from<=statement_timestamp() AND (b.valid_until IS NULL OR b.valid_until>statement_timestamp())
+ JOIN users u ON u.id=b.user_id AND u.disabled_at IS NULL
+ JOIN edu_teacher_eligibility e ON e.binding_id=b.id AND e.enabled`
+
 func eligibleTeacher(ctx context.Context, tx pgx.Tx, lead, kind string, binding *string) error {
 	if binding == nil {
 		return nil
@@ -177,7 +188,8 @@ func eligibleTeacher(ctx context.Context, tx pgx.Tx, lead, kind string, binding 
 		return domain.Invalid("teacherBindingId")
 	}
 	var ok int
-	e := tx.QueryRow(ctx, `SELECT 1 FROM edu_plans p JOIN role_bindings b ON b.department_id=p.department_id AND (b.major_id IS NULL OR b.major_id=p.major_id) JOIN users u ON u.id=b.user_id JOIN edu_teacher_eligibility e ON e.binding_id=b.id WHERE p.lead_id=$1 AND b.id=$2 AND b.role='teacher' AND e.kind=$3 AND e.enabled AND b.valid_from<=statement_timestamp() AND (b.valid_until IS NULL OR b.valid_until>statement_timestamp()) AND u.disabled_at IS NULL FOR SHARE OF b,u,e`, lead, *binding, kind).Scan(&ok)
+	e := tx.QueryRow(ctx, `SELECT 1 FROM edu_plans p`+qualifiedTeacher+`
+ WHERE p.lead_id=$1 AND b.id=$2 AND e.kind=$3 FOR SHARE OF b,u,e`, lead, *binding, kind).Scan(&ok)
 	return scopedErr(e)
 }
 func CreateService(ctx context.Context, s *domain.Store, a core.Actor, student string, in ServiceInput) (Delivery, error) {

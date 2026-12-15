@@ -80,6 +80,8 @@ services:
       B5_AI_URL: ${B5_AI_URL:-}
       B5_AI_MODEL: ${B5_AI_MODEL:-}
       B5_AI_TOKEN: ${B5_AI_TOKEN:-}
+      YMT_WECOM_ORIGIN: ${YMT_WECOM_ORIGIN:-}
+      YMT_WECOM_ROUTES: ${YMT_WECOM_ROUTES:-}
     depends_on:
       setup: {condition: service_completed_successfully}
     healthcheck:

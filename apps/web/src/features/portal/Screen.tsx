@@ -31,6 +31,9 @@ export function PrivateScreen({page}: {page: PortalPage}) {
   return <Content page={page} />;
 }
 export function PublicScreen({page}: {page: PortalPage}) {
-  return <div className="workspace"><header className="workspace-bar"><span className="workspace-brand"><img src="/brand/symbol.png" width="32" height="24" alt=""/>研明通 · 公开目录</span><a className="public-login" href="/login">登录工作台</a></header>
-    <main className="workspace-main">{domains ? <PublicData><Content page={page}/></PublicData> : <Denied closed/>}</main></div>;
+  return <div className="workspace public-catalogue">
+    <a className="skip-link" href="#workspace-main">跳到主要内容</a>
+    <header className="workspace-bar"><span className="workspace-brand"><img src="/brand/symbol.png" width="32" height="24" alt=""/>研明通 · 公开目录</span><a className="public-login" href="/login">登录工作台</a></header>
+    <main id="workspace-main" className="workspace-main" tabIndex={-1}>{domains ? <PublicData><Content page={page}/></PublicData> : <Denied closed/>}</main>
+  </div>;
 }

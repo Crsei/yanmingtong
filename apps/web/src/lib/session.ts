@@ -3,7 +3,8 @@ import { useSyncExternalStore } from 'react';
 import { ApiFailure, dataOrThrow } from './api';
 
 type Snapshot =
-  | { state: 'checking' | 'anonymous' }
+  | { state: 'checking' }
+  | { state: 'anonymous'; passwordChanged?: true }
   | { state: 'unavailable'; error: unknown }
   | { state: 'active' | 'verifying'; session: Session };
 let snapshot: Snapshot = { state: 'checking' };
@@ -105,6 +106,18 @@ export async function switchPreview(bindingId: string) {
   if (snapshot.state !== 'active' || snapshot.session.bindingId !== bindingId || !snapshot.session.previewAdminBindingId) {
     throw new Error('无法确认预览身份');
   }
+}
+
+export async function changePassword(oldPassword: string, newPassword: string) {
+  const result = await identityApi.POST('/me/password', { body: { oldPassword, newPassword } });
+  if (!result.response.ok) {
+    if (result.response.status === 401 || result.error?.code === 'csrf_failed') await refreshSession('replace');
+    if (result.error) throw new ApiFailure(result.response.status, result.error);
+    throw new Error('修改密码失败');
+  }
+  cancelCheck();
+  publish({ state: 'anonymous', passwordChanged: true });
+  signalTabs();
 }
 
 export async function logout() {

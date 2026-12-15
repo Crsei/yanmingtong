@@ -16,8 +16,7 @@ import (
 	"yanmingtong/backend/internal/identity/idstore"
 )
 
-// The following commands are for the database operator only. They deliberately
-// have no HTTP endpoints or application-level administrator role.
+// Callers authorize the operator before issuing an account command.
 type GrantSpec struct {
 	Department, DepartmentName string
 	MajorCode, MajorName       string
@@ -109,9 +108,18 @@ func addGrant(ctx context.Context, tx pgx.Tx, q *idstore.Queries, uid string, g 
 	return GrantResult{BindingID: id, DepartmentID: dept, Role: g.Role}, nil
 }
 
-// Provision creates all specified accounts and grants in one transaction; a
-// collision or a bad later grant never leaves a partially seeded environment.
+// Provision is for isolated fixtures with an already permanent password.
 func (s *Service) Provision(ctx context.Context, accounts []AccountSpec, reason string) ([]AccountResult, error) {
+	return s.provision(ctx, accounts, reason, false)
+}
+
+// ProvisionTemporary creates accounts and grants atomically, requiring a
+// personal password before the first use of any binding.
+func (s *Service) ProvisionTemporary(ctx context.Context, accounts []AccountSpec, reason string) ([]AccountResult, error) {
+	return s.provision(ctx, accounts, reason, true)
+}
+
+func (s *Service) provision(ctx context.Context, accounts []AccountSpec, reason string, temporary bool) ([]AccountResult, error) {
 	if len(accounts) == 0 || !validName(reason) {
 		return nil, inputError("缺少开通账号或变更原因")
 	}
@@ -136,9 +144,13 @@ func (s *Service) Provision(ctx context.Context, accounts []AccountSpec, reason 
 				return nil, err
 			}
 		}
-		hashes[i] = hashPassword(a.Password)
+		hash, err := s.passwordHash(ctx, a.Password)
+		if err != nil {
+			return nil, err
+		}
+		hashes[i] = hash
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := core.BeginTx(ctx, s.pool)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +158,7 @@ func (s *Service) Provision(ctx context.Context, accounts []AccountSpec, reason 
 	q := s.q.WithTx(tx)
 	result := make([]AccountResult, len(accounts))
 	for i, a := range accounts {
-		uid, err := q.NewAccount(ctx, idstore.NewAccountParams{DisplayName: a.DisplayName, PasswordHash: hashes[i]})
+		uid, err := q.NewAccount(ctx, idstore.NewAccountParams{DisplayName: a.DisplayName, PasswordHash: hashes[i], MustChangePassword: temporary})
 		if err != nil {
 			return nil, err
 		}
@@ -224,25 +236,41 @@ func (s *Service) Grant(ctx context.Context, raw string, g GrantSpec, reason str
 	return uid, result, err
 }
 
-func revokeSessions(ctx context.Context, tx pgx.Tx, q *idstore.Queries, uid, action, reason string, version int64) error {
+func revokeSessions(ctx context.Context, tx pgx.Tx, q *idstore.Queries, actor core.Actor, uid, action, reason string, version int64) error {
 	if err := q.DeleteUserSessions(ctx, uid); err != nil {
 		return err
 	}
-	return core.Audit(ctx, tx, core.Actor{}, action, "user", uid, reason, version)
+	return core.Audit(ctx, tx, actor, action, "user", uid, reason, version)
 }
 
+// Reset installs a permanent password for isolated fixtures only.
 func (s *Service) Reset(ctx context.Context, raw, password, reason string) (string, error) {
+	return s.reset(ctx, raw, password, reason, false)
+}
+
+// ResetTemporary revokes all sessions and requires a change at the next login.
+func (s *Service) ResetTemporary(ctx context.Context, raw, password, reason string) (string, error) {
+	return s.reset(ctx, raw, password, reason, true)
+}
+
+func (s *Service) reset(ctx context.Context, raw, password, reason string, temporary bool) (string, error) {
 	if !validName(reason) || !validNewPassword(password) {
 		return "", inputError("需要变更原因和至少 12 字符、不超过 1024 字节的新密码")
 	}
-	hash := hashPassword(password)
+	hash, err := s.passwordHash(ctx, password)
+	if err != nil {
+		return "", err
+	}
 	return s.changeAccount(ctx, raw, func(tx pgx.Tx, q *idstore.Queries, u idstore.LockAccountRow) error {
-		version, err := q.ResetPassword(ctx, idstore.ResetPasswordParams{PasswordHash: hash, UserID: u.UserID})
+		if temporary && u.PreviewAdmin {
+			return conflict("全局预览管理员不可自助改密，请由本机演示环境的运维人员重置")
+		}
+		version, err := q.ResetPassword(ctx, idstore.ResetPasswordParams{PasswordHash: hash, UserID: u.UserID, MustChangePassword: temporary})
 		if err != nil {
 			return err
 		}
 		// Resetting a disabled account does not re-enable it.
-		return revokeSessions(ctx, tx, q, u.UserID, "account.reset_password", reason, version)
+		return revokeSessions(ctx, tx, q, core.Actor{}, u.UserID, "account.reset_password", reason, version)
 	})
 }
 
@@ -258,6 +286,6 @@ func (s *Service) Disable(ctx context.Context, raw, reason string) (string, erro
 		if err != nil {
 			return err
 		}
-		return revokeSessions(ctx, tx, q, u.UserID, "account.disable", reason, version)
+		return revokeSessions(ctx, tx, q, core.Actor{}, u.UserID, "account.disable", reason, version)
 	})
 }

@@ -1,5 +1,8 @@
 .biz-page { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .biz-page .panel { min-width: 0; }
+.biz-page :is(.page-heading,.panel-heading,.biz-actions,.biz-toolbar) > * { max-width: 100%; }
+.biz-upload > label { min-width: 0; }
+.biz-page .error-panel :is(button,a) { white-space: normal; }
 .page-heading, .biz-toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .page-heading { justify-content: space-between; margin-bottom: 17px; }
 .page-heading > .page-intro { margin-bottom: 0; }
@@ -78,7 +81,15 @@ a.biz-card:hover { border-color: var(--primary); }
 .biz-file-picker input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .biz-file-picker:has(input:disabled) { opacity: .6; }
 .biz-file-picker input:disabled { cursor: not-allowed; }
-.public-nav { margin:0 0 22px; border-bottom:1px solid var(--line); padding-bottom:12px; } .public-nav a[aria-current=page]{ font-weight:700; }
+.public-catalogue .workspace-bar { flex-wrap: wrap; gap: 8px; }
+.public-catalogue .public-login { flex: none; }
+.public-catalogue .biz-actions a { display: inline-flex; align-items: center; min-height: 40px; }
+.public-nav { margin: 0 0 20px; border-bottom: 1px solid var(--line); gap: 6px 16px; }
+.public-nav a { border-bottom: 2px solid transparent; }
+.public-nav a[aria-current=page] { border-color: currentColor; font-weight: 700; }
+.public-catalogue .biz-fields > .biz-actions { align-self: end; margin: 0; }
+.public-catalogue .biz-page input[aria-invalid=true] { border-color: var(--danger); }
+.public-catalogue [role=alert] { grid-column: 1 / -1; }
 .workspace .workspace-bar a.public-login { color:white; } .public-entry { display:block; padding:12px; text-align:center; color:#1853c5; }
 @media (min-width:741px) { .rail:has(.portal-menu-item) { padding-block:16px; } .workspace .rail .portal-menu-item { padding-block:7px; } }
 @media (max-width:740px) { .portal-menu-item { flex:none; } .biz-page .table-scroll { max-width:100%; } .biz-grid,.biz-cards,.biz-fields,.biz-facts { grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); } }

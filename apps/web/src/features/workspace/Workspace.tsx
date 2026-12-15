@@ -7,6 +7,7 @@ import { Failure, Loading } from '../../ui/Feedback';
 import { RecentNotices } from '../inbox/Inbox';
 import { salesPreview } from '../sales/availability';
 import { workspacePreview } from '../portal/availability';
+import styles from '../password/PasswordActions.module.css';
 
 const PortalLayout = workspacePreview ? lazy(() => import('../portal/PortalLayout')) : undefined;
 const HomeSignals = workspacePreview ? lazy(() => import('../portal/HomeSignals')) : undefined;
@@ -20,7 +21,11 @@ export function WorkspaceShell() {
     try { await logout(); }
     catch (cause) { setError(cause); setLeaving(false); }
   }
-  const signOut = <button type="button" className="header-action" onClick={leave} disabled={leaving}>{leaving ? '正在退出…' : '退出登录'}</button>;
+  const exit = <button type="button" className="header-action" onClick={leave} disabled={leaving}>{leaving ? '正在退出…' : '退出登录'}</button>;
+  const signOut = session.previewAdminBindingId ? exit : <span className={styles.actions}>
+    <Link className="header-action" to="/password">修改密码</Link>
+    {exit}
+  </span>;
   if (PortalLayout) return <Suspense fallback={<Loading>正在打开工作台…</Loading>}>
     <PortalLayout signOut={signOut} error={error} />
   </Suspense>;

@@ -1,0 +1,29 @@
+.academic-bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 12px; padding: 7px 12px; border-radius: 6px; font-size: 12px; color: var(--portal-body); background: #f5f7fc; }
+.academic-bulk-bar > strong { font-weight: 550; }
+.academic-page .academic-bulk-bar .biz-actions { margin: 0 0 0 auto; gap: 8px; }
+.academic-page .academic-bulk-bar .button { font-size: 12px; min-height: 30px; padding: 5px 12px; background: white; border-color: #dce6f8; }
+.academic-page .academic-bulk-bar .button:not(:disabled) { color: var(--primary); border-color: #abc1fa; }
+.academic-page .academic-bulk-bar .button:hover:not(:disabled) { background: #e8efff; }
+.academic-page :is(.academic-deliveries, .academic-assignment) input[type=checkbox] { vertical-align: middle; margin: 0 6px 1px 0; accent-color: var(--primary); }
+.academic-bulk-student { display: block; margin: 0 0 12px; font-size: 12px; color: var(--portal-body); }
+.academic-page .academic-assignment .academic-cards [data-selected=true] { background: #eef3fd; border-color: var(--primary); }
+.academic-page .academic-bulk-dialog { overflow-wrap: anywhere; }
+.academic-page .academic-bulk-dialog > .page-heading { margin: 0 0 10px; }
+.academic-bulk-review { margin: 0; padding: 0; list-style: none; max-height: min(33dvh, 325px); overflow-y: auto; border-block: 1px solid var(--line); }
+.academic-bulk-review li { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.7fr); gap: 8px 14px; padding: 9px 12px; font-size: 12px; background: #f7f9fc; }
+.academic-bulk-review li + li { border-top: 1px solid var(--line); }
+.academic-bulk-review li > div:last-child { color: var(--primary); font-weight: 600; }
+.academic-bulk-review li[data-stale=true] { background: #faeeee; }
+.academic-bulk-review li[data-stale=true] > div:last-child { color: #ad4043; }
+.academic-bulk-review details { color: var(--muted); font-size: 11px; }
+.academic-page .academic-bulk-dialog :is(form, .biz-field, select, textarea, input) { min-width: 0; max-width: 100%; }
+.academic-bulk-dialog :is(.biz-field, .error-panel, .academic-bulk-summary, .biz-notice) { margin-top: 14px; }
+.academic-bulk-summary p { margin-block: 8px; white-space: pre-wrap; }
+@media (max-width: 620px) {
+  .academic-page .academic-bulk-bar .biz-actions { width: 100%; margin-left: 0; }
+  .academic-page .academic-bulk-bar .button { min-height: 38px; flex: 1; padding-inline: 5px; }
+  .academic-page :is(.academic-deliveries, .academic-assignment) input[type=checkbox] { width: 18px; height: 18px; }
+  .academic-bulk-review li { grid-template-columns: minmax(0,1fr); gap: 4px; padding: 9px; }
+  .academic-bulk-review li > div:last-child:empty { display: none; }
+  .academic-page .academic-bulk-dialog .biz-actions { flex-wrap: wrap; }
+}
