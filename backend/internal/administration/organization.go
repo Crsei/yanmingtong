@@ -237,7 +237,7 @@ func (s *Service) revoke(ctx context.Context, tx pgx.Tx, in bindingInput, reason
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `DELETE FROM sessions WHERE binding_id=$1 OR preview_admin_binding_id=$1`, in.Binding); err != nil {
+	if _, err = tx.Exec(ctx, `DELETE FROM sessions WHERE binding_id=$1 OR preview_admin_binding_id=$1 OR system_target_binding_id=$1`, in.Binding); err != nil {
 		return err
 	}
 	if err = summarize(ctx, tx, in.name+" · "+scope); err != nil {

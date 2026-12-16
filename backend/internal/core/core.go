@@ -34,6 +34,9 @@ func (p *Problem) Error() string { return p.Code + ": " + p.Message }
 // CheckActive locks the grant and account until the caller's business mutation commits.
 // An operation never borrows another one of the same user's departmental bindings.
 func CheckActive(ctx context.Context, tx pgx.Tx, a Actor) error {
+	if preview, ok := ctx.Value(systemPreviewKey{}).(systemPreview); ok {
+		return preview.check(ctx, tx, a)
+	}
 	var ok int
 	err := tx.QueryRow(ctx, `SELECT 1 FROM users u JOIN role_bindings b ON b.user_id = u.id
 		WHERE u.id=$1 AND b.id=$2 AND b.department_id=$3 AND b.role=$4
@@ -47,6 +50,9 @@ func CheckActive(ctx context.Context, tx pgx.Tx, a Actor) error {
 }
 
 func Audit(ctx context.Context, tx pgx.Tx, a Actor, action, objectType, objectID, reason string, version int64) error {
+	if preview, ok := ctx.Value(systemPreviewKey{}).(systemPreview); ok {
+		a = preview.owner
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO audit_log (actor_id,binding_id,role,action,object_type,object_id,reason,version)
 		VALUES (NULLIF($1::text,'')::uuid,NULLIF($2::text,'')::uuid,NULLIF($3::text,''),$4,$5,$6,$7,$8)`,
 		a.UserID, a.BindingID, a.Role, action, objectType, objectID, reason, version)

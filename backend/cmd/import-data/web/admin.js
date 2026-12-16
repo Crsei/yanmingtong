@@ -6,6 +6,7 @@ const lessons = { paper:'论文', portfolio:'作品集', competition:'竞赛', p
 const payees = { teacher:'教师', fixed:'固定人员', frontend:'前端人员', vendor:'供应商' };
 const events = {
   'system.bootstrap':'初始化超级管理员', 'system.overview':'查看部门概览',
+  'system.workspace':'查看全局工作台', 'system.preview':'切换只读岗位', 'system.preview_end':'返回系统管理',
   'session.login':'登录', 'session.logout':'退出', 'session.rotate':'轮换会话', 'session.preview':'切换预览',
   'account.provision':'开通账号', 'account.reset_password':'重置密码', 'account.change_password':'本人改密', 'account.disable':'停用账号',
   'account.enable':'恢复账号', 'account.rename':'修改姓名', 'department.create':'新建部门', 'department.rename':'部门更名',

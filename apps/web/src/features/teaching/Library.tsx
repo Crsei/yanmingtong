@@ -56,6 +56,7 @@ export function FilePreview({ item, category, onDismiss }: {
   const { api, session } = useWorkspace();
   const query = useQuery({
     queryKey: ['portal', 'teaching', 'preview', session.bindingId, item.fileId],
+    enabled: !session.systemPreview,
     gcTime: 0,
     queryFn: async ({ signal }) => {
       const file = dataOrThrow(await api.GET('/files/{id}/access', {
@@ -66,7 +67,8 @@ export function FilePreview({ item, category, onDismiss }: {
     },
   });
   return <TeachingDialog title={`资料预览 · ${item.title}`} onDismiss={onDismiss}>
-    {query.isFetching ? <p role="status">正在读取授权文件…</p> :
+    {session.systemPreview ? <p className="biz-note">系统预览不提供私有文件内容。</p> :
+      query.isFetching ? <p role="status">正在读取授权文件…</p> :
       <QueryState query={query}>{file => <DocumentBody file={file} title={item.title} />}</QueryState>}
     <footer className="teach-submit library-download"><span>{category}</span><button type="button" className="button outline" onClick={onDismiss}>取消</button>
       {query.isSuccess && !query.isFetching && <DownloadFile id={item.fileId}>下载资料</DownloadFile>}

@@ -8,6 +8,7 @@ import { useWorkspace } from '../../lib/workspace';
 import { PageLink } from '../../ui/Business';
 import { Failure } from '../../ui/Feedback';
 import ExportMenu from '../exports/ExportMenu';
+import SystemPreviewBar from '../system/SystemPreviewBar';
 import { menuFor, type Role } from './catalog';
 import './workspace.css';
 
@@ -106,7 +107,7 @@ export default function PortalLayout({ signOut, error }: { signOut: ReactNode; e
   const {role, displayName, departmentName} = session;
   const location = useLocation();
   const consoleOpen = location.pathname === '/preview';
-  const access = useQuery({ queryKey: ['portal','dividend-access',session.bindingId], enabled: !consoleOpen,
+  const access = useQuery({ queryKey: ['portal','dividend-access',session.bindingId], enabled: !consoleOpen && !session.systemPreview,
     queryFn: async ({signal}) => dataOrThrow(await api.GET('/me/dividend-access', {signal})) });
   const brand = <><img src="/brand/symbol.png" alt="" width="34" height="25" />研明通</>;
   if (consoleOpen) return <div className="workspace preview-shell">
@@ -143,9 +144,9 @@ export default function PortalLayout({ signOut, error }: { signOut: ReactNode; e
     {more.map(itemLink)}
   </MorePages> : <div className="portal-space">{space}</div>;
   const tools = <div className="portal-tools">
-    {session.previewAdminBindingId
+    {!session.systemPreview && (session.previewAdminBindingId
       ? <Link className="preview-return" to="/preview" title={`${departmentName} · ${userRole}（只读）`}>切换预览<span> · 只读</span></Link>
-      : <time title="本机日期">{calendar.format(new Date()).replace('星期', ' · 星期')}</time>}
+      : <time title="本机日期">{calendar.format(new Date()).replace('星期', ' · 星期')}</time>)}
     {!learner && !session.previewAdminBindingId && <ExportMenu />}
     <FindPage entries={entries} />
     <Link className="tool-icon" to="/inbox" search={{}} aria-label="打开收件箱"><img src="/workspace/Bell.svg" alt="" /></Link>
@@ -156,7 +157,9 @@ export default function PortalLayout({ signOut, error }: { signOut: ReactNode; e
     {learner && signOut}
   </div>;
   const retryAccess = access.isError && <button className="header-action" type="button" onClick={() => void access.refetch()}>重新核对专项授权</button>;
-  return <div className={learner ? 'workspace portal-shell student-shell' : 'workspace portal-shell'} data-workspace={role}>
+  return <>
+    {session.systemPreview && <SystemPreviewBar session={session} />}
+    <div className={learner ? 'workspace portal-shell student-shell' : 'workspace portal-shell'} data-workspace={role}>
     <a href="#workspace-main" className="skip-link">跳到主要内容</a>
     {learner ? <nav className="student-bar" aria-label="工作台导航">
       <PageLink to="/student" className="workspace-brand">{brand}</PageLink>
@@ -183,5 +186,6 @@ export default function PortalLayout({ signOut, error }: { signOut: ReactNode; e
       <main id="workspace-main" className="workspace-main" tabIndex={-1}>{error != null && <Failure error={error} />}<Outlet /></main>
     </div>
     <div id="workspace-overlays" />
-  </div>;
+    </div>
+  </>;
 }

@@ -6,6 +6,7 @@ sql:
       - db/migrations/00022_preview_grants.sql
       - db/migrations/00024_password_change.sql
       - db/migrations/00028_system_administrators.sql
+      - db/migrations/00030_system_workspace.sql
     queries: internal/identity/queries.sql
     gen:
       go:

@@ -41,7 +41,7 @@ JOIN role_bindings b ON b.user_id = u.id
 JOIN sessions s ON s.user_id = u.id AND s.binding_id = b.id
 WHERE u.id = sqlc.arg(user_id)::text::uuid AND u.disabled_at IS NULL
 AND b.id = sqlc.arg(binding_id)::text::uuid AND s.token_hash = sqlc.arg(token_hash)::bytea
-AND s.preview_admin_binding_id IS NULL AND s.expires_at > statement_timestamp()
+AND s.preview_admin_binding_id IS NULL AND s.system_preview_owner_id IS NULL AND s.expires_at > statement_timestamp()
 AND NOT EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id = b.id)
 AND b.valid_from <= statement_timestamp() AND (b.valid_until IS NULL OR b.valid_until > statement_timestamp())
 FOR UPDATE OF u FOR SHARE OF b FOR UPDATE OF s;
@@ -67,12 +67,23 @@ RETURNING id::text AS session_id, expires_at;
 SELECT s.user_id::text AS user_id, s.binding_id::text AS binding_id, b.department_id::text AS department_id,
        b.role, u.display_name, d.name AS department_name, s.expires_at, u.must_change_password,
        EXISTS (SELECT FROM system_administrators a WHERE a.binding_id = b.id) AS system_admin,
-       CASE WHEN s.preview_admin_binding_id IS NOT NULL THEN s.preview_admin_binding_id::text
+       (s.system_preview_owner_id IS NOT NULL)::boolean AS system_preview,
+       (s.system_preview_owner_id IS NOT NULL AND s.system_target_binding_id IS NULL)::boolean AS role_only,
+       COALESCE(w.user_id::text,'')::text AS workspace_user_id,
+       COALESCE(w.binding_id::text,'')::text AS workspace_binding_id,
+       COALESCE(w.department_id::text,'')::text AS workspace_department_id,
+       COALESCE(w.department_name,'')::text AS workspace_department_name,
+       COALESCE(w.role,'')::text AS workspace_role,
+       COALESCE(w.display_name,'')::text AS workspace_display_name,
+       CASE WHEN s.system_preview_owner_id IS NOT NULL THEN s.system_preview_owner_id::text
+            WHEN s.preview_admin_binding_id IS NOT NULL THEN s.preview_admin_binding_id::text
             WHEN EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id = s.binding_id) THEN s.binding_id::text
             ELSE '' END::text AS preview_admin_id
 FROM sessions s JOIN role_bindings b ON b.id = s.binding_id AND b.user_id = s.user_id JOIN users u ON u.id = s.user_id
 JOIN departments d ON d.id = b.department_id
+LEFT JOIN system_workspace_sessions w ON w.token_hash = s.token_hash
 WHERE s.token_hash = $1 AND s.expires_at > statement_timestamp() AND u.disabled_at IS NULL
+AND (s.system_preview_owner_id IS NULL OR w.token_hash IS NOT NULL)
 AND b.valid_from <= statement_timestamp() AND (b.valid_until IS NULL OR b.valid_until > statement_timestamp())
 AND (s.preview_admin_binding_id IS NULL OR EXISTS (
     SELECT FROM preview_targets t WHERE t.admin_binding_id=s.preview_admin_binding_id AND t.binding_id=s.binding_id
@@ -97,6 +108,7 @@ UPDATE sessions s SET token_hash=sqlc.arg(new_hash)::bytea, user_id=t.user_id,
     expires_at=LEAST(s.expires_at,t.valid_until)
 FROM preview_targets t
 WHERE s.token_hash=sqlc.arg(old_hash)::bytea AND s.expires_at > statement_timestamp()
+AND s.system_preview_owner_id IS NULL
 AND t.admin_binding_id = COALESCE(s.preview_admin_binding_id,s.binding_id)
 AND t.binding_id = sqlc.arg(target_id)::text::uuid
 RETURNING s.expires_at;
@@ -150,4 +162,5 @@ UPDATE users SET disabled_at = clock_timestamp(), version = version + 1 WHERE id
 
 -- name: DeleteUserSessions :exec
 DELETE FROM sessions WHERE user_id = sqlc.arg(user_id)::text::uuid
-OR preview_admin_binding_id IN (SELECT id FROM role_bindings WHERE user_id = sqlc.arg(user_id)::text::uuid);
+OR preview_admin_binding_id IN (SELECT id FROM role_bindings WHERE user_id = sqlc.arg(user_id)::text::uuid)
+OR system_target_binding_id IN (SELECT id FROM role_bindings WHERE user_id = sqlc.arg(user_id)::text::uuid);

@@ -32,10 +32,11 @@ export function Pager({ next, cursor, onChange }: { next?: string; cursor?: stri
   return cursor || next ? <nav className="pager" aria-label="记录分页">{cursor && <button type="button" className="button outline" onClick={() => onChange(undefined)}>返回首页</button>}{next && <button type="button" className="button outline" onClick={() => onChange(next)}>下一页</button>}</nav> : null;
 }
 export function DownloadFile({ id, children = '下载附件' }: { id: string; children?: ReactNode }) {
-  const {api} = useWorkspace();
+  const {api, session} = useWorkspace();
   const request = useRef<AbortController | null>(null);
   const [error,setError] = useState<unknown>(), [busy,setBusy] = useState(false);
   useEffect(() => () => { request.current?.abort(); }, [id]);
+  if (session.systemPreview) return <span className="biz-note">{children}（预览中不可下载）</span>;
   async function download() {
     if (request.current) return;
     const work = new AbortController(); request.current = work; setError(undefined); setBusy(true);

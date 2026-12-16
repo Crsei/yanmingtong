@@ -52,6 +52,14 @@ func validName(s string) bool {
 	return strings.TrimSpace(s) != "" && utf8.ValidString(s) && utf8.RuneCountInString(s) <= 128 && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 
+func validRole(role string) bool {
+	switch role {
+	case "sales", "blogger", "academic", "advisor", "teacher", "finance", "director", "student", "editor", "guest":
+		return true
+	}
+	return false
+}
+
 func (g GrantSpec) validate() error {
 	if !codePattern.MatchString(g.Department) || (g.DepartmentName != "" && !validName(g.DepartmentName)) {
 		return inputError("部门编码或名称无效")
@@ -59,9 +67,7 @@ func (g GrantSpec) validate() error {
 	if (g.MajorCode != "" && !codePattern.MatchString(g.MajorCode)) || (g.MajorName != "" && (g.MajorCode == "" || !validName(g.MajorName))) {
 		return inputError("专业编码或名称无效")
 	}
-	switch g.Role {
-	case "sales", "blogger", "academic", "advisor", "teacher", "finance", "director", "student", "editor", "guest":
-	default:
+	if !validRole(g.Role) {
 		return inputError("角色无效")
 	}
 	start := g.ValidFrom

@@ -7,6 +7,7 @@ import formStyles from '../../../../../backend/cmd/import-data/web/admin.css?inl
 import { ApiFailure, explain, type Problem } from '../../lib/api';
 import { logout, refreshSession } from '../../lib/session';
 import { Failure } from '../../ui/Feedback';
+import SystemHeader from './SystemHeader';
 import SystemOverview from './SystemOverview';
 import styles from './SystemAdmin.module.css';
 
@@ -68,19 +69,11 @@ export default function SystemAdmin({ session }: { session: Session }) {
     catch (cause) { setError(cause); setLeaving(false); }
   }
   return <div className="workspace">
-    <a className="skip-link" href="#system-main">跳到主要内容</a>
-    <header className={`workspace-bar ${styles.header}`}>
-      <div className="workspace-brand"><img src="/brand/symbol.png" width="32" height="24" alt="" />研明通</div>
-      <div className={styles.identity}>
-        <span className="account-name" title={session.displayName}>{session.displayName}</span>
-        <span className="identity-role">超级管理员</span>
-      </div>
-      <div className={styles.actions}>
-        <Link className="header-action" to="/home">本部门工作台</Link>
-        <Link className="header-action" to="/password">修改密码</Link>
-        <button className="header-action" type="button" disabled={leaving} onClick={leave}>{leaving ? '正在退出…' : '退出登录'}</button>
-      </div>
-    </header>
+    <SystemHeader session={session} onLogout={leave} leaving={leaving}>
+      <Link className={`header-action ${styles.global}`} to="/system/workspace">全局工作台</Link>
+      <Link className="header-action" to="/home">本部门工作台</Link>
+      <Link className="header-action" to="/password">修改密码</Link>
+    </SystemHeader>
     <main id="system-main" className="workspace-main" tabIndex={-1}>
       <h1>系统管理</h1>
       {error != null && <Failure error={error} />}

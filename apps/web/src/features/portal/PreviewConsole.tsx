@@ -8,16 +8,10 @@ import { switchPreview } from '../../lib/session';
 import { useWorkspace } from '../../lib/workspace';
 import { PageLink, QueryState } from '../../ui/Business';
 import { Empty, Failure } from '../../ui/Feedback';
-import type { Role } from './catalog';
 import { entriesFor } from './PortalLayout';
-import './preview.css';
+import PreviewRole, { previewRoles } from './PreviewRole';
 
 type Target = components['schemas']['PreviewTarget'];
-const roles: Record<Role, string> = {
-  director: 'Contact5', academic: 'Contact3', advisor: 'Students', teacher: 'Assignments',
-  finance: 'Statements', sales: 'Contact', blogger: 'Messages', student: 'Dossier',
-  editor: 'Verification', guest: 'Library',
-};
 
 export default function PreviewConsole() {
   const { api, session } = useWorkspace();
@@ -42,9 +36,8 @@ function Directory({ targets }: { targets: Target[] }) {
   const [error, setError] = useState<unknown>();
   const departments = new Map(targets.map(t => [t.departmentId, t.departmentName]));
   const selected = departments.has(department) ? department : departments.keys().next().value;
-  const order = Object.keys(roles);
   const cards = targets.filter(t => t.departmentId === selected)
-    .sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role))
+    .sort((a, b) => previewRoles.indexOf(a.role) - previewRoles.indexOf(b.role))
     .map(target => {
       const name = roleLabel(target.role);
       const matches = `${name} ${target.displayName}`.includes(term.trim());
@@ -81,12 +74,8 @@ function Directory({ targets }: { targets: Target[] }) {
     {!cards.length && <Empty title="没有匹配的角色或页面"><button type="button" className="button outline" onClick={() => setTerm('')}>清空搜索</button></Empty>}
     <div className="preview-cards" aria-busy={pending}>
       {cards.map(({ target, name, entries }) => <section key={target.bindingId} aria-label={name}>
-        <h2><button type="button" className="preview-role" disabled={pending} onClick={() => void open(target, '/home')}>
-          <span className="preview-icon"><img src={`/workspace/${roles[target.role]}.svg`} alt="" width="19" height="19" /></span>
-          <span>{name}<small>{target.displayName}</small></span>
-          {session.bindingId === target.bindingId && <em>当前</em>}
-          <span className="preview-go">进入工作台 <span aria-hidden="true">→</span></span>
-        </button></h2>
+        <PreviewRole role={target.role} displayName={target.displayName} current={session.bindingId === target.bindingId}
+          disabled={pending} onClick={() => void open(target, '/home')} />
         <div className="preview-links">{entries.map(({ path, title }) => path.startsWith('/public/')
           ? <PageLink key={path} to={path}>{title}</PageLink>
           : <button key={path} type="button" disabled={pending} onClick={() => void open(target, path)}>{title}</button>)}</div>

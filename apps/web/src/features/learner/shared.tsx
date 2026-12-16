@@ -17,11 +17,12 @@ export function useResults() {
 
 // Wait for a fresh read after a conflict or an indeterminate response. Never replay a write automatically.
 export function useLearnerWrite<T>(perform: (input: T) => Promise<string>) {
+  const { session } = useWorkspace();
   const cache = useQueryClient();
   const refresh = () => cache.invalidateQueries({ queryKey: learnerKey });
   const change = useMutation({ mutationFn: perform, retry: false, onSuccess: refresh });
   const mustReview = change.isError && (!(change.error instanceof ApiFailure) || [401, 403, 404, 409].includes(change.error.status) || change.error.status >= 500);
-  return { submit: change.mutate, busy: change.isPending, locked: change.isPending || mustReview,
+  return { submit: change.mutate, busy: change.isPending, locked: session.systemPreview || change.isPending || mustReview,
     feedback: change.isError ? <><Failure error={change.error} />{mustReview && <p className="biz-note">请先核对最新记录，不要重复提交。 <button className="button outline" type="button" onClick={async () => { await refresh(); change.reset(); }}>刷新并核对</button></p>}</>
       : change.isSuccess ? <p role="status">{change.data}</p> : null };
 }

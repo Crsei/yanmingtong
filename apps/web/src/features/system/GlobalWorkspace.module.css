@@ -1,0 +1,18 @@
+.controls, .department, .search, .person, .matches { display: flex; align-items: center; gap: 10px; }
+.controls, .matches { flex-wrap: wrap; margin-bottom: 18px; }
+.controls { justify-content: space-between; }
+.department { font-size: 15px; font-weight: 600; max-width: 100%; }
+.directory select, .search { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); padding: 0 10px; font: 400 14px/1.5 var(--font-body); color: var(--ink); }
+.department select { width: 258px; height: 42px; }
+.search { width: 350px; min-height: 42px; }
+.search:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+.search input { flex: 1; min-width: 0; outline: none; }
+.matches button { overflow-wrap: anywhere; }
+.person { color: #536178; font-size: 13px; margin: 12px 0 0; min-height: 36px; }
+.person select { flex: 1; height: 36px; font-size: 13px; }
+@media (max-width: 760px) {
+  .department, .search { width: 100%; }
+  .department select { flex: 1; }
+  .person select { height: 40px; }
+  .directory :global(.preview-role) { flex-wrap: wrap; }
+}

@@ -104,14 +104,15 @@ func TestB0SystemAdmin(t *testing.T) {
 		AND (SELECT count(*)=1 FROM users) AND (SELECT count(*)=1 FROM departments) AND (SELECT count(*)=1 FROM role_bindings)`).Scan(&login.UserID, &binding))
 	b.login(t, login, initial, "")
 	b.call(t, "GET", overview, nil, nil, 403)
+	b.call(t, "GET", "/system/workspace", nil, nil, 403)
 	b.call(t, "GET", admin+"people", nil, nil, 403)
 	b.call(t, "POST", admin+"unit", nil, nil, 403)
 	b.call(t, "POST", "/me/password", fields{"oldPassword": initial, "newPassword": personal}, nil, 204)
 	b.call(t, "GET", overview, nil, nil, 401)
 	b.login(t, login, personal, "")
 	type me struct {
-		SystemAdmin, MustChangePassword bool
-		BindingID, DepartmentID, Role   string
+		SystemAdmin, MustChangePassword          bool
+		BindingID, DepartmentID, Role, CSRFToken string
 	}
 	self := decodeB1[me](t, b.call(t, "GET", "/me", nil, nil, 200))
 	if self.MustChangePassword || !self.SystemAdmin || self.BindingID != binding || self.Role != "director" {
@@ -224,16 +225,21 @@ func TestB0SystemAdmin(t *testing.T) {
 	must(t, err)
 	ordinary.call(t, "GET", overview, nil, nil, 403)
 	ordinary.call(t, "POST", "/sessions/preview", fields{"bindingId": binding}, nil, 204)
-	if v := decodeB1[me](t, ordinary.call(t, "GET", "/me", nil, nil, 200)); v.SystemAdmin || v.BindingID != binding {
+	demo := decodeB1[me](t, ordinary.call(t, "GET", "/me", nil, nil, 200))
+	ordinary.csrf = demo.CSRFToken
+	if demo.SystemAdmin || demo.BindingID != binding {
 		t.Fatal("preview inherited system privilege")
 	}
 	ordinary.call(t, "GET", admin+"audit", nil, nil, 403)
+	ordinary.call(t, "GET", "/system/workspace", nil, nil, 403)
+	ordinary.call(t, "DELETE", "/system/workspace", nil, nil, 403)
 	// A second ordinary binding on the same person does not carry system access.
 	var alternate struct{ BindingID string }
 	must(t, json.Unmarshal(accountCmd(t, "", "grant", "--identifier", login.Identifier, "--department", "BRANCH", "--role", "director"), &alternate))
 	other := newBrowser(t, gateway)
 	other.login(t, login, personal, alternate.BindingID)
 	other.call(t, "GET", overview, nil, nil, 403)
+	other.call(t, "GET", "/system/workspace", nil, nil, 403)
 	request := b.request(t, http.MethodGet, "/me", nil, nil)
 	var token string
 	for _, cookie := range b.Jar.Cookies(request.URL) {

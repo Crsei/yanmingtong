@@ -18,9 +18,23 @@ let expires: number | undefined;
 const channelName = 'yanmingtong:session-changed';
 let channel: BroadcastChannel | undefined;
 
+// Public catalogue pages normally make no identity request. This flag only
+// tells them to recheck /me for a return bar; it cannot authorize a route.
+const previewHint = 'ymt:system-preview';
+export function hasSystemPreviewHint() {
+  try { return sessionStorage.getItem(previewHint) === '1'; }
+  catch { return false; }
+}
+
 function publish(next: Snapshot) {
   window.clearTimeout(expires);
   snapshot = next;
+  if (next.state === 'active' || next.state === 'anonymous') {
+    try {
+      if (next.state === 'active' && next.session.systemPreview) sessionStorage.setItem(previewHint, '1');
+      else sessionStorage.removeItem(previewHint);
+    } catch { /* Private business routes work without browser storage. */ }
+  }
   if (next.state === 'active') {
     const ms = Date.parse(next.session.expiresAt) - Date.now();
     expires = window.setTimeout(() => void refreshSession('replace'), Math.min(2_147_483_647, Math.max(1_000, ms)));
@@ -94,17 +108,41 @@ export async function login(input: components['schemas']['LoginInput']) {
 
 // No credentials or role names cross tabs. Only the cookie confirmed by /me
 // can activate the new scope; rotation tears down the previous query cache.
-export async function switchPreview(bindingId: string) {
-  const result = await identityApi.POST('/sessions/preview', { body: { bindingId } });
+async function confirmPreview(result: { response: Response; error?: components['schemas']['ApiError'] }) {
   if (!result.response.ok) {
-    if (result.response.status === 401) await refreshSession('replace');
+    if (result.response.status === 401 || result.error?.code === 'csrf_failed') await refreshSession('replace');
     if (result.error) throw new ApiFailure(result.response.status, result.error);
     throw new Error('切换预览失败');
   }
   signalTabs();
   await refreshSession('replace');
-  if (snapshot.state !== 'active' || snapshot.session.bindingId !== bindingId || !snapshot.session.previewAdminBindingId) {
-    throw new Error('无法确认预览身份');
+  if (snapshot.state !== 'active') throw new Error('无法确认预览身份');
+  return snapshot.session;
+}
+
+export async function switchPreview(bindingId: string) {
+  const view = await confirmPreview(await identityApi.POST('/sessions/preview', { body: { bindingId } }));
+  if (view.bindingId !== bindingId || !view.previewAdminBindingId || view.systemPreview) throw new Error('无法确认本机预览身份');
+}
+
+export async function enterSystemPreview(target: components['schemas']['SystemPreviewInput']) {
+  if (snapshot.state !== 'active') throw new Error('请重新确认登录身份');
+  const original = snapshot.session;
+  const owner = original.previewAdminBindingId ?? original.bindingId;
+  const view = await confirmPreview(await identityApi.POST('/system/workspace', { body: target }));
+  if (!view.systemPreview || view.previewAdminBindingId !== owner || view.csrfToken === original.csrfToken ||
+    view.departmentId !== target.departmentId || view.role !== target.role ||
+    (target.bindingId ? view.roleOnly || target.bindingId !== view.bindingId : !view.roleOnly)) {
+    throw new Error('无法确认所选部门和岗位');
+  }
+}
+
+export async function leaveSystemPreview() {
+  if (snapshot.state !== 'active' || !snapshot.session.systemPreview) throw new Error('当前不在全局预览中');
+  const original = snapshot.session;
+  const view = await confirmPreview(await identityApi.DELETE('/system/workspace'));
+  if (!view.systemAdmin || view.bindingId !== original.previewAdminBindingId || view.csrfToken === original.csrfToken) {
+    throw new Error('无法确认原管理员身份');
   }
 }
 
@@ -135,10 +173,17 @@ export async function logout() {
 
 export function scopedApi(session: Session) {
   const api = createApiClient(() => session);
-  api.use({ onResponse({ response }) {
-    if (response.status === 401 && snapshot.state === 'active' && snapshot.session.csrfToken === session.csrfToken) {
-      void refreshSession('replace');
-    }
-  } });
+  api.use({
+    onRequest({ request }) {
+      if (session.systemPreview && request.method !== 'GET') {
+        throw new ApiFailure(403, { code: 'preview_read_only', message: '正在只读预览，未提交任何变更。请使用岗位本人账号办理。', requestId: '' });
+      }
+    },
+    onResponse({ response }) {
+      if (response.status === 401 && snapshot.state === 'active' && snapshot.session.csrfToken === session.csrfToken) {
+        void refreshSession('replace');
+      }
+    },
+  });
   return api;
 }

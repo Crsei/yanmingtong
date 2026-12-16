@@ -42,7 +42,7 @@ function CreateForm({ search, onCreated, reviewList, close }: Props & { close: (
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (lock.current || blocked) return;
+    if (session.systemPreview || lock.current || blocked) return;
     const data = new FormData(event.currentTarget);
     const text = (name: keyof LeadInput) => String(data.get(name) ?? '').trim();
     for (const name of ['customerName', 'date', 'source', 'project', 'schoolMajor', 'currency'] as const) {
@@ -106,7 +106,7 @@ function CreateForm({ search, onCreated, reviewList, close }: Props & { close: (
     onInteractOutside={e => { if (lock.current) e.preventDefault(); }}>
     <div className="sales-dialog-title"><Dialog.Title>新增客户</Dialog.Title>
       <Dialog.Close asChild><button className="sales-close" type="button" disabled={busy} aria-label="关闭新增客户">×</button></Dialog.Close></div>
-    <Dialog.Description>先登记客户资料，保存后可在客户详情中更新跟进阶段。</Dialog.Description>
+    <Dialog.Description>{session.systemPreview ? '只读预览，可查看登记表单，不能保存客户。' : '先登记客户资料，保存后可在客户详情中更新跟进阶段。'}</Dialog.Description>
     <div className="sales-create-layout">
     <form autoComplete="off" onSubmit={submit}>
       <fieldset disabled={blocked} className="sales-fields">
@@ -134,7 +134,7 @@ function CreateForm({ search, onCreated, reviewList, close }: Props & { close: (
         <Dialog.Close asChild><button type="button" disabled={busy} className="button outline">取消</button></Dialog.Close>
         {createdId ? <Link className="button sales-primary" to="/sales/leads/$leadId" params={{ leadId: createdId }} search={search}>打开已保存客户</Link>
           : uncertainName ? <button type="button" className="button sales-primary" disabled={busy} onClick={review}>按姓名核对列表</button>
-          : <button type="submit" className="button sales-primary" disabled={busy}>{busy ? '正在保存…' : '保存客户'}</button>}
+          : <button type="submit" className="button sales-primary" disabled={session.systemPreview || busy}>{busy ? '正在保存…' : '保存客户'}</button>}
       </div>
     </form>
     <aside className="sales-stage-guide"><h3>完整跟进阶段</h3>

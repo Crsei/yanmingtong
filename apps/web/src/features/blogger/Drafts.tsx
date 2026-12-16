@@ -25,7 +25,7 @@ function ImageTile({ id, index, remove }: { id: string; index: number; remove?: 
   const [url, setUrl] = useState('');
   const image = useQuery({
     queryKey: ['portal', 'blogger-image', session.bindingId, id],
-    enabled: preview, gcTime: 0,
+    enabled: preview && !session.systemPreview, gcTime: 0,
     queryFn: async ({ signal }) => {
       const file = dataOrThrow(await api.GET('/files/{id}/access', {
         params: { path: { id } }, parseAs: 'blob', cache: 'no-store', signal,
@@ -40,6 +40,7 @@ function ImageTile({ id, index, remove }: { id: string; index: number; remove?: 
     setUrl(src);
     return () => URL.revokeObjectURL(src);
   }, [image.data]);
+  if (session.systemPreview) return <span className="biz-note">配图 {index}（系统预览不提供私有文件内容）</span>;
   return <div className="blogger-image-tile">
     {preview ? <QueryState query={image}>{() => url && <img src={url} alt={`配图 ${index}`} />}</QueryState>
       : <button type="button" className="blogger-image-button" onClick={() => setPreview(true)}>预览配图 {index}</button>}

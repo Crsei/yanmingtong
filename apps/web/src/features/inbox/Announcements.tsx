@@ -181,12 +181,12 @@ function Compose({ people, published, reset, confirmation }: {
 }
 
 export default function Announcements() {
-  const { api } = useWorkspace();
+  const { api, session } = useWorkspace();
   const cache = useQueryClient();
   const [version, setVersion] = useState(0);
   const [filter, change] = useState<HistoryFilter>({});
   const [confirmation, setConfirmation] = useState('');
-  const roster = useQuery({ queryKey: ['portal', 'announcements', 'recipients'],
+  const roster = useQuery({ queryKey: ['portal', 'announcements', 'recipients'], enabled: !session.systemPreview,
     queryFn: async ({signal}) => dataOrThrow(await api.GET('/announcements/recipients', {signal})),
   });
   function published(message: Message) {
@@ -195,8 +195,8 @@ export default function Announcements() {
     void cache.invalidateQueries({queryKey: historyKey});
   }
   return <div className="bulletin-board">
-    <QueryState query={roster}>{page => <Compose key={version} people={page.items} published={published} confirmation={confirmation}
-      reset={() => { setVersion(v => v + 1); setConfirmation(''); }} />}</QueryState>
+    {!session.systemPreview && <QueryState query={roster}>{page => <Compose key={version} people={page.items} published={published} confirmation={confirmation}
+      reset={() => { setVersion(v => v + 1); setConfirmation(''); }} />}</QueryState>}
     <History key={version} filter={filter} change={change} />
   </div>;
 }

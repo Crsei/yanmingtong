@@ -17,21 +17,21 @@ function saveFile(file:S['B5CAttachment']) {
 
 type Read<T> = (signal:AbortSignal)=>Promise<T>;
 export function Reader({ read, attachment, readLabel, downloadLabel, publicOnly=false }: {
-  read:Read<S['B5CContent']>; attachment:Read<S['B5CAttachment']>; readLabel:string; downloadLabel:string; publicOnly?:boolean;
+  read:Read<S['B5CContent']>; attachment?:Read<S['B5CAttachment']>; readLabel:string; downloadLabel:string; publicOnly?:boolean;
 }) {
   const [content,setContent] = useState<S['B5CContent']>();
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const op = useRef<AbortController | null>(null);
   useEffect(() => () => { op.current?.abort(); }, []);
-  async function request(download:boolean) {
+  async function request(download?:Read<S['B5CAttachment']>) {
     if (op.current) return;
     const controller = new AbortController(); op.current = controller;
     setError(''); setBusy(true);
     if (!download) setContent(undefined);
     try {
       if (download) {
-        const file = await attachment(controller.signal);
+        const file = await download(controller.signal);
         if (!controller.signal.aborted) saveFile(file);
       } else {
         const full = await read(controller.signal);
@@ -44,10 +44,10 @@ export function Reader({ read, attachment, readLabel, downloadLabel, publicOnly=
       }
     } finally { op.current = null; if (!controller.signal.aborted) setBusy(false); }
   }
-  return <div><div className="biz-actions"><button type="button" className="button outline" disabled={busy} onClick={() => void request(false)}>{readLabel}</button>
+  return <div><div className="biz-actions"><button type="button" className="button outline" disabled={busy} onClick={() => void request()}>{readLabel}</button>
     {content && <button type="button" className="button outline" disabled={busy} onClick={() => {setContent(undefined); setError('');}}>收起全文</button>}</div>
     {busy && <p role="status">正在核验当前出版版本与访问权限…</p>}{error && <p role="alert">{error}</p>}
     {content && <article><h3>{content.title}</h3><p className="biz-note">全文 · 出版修订 {content.revision}</p><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{content.body}</p>
-      {content.hasAttachment && <button type="button" className="button outline" disabled={busy} onClick={() => void request(true)}>{downloadLabel}</button>}</article>}
+      {content.hasAttachment && attachment && <button type="button" className="button outline" disabled={busy} onClick={() => void request(attachment)}>{downloadLabel}</button>}</article>}
   </div>;
 }

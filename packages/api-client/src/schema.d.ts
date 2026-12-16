@@ -79,6 +79,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 超级管理员查看全部部门及可供预览的在岗身份
+         * @description 空部门也列出；不返回登录标识、密码、具名授权或临时密码待修改的账号。
+         */
+        get: operations["listSystemDepartments"];
+        put?: never;
+        /**
+         * 进入或切换部门只读预览，轮换会话而不延长有效期
+         * @description 仅限直接登录的超级管理员及其已验证的只读预览。可指定该部门该角色的在岗身份；省略时不关联任何个人。切换后通过 /me 获取新身份和 CSRF 令牌。
+         */
+        post: operations["enterSystemPreview"];
+        /** 退出只读预览，轮换会话并恢复原超级管理员身份 */
+        delete: operations["leaveSystemPreview"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/overview": {
         parameters: {
             query?: never;
@@ -3744,6 +3769,22 @@ export interface components {
             role: components["schemas"]["Role"];
             displayName: string;
         };
+        SystemDepartment: {
+            departmentId: components["schemas"]["Id"];
+            departmentName: string;
+            code: string;
+            targets: {
+                bindingId: components["schemas"]["Id"];
+                role: components["schemas"]["Role"];
+                displayName: string;
+                majorName: string;
+            }[];
+        };
+        SystemPreviewInput: {
+            departmentId: components["schemas"]["Id"];
+            role: components["schemas"]["Role"];
+            bindingId?: components["schemas"]["Id"];
+        };
         SystemOverview: {
             department: string;
             departments: {
@@ -3775,6 +3816,10 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
             previewAdminBindingId?: components["schemas"]["Id"];
+            /** @description 原身份是可切换部门并返回系统管理的超级管理员。当前仅可查看业务页面，无系统管理操作权限。 */
+            systemPreview?: boolean;
+            /** @description 只读岗位视角，不代表具体人员；用户和岗位 ID 仅在预览会话内有效。 */
+            roleOnly?: boolean;
             /** @description 当前直接登录身份拥有独立的系统授权。普通负责人、预览身份不返回本标志。 */
             systemAdmin?: boolean;
             /** @description 为 true 时仅可查看当前身份、修改本人密码或退出登录。 */
@@ -4554,6 +4599,82 @@ export interface operations {
             415: components["responses"]["UnsupportedType"];
             422: components["responses"]["Invalid"];
             429: components["responses"]["Throttled"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    listSystemDepartments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 全局工作台目录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemDepartment"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    enterSystemPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SystemPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description 已切换至只读工作台 */
+            204: {
+                headers: {
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedType"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    leaveSystemPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已恢复原身份，须重新通过 /me 获取 CSRF 令牌 */
+            204: {
+                headers: {
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Invalid"];
             default: components["responses"]["Unexpected"];
         };
     };

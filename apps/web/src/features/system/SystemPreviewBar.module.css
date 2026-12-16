@@ -1,0 +1,38 @@
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 23;
+  color: white;
+  background: #1849b6;
+  --preview-height: 46px;
+}
+.scope {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--preview-height);
+  padding: 0 clamp(12px, 3vw, 44px);
+  font: 500 13px/1.5 var(--font-body);
+}
+.scope strong { color: #164094; background: #eaf1ff; border-radius: 5px; padding: 3px 8px; }
+.scope span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bar .scope a { color: white; padding: 6px 0; }
+.scope button { border: 1px solid #ffffff82; border-radius: 6px; padding: 5px 10px; }
+.scope button:hover { background: #ffffff20; }
+.scope :focus-visible { outline-color: white; }
+.bar + :global(.portal-shell) { --preview-height: 46px; min-height: calc(100dvh - var(--preview-height)); }
+.bar + :global(.portal-shell) :is(:global(.student-bar), :global(.portal-bar)) { top: var(--preview-height); }
+.bar + :global(.portal-shell) :global(.workspace-main) { scroll-margin-top: calc(var(--bar-clearance, 84px) + var(--preview-height)); }
+@media (min-width: 861px) and (min-height: 421px) {
+  .bar + :global(.portal-shell) :global(.portal-rail) { top: var(--preview-height); height: calc(100dvh - var(--preview-height)); }
+}
+@media (max-width: 560px) {
+  .bar, .bar + :global(.portal-shell) { --preview-height: 68px; }
+  .scope { display: grid; grid-template-columns: auto 1fr auto; gap: 0 10px; font-size: 12px; padding-block: 3px; }
+  .scope span { grid-area: 2 / 1 / 3 / -1; }
+  .scope a { justify-self: end; }
+}
+@media (max-height: 420px) {
+  .bar { position: static; }
+  .bar + :global(.portal-shell) :is(:global(.student-bar), :global(.portal-bar)) { top: 0; }
+}

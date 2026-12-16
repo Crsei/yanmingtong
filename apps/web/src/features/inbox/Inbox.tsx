@@ -6,13 +6,13 @@ import { ApiFailure, dataOrThrow } from '../../lib/api';
 import { useWorkspace } from '../../lib/workspace';
 import { Empty, Failure, Loading } from '../../ui/Feedback';
 import { PageLink, QueryState } from '../../ui/Business';
-import { workspacePreview } from '../portal/availability';
+import { workspaceAvailable } from '../portal/availability';
 import type { Role } from '../portal/catalog';
 
 const noticeFilters = ['全部通知', '未读', '已读'] as const;
-const Collaborations = workspacePreview ? lazy(() => import('../academic/Tickets').then(({ Tickets }) => ({ default: Tickets }))) : undefined;
-const Announcements = workspacePreview ? lazy(() => import('./Announcements')) : undefined;
-const ReceivedAnnouncement = workspacePreview ? lazy(() => import('./Announcements').then(m => ({ default: m.ReceivedAnnouncement }))) : undefined;
+const Collaborations = lazy(() => import('../academic/Tickets').then(({ Tickets }) => ({ default: Tickets })));
+const Announcements = lazy(() => import('./Announcements'));
+const ReceivedAnnouncement = lazy(() => import('./Announcements').then(m => ({ default: m.ReceivedAnnouncement })));
 const calendarDay = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' });
 
 type Notice = components['schemas']['Notification'];
@@ -81,15 +81,16 @@ function Reminder({ id, read }: { id: string; read: boolean }) {
 }
 function NoticeTitle({ item, onSelect }: { item: Notice; onSelect?: () => void }) {
   const {session} = useWorkspace();
-  if (workspacePreview && session.role === 'teacher' && item.kind === 'edu.delivery.reminder') {
+  const available = workspaceAvailable(session);
+  if (available && session.role === 'teacher' && item.kind === 'edu.delivery.reminder') {
     return <Reminder id={item.resourceId} read={!!item.readAt} />;
   }
-  if (workspacePreview && item.kind === 'department.announcement') {
+  if (available && item.kind === 'department.announcement') {
     const name = <><span className={item.readAt ? 'notice-dot read' : 'notice-dot'} aria-hidden="true" />{item.title ?? '部门公告'}</>;
     return onSelect ? <button type="button" className="text-action notice-title" onClick={onSelect}>{name}</button>
       : <PageLink className="notice-title" to={`/inbox?notice=${item.id}`}>{name}</PageLink>;
   }
-  const to = workspacePreview && destination(item, session.role);
+  const to = available && destination(item, session.role);
   const title = label[item.kind] ?? '业务通知';
   return <span className="notice-title"><span className={item.readAt ? 'notice-dot read' : 'notice-dot'} aria-hidden="true" />{to ? <PageLink to={to}>{title}</PageLink> : title}</span>;
 }
@@ -135,16 +136,16 @@ function NotificationDesk({ query, cursor, mark, saving, error, notice }: {
   };
   return <section className="biz-page inbox-view">
     <div className="page-heading">
-      <div className="page-intro"><h1>消息通知</h1><p>{session.role === 'teacher' || session.role === 'advisor'
+      <div className="page-intro"><h1>消息通知</h1><p>{session.systemPreview ? '只读预览，不会更改消息的已读状态。' : session.role === 'teacher' || session.role === 'advisor'
         ? '查收重要业务提醒，查看与本人任务相关的问题协同。' : publishing ? '仅本部门 · 按身份发送并保留发布记录' : '查看当前身份的业务提醒，已读状态会同步到账号。'}</p></div>
       <div className="inbox-tools">
         {canPublish && <button type="button" className={publishing ? 'button outline' : 'biz-primary'} onClick={() => setPublishing(!publishing)}>
-          {publishing ? '返回收件箱' : '发布公告'}
+          {publishing ? '返回收件箱' : session.systemPreview ? '公告记录' : '发布公告'}
         </button>}
         {!publishing && <button type="button" className="button outline" onClick={() => void query.refetch()} disabled={query.isFetching}>刷新</button>}
       </div>
     </div>
-    {publishing && Announcements ? <Suspense fallback={<Loading>正在读取公告…</Loading>}><Announcements /></Suspense> : <>
+    {publishing ? <Suspense fallback={<Loading>正在读取公告…</Loading>}><Announcements /></Suspense> : <>
     {error != null && <Failure error={error} />}
     <QueryState query={query}>{page => <>
       <div className="inbox-section"><h2>重要消息通知</h2><span>本页 {page.items.filter(n => !n.readAt).length} 条未读</span></div>
@@ -172,7 +173,7 @@ function NotificationDesk({ query, cursor, mark, saving, error, notice }: {
                 </button>
               </td>
               <td><span className={item.readAt ? 'badge' : 'badge unread'}>{item.readAt ? '已读' : '未读'}</span></td>
-              <td>{!item.readAt && <button className="text-action" type="button" disabled={saving} onClick={event => { event.stopPropagation(); mark(item.id); }}>标为已读</button>}</td>
+              <td>{!session.systemPreview && !item.readAt && <button className="text-action" type="button" disabled={saving} onClick={event => { event.stopPropagation(); mark(item.id); }}>标为已读</button>}</td>
             </tr>)}</tbody>
           </table></div> : <Empty title={page.items.length ? '本页没有匹配的通知' : cursor ? '没有更早的通知' : '暂无消息'}>
             {page.items.length ? '请调整关键词或切换通知状态。' : '有新业务进展时，通知会出现在这里。'}
@@ -180,7 +181,7 @@ function NotificationDesk({ query, cursor, mark, saving, error, notice }: {
         </section>
         <section className="panel inbox-message" aria-label="通知详情">
           <div className="panel-heading"><h2>通知详情</h2>{current?.readAt && <small>已读 · <NoticeTime at={current.readAt} /></small>}</div>
-          {current?.kind === 'department.announcement' && ReceivedAnnouncement
+          {current?.kind === 'department.announcement'
             ? <Suspense fallback={<Loading>正在读取公告…</Loading>}><ReceivedAnnouncement id={current.resourceId} /></Suspense>
             : current ? <>
             <div className="inbox-author"><span className="portal-avatar" aria-hidden="true">通</span>
@@ -201,7 +202,7 @@ function NotificationDesk({ query, cursor, mark, saving, error, notice }: {
         {page.nextCursor && <Link to="/inbox" search={{cursor: page.nextCursor}}>查看更早通知</Link>}
       </nav>}
     </>}</QueryState>
-    {Collaborations && (session.role === 'teacher' || session.role === 'advisor') &&
+    {(session.role === 'teacher' || session.role === 'advisor') &&
       <Suspense fallback={<Loading>正在读取问题协同…</Loading>}><Collaborations embedded /></Suspense>}
     </>}
   </section>;
@@ -210,13 +211,13 @@ function NotificationDesk({ query, cursor, mark, saving, error, notice }: {
 export function Inbox({ cursor, notice }: { cursor?: string; notice?: string }) {
   const query = useNotices(cursor);
   const queries = useQueryClient();
-  const { api } = useWorkspace();
+  const { api, session } = useWorkspace();
   const mark = useMutation({ mutationFn: async (id: string) => {
     const result = await api.PUT('/me/notifications/{id}/read', { params: { path: { id } } });
     if (result.error) throw new ApiFailure(result.response.status, result.error);
     if (!result.response.ok) throw new Error('标记未完成');
   }, onSuccess: () => queries.invalidateQueries({ queryKey: ['inbox'] }) });
-  if (workspacePreview) return <NotificationDesk key={`${cursor}:${notice}`} query={query} cursor={cursor} notice={notice} mark={mark.mutate} saving={mark.isPending} error={mark.error} />;
+  if (workspaceAvailable(session)) return <NotificationDesk key={`${cursor}:${notice}`} query={query} cursor={cursor} notice={notice} mark={mark.mutate} saving={mark.isPending} error={mark.error} />;
   return <>
     <div className="page-intro"><p className="eyebrow">消息中心</p><h1>消息通知</h1><p>只显示当前身份可接收的通知，已读状态保存到账号。</p></div>
     <section className="panel" aria-label="我的收件箱">

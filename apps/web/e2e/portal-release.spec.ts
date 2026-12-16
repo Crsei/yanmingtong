@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import type { Session } from '@yanmingtong/api-client';
 import { loginPortal } from './portal-fixture';
 
-// The normal bundle serves identity and notifications only. In particular, a
-// capability check like /me/dividend-access is a business read, not identity.
+// Ordinary roles in the release bundle get identity and notifications only.
+// Never fetch the system directory or /me/dividend-access on their behalf.
 const privatePaths: Record<Session['role'], string[]> = {
   sales: ['/sales/leads', '/sales/contracts', '/sales/commissions'],
   blogger: ['/blogger/promotions', '/blogger/leads'],
@@ -54,6 +54,10 @@ for (const role of Object.keys(privatePaths) as Session['role'][]) test(`@portal
     await expect(page.getByRole('heading', { name: denied })).toBeVisible();
     await expect(rail.locator(`a[href="${path}"]`)).toHaveCount(0);
   }
+  await page.goto('/system/workspace');
+  await expect(page).toHaveURL(url => url.pathname === '/home');
+  await expect(rail).toBeVisible();
+  await expect(page.getByRole('link', { name: '全局工作台' })).toHaveCount(0);
   expect(business).toEqual([]);
   if (role === 'guest') await publicGate(await page.context().newPage());
 });
@@ -64,14 +68,20 @@ test('@portal-gate 匿名访问不展示公开目录，受保护深链只回登�
     const path = new URL(request.url()).pathname;
     if (path.startsWith('/api/')) reads.push(path);
   });
-  const [identity] = await Promise.all([
-    page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/me'),
-    page.goto('/content/reviews'),
-  ]);
-  expect(identity.status()).toBe(401);
-  await expect(page).toHaveURL(url => url.pathname === '/login');
-  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
-  await expect(page.locator('a[href^="/public/"]')).toHaveCount(0);
-  expect(reads.every(path => path === '/api/v1/me')).toBe(true);
+  for (const path of ['/content/reviews', '/system/workspace']) {
+    reads.length = 0;
+    const [identity, setup] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/me'),
+      page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/system/bootstrap'),
+      page.goto(path),
+    ]);
+    expect(identity.status()).toBe(401);
+    await expect(page).toHaveURL(url => url.pathname === '/login');
+    await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
+    await expect(page.locator('a[href^="/public/"], a[href^="/system/"]')).toHaveCount(0);
+    // Login checks only the public one-bit setup status, never the protected directory.
+    expect(await setup.json()).toEqual({ available: false });
+    expect([...new Set(reads)].sort()).toEqual(['/api/v1/me', '/api/v1/system/bootstrap']);
+  }
   await publicGate(page);
 });

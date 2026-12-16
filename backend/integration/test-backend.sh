@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:-all}" in
   b0) cases='^TestB0' ;;
-  pilot) cases='^(TestB0|TestB0PasswordSecurity|TestB0SystemAdmin|TestB0ExistingOrganizationCannotBootstrap|TestB1|TestB2Fulfillment|TestB2DeliveryReminders|TestB2BulkDeliveries|TestB6WorkbookExports|TestB6PilotPerformance)$' ;;
+  pilot) cases='^(TestB0|TestB0PasswordSecurity|TestB0SystemAdmin|TestB0SystemWorkspace|TestB0ExistingOrganizationCannotBootstrap|TestB1|TestB2Fulfillment|TestB2DeliveryReminders|TestB2BulkDeliveries|TestB6WorkbookExports|TestB6PilotPerformance)$' ;;
   import) ;;
   b1) cases='^TestB1' ;;
   b[2-6]) cases="^TestB${1#b}" ;;

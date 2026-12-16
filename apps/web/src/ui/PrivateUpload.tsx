@@ -19,6 +19,7 @@ const stepText = { hashing: '校验文件', signing: '申请短期授权', putti
 // The resource identity is part of a draft, just like the session identity. Never send a late confirmation to a new owner.
 export function PrivateUpload(props: Props) {
   const { session } = useWorkspace();
+  if (session.systemPreview) return <span className="biz-note">{props.label}（预览中不可上传）</span>;
   return <Upload key={`${session.bindingId}:${props.purpose}:${props.resourceId ?? ''}`} {...props}/>;
 }
 function Upload({purpose, resourceId, label, picker, disabled, onReady, onPendingChange}: Props) {

@@ -6,7 +6,7 @@ import { ApiFailure, dataOrThrow, explain } from '../../lib/api';
 import { useWorkspace } from '../../lib/workspace';
 import { Failure, Loading } from '../../ui/Feedback';
 import { PageLink } from '../../ui/Business';
-import { workspacePreview } from '../portal/availability';
+import { workspaceAvailable } from '../portal/availability';
 import { salesKeys, useSalesTerms, type SalesSearch } from './model';
 import { CustomerBackdrop } from './SalesLeads';
 import { LeadBadge } from './Presentation';
@@ -15,7 +15,7 @@ import { CandidateRecords, DetailPager, FollowRecords, LeadFacts } from './Detai
 import { LeadCommandForm, type DetailDraft, type Review } from './LeadCommandForm';
 import styles from './SalesLeadDetail.module.css';
 
-const LeadPanels = workspacePreview ? lazy(() => import('../contracts/LeadPanels')) : undefined;
+const LeadPanels = lazy(() => import('../contracts/LeadPanels'));
 
 function tooLong(value: string) {
   // The API limits Unicode code points, not UTF-16 code units.
@@ -32,6 +32,7 @@ export function SalesLeadDetail({ id, search }: { id: string; search: SalesSearc
 
 function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; reopen: () => void }) {
   const { api, session } = useWorkspace();
+  const fullWorkspace = workspaceAvailable(session);
   const navigate = useNavigate();
   const { lastLeadLink } = useSalesTerms();
   const [previous] = useState(() => lastLeadLink.current?.id === id ? lastLeadLink.current.items : null);
@@ -144,7 +145,7 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
   }
 
   async function save() {
-    if (!draft || active.current || review || signed || (draft.kind === 'referral' && !linkable)) return;
+    if (session.systemPreview || !draft || active.current || review || signed || (draft.kind === 'referral' && !linkable)) return;
     const submitted = draft;
     const raw = submitted.kind === 'follow' ? submitted.note : submitted.reason;
     const value = raw.trim();
@@ -182,7 +183,7 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
     });
   }
 
-  const form = draft && <LeadCommandForm draft={draft} busy={busy} error={error} review={review} locked={signed || (draft.kind === 'referral' && !linkable)}
+  const form = draft && <LeadCommandForm draft={draft} busy={busy} error={error} review={review} locked={session.systemPreview || signed || (draft.kind === 'referral' && !linkable)}
     onChange={next => { setDraft(next); setError(''); }} onSubmit={() => { void save(); }} onClose={closeDraft}
     onCheck={() => { if (review) void withLock(() => checkServer(draft, review.message)); }}
     onAccept={() => {
@@ -209,16 +210,16 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
           </div>
           <nav aria-label="客户详情分组" className="biz-tabs">
             <button type="button" disabled={!!draft} aria-pressed={section === 'facts'} onClick={() => jump('facts')}>基本信息</button>
-            {LeadPanels && signed && <button type="button" disabled={!!draft} aria-pressed={section === 'contract'} onClick={() => jump('contract')}>合同收款</button>}
-            {LeadPanels && signed && lead.studentId && <button type="button" disabled={!!draft} aria-pressed={section === 'fees'} onClick={() => jump('fees')}>支出</button>}
-            {LeadPanels && <button type="button" disabled={!!draft} aria-pressed={section === 'plan'} onClick={() => jump('plan')}>学生服务初始信息</button>}
+            {fullWorkspace && signed && <button type="button" disabled={!!draft} aria-pressed={section === 'contract'} onClick={() => jump('contract')}>合同收款</button>}
+            {fullWorkspace && signed && lead.studentId && <button type="button" disabled={!!draft} aria-pressed={section === 'fees'} onClick={() => jump('fees')}>支出</button>}
+            {fullWorkspace && <button type="button" disabled={!!draft} aria-pressed={section === 'plan'} onClick={() => jump('plan')}>学生服务初始信息</button>}
             <button type="button" disabled={!!draft} aria-pressed={section === 'history'} onClick={() => jump('history')}>跟进记录</button>
           </nav>
         </header>
         <div className={styles.body} ref={body}>
     {section === 'facts' && <>
     <LeadFacts lead={lead} owner={lead.salesId === session.userId ? session.displayName : lead.salesId}/>
-    {LeadPanels && signed && lead.studentId && <Suspense fallback={<Loading/>}><LeadPanels lead={lead} section="facts"/></Suspense>}
+    {fullWorkspace && signed && lead.studentId && <Suspense fallback={<Loading/>}><LeadPanels lead={lead} section="facts"/></Suspense>}
     <section className="sales-panel" aria-labelledby="detail-source"><div className="panel-heading"><h2 tabIndex={-1} id="detail-source">来源与转介</h2>
       {linkable && !draft && <button ref={referralButton} className="button outline" type="button" onClick={() => openDraft({ kind: 'referral', offer: null, reason: '', expectedVersion: lead.version })}>补关联博主转介</button>}
     </div><dl className="sales-facts">
@@ -235,7 +236,7 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
       </>)}</div>
     </section>
     </>}
-    {LeadPanels && section !== 'facts' && section !== 'history' &&
+    {fullWorkspace && section !== 'facts' && section !== 'history' &&
       <Suspense fallback={<Loading/>}><LeadPanels lead={lead} section={section}/></Suspense>}
     {(section === 'facts' || section === 'history') && <section className="sales-panel" aria-labelledby="detail-history"><div className="panel-heading">
       <h2 id="detail-history">跟进记录 {history.data && <span className="badge" data-tone="blue">本页 {history.data.items.length}</span>}</h2>
@@ -251,7 +252,7 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
         {notice && <p className={styles.receipt} role="status">{notice}</p>}
         <footer className={styles.footer}>
           {back}
-          {workspacePreview && !draft && <PageLink className="button outline" to={`/sales/contracts/${id}`}>签单与初始服务</PageLink>}
+          {fullWorkspace && !draft && <PageLink className="button outline" to={`/sales/contracts/${id}`}>签单与初始服务</PageLink>}
           {section !== 'history' && newFollow}
         </footer>
       </Dialog.Content>

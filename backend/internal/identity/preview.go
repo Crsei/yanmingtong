@@ -11,12 +11,18 @@ import (
 )
 
 func (s *Service) PreviewTargets(ctx context.Context, current Session) ([]idstore.PreviewTargetsRow, error) {
+	if current.SystemPreview || current.SystemAdmin || current.PreviewAdminID == "" {
+		return nil, core.Fail(403, "preview_forbidden", "仅本地演示身份可切换演示账号")
+	}
 	return s.q.PreviewTargets(ctx, current.PreviewAdminID)
 }
 
 // SwitchPreview keeps the password-authenticated owner and the original expiry.
 // Lock the grants and both accounts before the session, like password resets.
 func (s *Service) SwitchPreview(ctx context.Context, current Session, target string) (string, time.Time, error) {
+	if current.SystemPreview || current.SystemAdmin {
+		return "", time.Time{}, core.Fail(403, "preview_forbidden", "仅本地演示身份可切换演示账号")
+	}
 	previous, ok := parseToken(current.Token)
 	if !ok || current.PreviewAdminID == "" {
 		return "", time.Time{}, unauthenticated()

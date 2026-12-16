@@ -15,11 +15,12 @@ const LoginScreen = lazy(() => import('./features/login/LoginScreen').then(({ Lo
 const PasswordScreen = lazy(() => import('./features/password/PasswordScreen'));
 const SetupScreen = lazy(() => import('./features/setup/SetupScreen'));
 const SystemAdmin = lazy(() => import('./features/system/SystemAdmin'));
-const SalesAreaView = salesPreview ? lazy(() => import('./features/sales/SalesArea').then(m => ({ default: m.SalesArea }))) : undefined;
-const SalesListView = salesPreview ? lazy(() => import('./features/sales/SalesLeads').then(m => ({ default: m.SalesLeads }))) : undefined;
-const SalesDetailView = salesPreview ? lazy(() => import('./features/sales/SalesLeadDetail').then(m => ({ default: m.SalesLeadDetail }))) : undefined;
+const GlobalWorkspace = lazy(() => import('./features/system/GlobalWorkspace'));
+const SalesAreaView = lazy(() => import('./features/sales/SalesArea').then(m => ({ default: m.SalesArea })));
+const SalesListView = lazy(() => import('./features/sales/SalesLeads').then(m => ({ default: m.SalesLeads })));
+const SalesDetailView = lazy(() => import('./features/sales/SalesLeadDetail').then(m => ({ default: m.SalesLeadDetail })));
 const PreviewConsole = workspacePreview ? lazy(() => import('./features/portal/PreviewConsole')) : undefined;
-type Landing = '/home' | '/inbox' | '/sales/leads' | '/preview' | '/system';
+type Landing = '/home' | '/inbox' | '/sales/leads' | '/preview' | '/system' | '/system/workspace';
 
 // A redirect belongs to the route that issued it. While the router replaces
 // the URL the old component can render again with the destination's search;
@@ -57,6 +58,7 @@ function LoginRoute() {
   if (auth.state === 'active') {
     if (auth.session.mustChangePassword) return <Replace to="/password" />;
     if (auth.session.systemAdmin) return <Replace to="/system" />;
+    if (auth.session.systemPreview) return <Replace to="/system/workspace" />;
     if (PreviewConsole && auth.session.previewAdminBindingId) return <Replace to="/preview" />;
     const sales = salesPreview && returnTo === '/sales/leads' && auth.session.role === 'sales';
     return <Replace to={sales ? '/sales/leads' : returnTo === '/inbox' ? '/inbox' : '/home'} />;
@@ -78,8 +80,9 @@ function SetupRoute() {
 }
 const password = createRoute({ getParentRoute: () => root, path: 'password', component: () => <ProtectedWorkspace area="password" /> });
 const system = createRoute({ getParentRoute: () => root, path: 'system', component: () => <ProtectedWorkspace area="system" /> });
+const directory = createRoute({ getParentRoute: () => root, path: 'system/workspace', component: () => <ProtectedWorkspace area="directory" /> });
 const privateLayout = createRoute({ getParentRoute: () => root, id: 'workspace', component: () => <ProtectedWorkspace /> });
-function ProtectedWorkspace({ area = 'business' }: { area?: 'business' | 'password' | 'system' }) {
+function ProtectedWorkspace({ area = 'business' }: { area?: 'business' | 'password' | 'system' | 'directory' }) {
   useEffect(startSession, []);
   const auth = useSession();
   const path = useLocation({ select: state => state.pathname });
@@ -94,13 +97,15 @@ function ProtectedWorkspace({ area = 'business' }: { area?: 'business' | 'passwo
   // This branch must precede the workspace provider: even mounting it opens
   // the notification stream and loads business capabilities.
   if (auth.session.mustChangePassword && area !== 'password') return <Replace to="/password" />;
-  if (area === 'system') {
-    if (owner || !auth.session.systemAdmin) return <Replace to="/home" />;
+  if (area === 'system' || area === 'directory') {
+    if (area === 'system' && auth.session.systemPreview) return <Replace to="/system/workspace" />;
+    if (!auth.session.systemAdmin && !auth.session.systemPreview) return <Replace to="/home" />;
+    const View = area === 'system' ? SystemAdmin : GlobalWorkspace;
     return <>
       {verifying && <main className="standalone"><Loading>正在核对管理权限…</Loading></main>}
       <div hidden={verifying} inert={verifying}>
         <Suspense fallback={<main className="standalone"><Loading>正在打开系统管理…</Loading></main>}>
-          <SystemAdmin key={auth.session.csrfToken} session={auth.session} />
+          <View key={auth.session.csrfToken} session={auth.session} />
         </Suspense>
       </div>
     </>;
@@ -116,8 +121,9 @@ function ProtectedWorkspace({ area = 'business' }: { area?: 'business' | 'passwo
       </div>
     </>;
   }
+  if (path === '/preview' && (auth.session.systemAdmin || auth.session.systemPreview)) return <Replace to="/system/workspace" />;
   if (path === '/preview' && (!PreviewConsole || !owner)) return <Replace to="/home" />;
-  if (PreviewConsole && owner === auth.session.bindingId && path !== '/preview') return <Replace to="/preview" />;
+  if (PreviewConsole && !auth.session.systemPreview && owner === auth.session.bindingId && path !== '/preview') return <Replace to="/preview" />;
   return <>
     {verifying && <main className="standalone"><Loading>正在核对登录身份…</Loading></main>}
     <div hidden={verifying} inert={verifying}>
@@ -138,21 +144,22 @@ const salesDetail = createRoute({ getParentRoute: () => salesLayout, path: 'sale
 
 function SalesBoundary() {
   const { session } = useWorkspace();
-  if (!SalesAreaView || session.role !== 'sales') return <section className="panel">
-    <h1>{!SalesAreaView ? '当前环境未开放销售工作台' : '当前身份无法访问销售获客'}</h1>
+  const available = salesPreview || session.systemPreview;
+  if (!available || session.role !== 'sales') return <section className="panel">
+    <h1>{!available ? '当前环境未开放销售工作台' : '当前身份无法访问销售获客'}</h1>
     <p>你仍可返回当前身份的工作台。</p><Link to="/home">返回工作台</Link>
   </section>;
   return <Suspense fallback={<Loading>正在打开销售工作区…</Loading>}><SalesAreaView /></Suspense>;
 }
 function SalesListRoute() {
   const search = salesList.useSearch({ select: parseSalesSearch });
-  return SalesListView && <SalesListView search={search} />;
+  return <SalesListView search={search} />;
 }
 function SalesDetailRoute() {
   const { leadId } = salesDetail.useParams();
   const search = salesDetail.useSearch({ select: parseSalesSearch });
   if (!isSalesId(leadId)) return <section className="panel"><h1>无效的客户链接</h1><Link to="/sales/leads" search={search}>返回获客列表</Link></section>;
-  return SalesDetailView && <SalesDetailView key={leadId} id={leadId} search={search} />;
+  return <SalesDetailView key={leadId} id={leadId} search={search} />;
 }
 // Each workflow is a real router match (including deep reloads). Only explicitly supported links carry a resource selector.
 const portalSearch = (raw: Record<string,unknown>) => {
@@ -175,7 +182,7 @@ const publicPages = pages.filter(page => page.anonymous).map(page => createRoute
   getParentRoute: () => root, path: page.path.slice(1), component: () => <PublicScreen page={page}/>,
 }));
 export const router = createRouter({
-  routeTree: root.addChildren([index, signIn, setup, password, system, ...publicPages, privateLayout.addChildren([home, preview, inbox, salesLayout.addChildren([salesList, salesDetail]), ...privatePages])]),
+  routeTree: root.addChildren([index, signIn, setup, password, system, directory, ...publicPages, privateLayout.addChildren([home, preview, inbox, salesLayout.addChildren([salesList, salesDetail]), ...privatePages])]),
   search: { strict: true },
   defaultPreload: false,
   // Decimal cursors may exceed JS integer precision; do not parse query values as JSON.

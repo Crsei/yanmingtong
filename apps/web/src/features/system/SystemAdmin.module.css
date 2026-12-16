@@ -3,6 +3,7 @@
 .identity { margin-left: auto; }
 .identity :global(.identity-role) { background: #ffffff24; padding: 3px 9px; border-radius: 6px; }
 .header .actions a:global(.header-action) { color: inherit; }
+.header .actions a.global { background: var(--surface); color: #174ebc; }
 .sections { gap: 0 28px; border-bottom: 1px solid var(--line); margin: 12px 0 22px; }
 .sections button { padding: 10px 2px; border-bottom: 3px solid transparent; color: #465b77; font-weight: 550; }
 .sections button:hover, .sections button[aria-pressed=true] { color: #174ebc; }
@@ -11,6 +12,7 @@
   .header { gap: 12px 8px; }
   .actions { flex-basis: 100%; font-size: 13px; }
   .actions :global(.header-action) { text-align: center; padding: 6px; flex: 1 auto; white-space: nowrap; }
+  .actions:has(.global) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sections { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; border: 0; margin-bottom: 16px; }
   .sections button { padding: 9px 0; border: 0; border-radius: var(--radius-control); font-size: 13px; }
   .sections button[aria-pressed=true] { background: #e2ebff; }

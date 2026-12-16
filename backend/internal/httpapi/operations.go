@@ -17,6 +17,10 @@ func sessionView(session identity.Session) SessionView {
 	v := SessionView{UserId: a.UserID, BindingId: a.BindingID, DepartmentId: a.DepartmentID, DepartmentName: session.DepartmentName, Role: Role(a.Role), DisplayName: session.DisplayName, CsrfToken: session.CSRFToken, ExpiresAt: session.ExpiresAt, MustChangePassword: session.MustChangePassword}
 	if session.PreviewAdminID != "" {
 		v.PreviewAdminBindingId = &session.PreviewAdminID
+		if session.SystemPreview {
+			v.SystemPreview = &session.SystemPreview
+			v.RoleOnly = &session.RoleOnly
+		}
 	} else if session.SystemAdmin {
 		v.SystemAdmin = &session.SystemAdmin
 	}
@@ -43,7 +47,11 @@ func (s *server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 
 func (s *server) Logout(ctx context.Context, _ LogoutRequestObject) (LogoutResponseObject, error) {
 	rs := state(ctx)
-	if err := s.auth.Logout(ctx, rs.token, rs.session.Actor); err != nil {
+	actor := rs.session.Actor
+	if rs.session.SystemPreview {
+		actor = rs.session.SystemOwner
+	}
+	if err := s.auth.Logout(ctx, rs.token, actor); err != nil {
 		return nil, err
 	}
 	return Logout204Response{Headers: Logout204ResponseHeaders{SetCookie: expiredSessionCookie()}}, nil

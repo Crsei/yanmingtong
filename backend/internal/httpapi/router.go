@@ -190,19 +190,31 @@ func (s *server) guard(next http.Handler) http.Handler {
 					writeError(w, r, core.Fail(403, "password_change_required", "请先修改临时密码并重新登录"))
 					return
 				}
-				if strings.HasPrefix(path, "/system/") && !anonymous && !sess.SystemAdmin {
+				workspace := path == "/system/workspace"
+				if strings.HasPrefix(path, "/system/") && !anonymous && !sess.SystemAdmin && !(workspace && sess.SystemPreview) {
 					writeError(w, r, core.Fail(403, "admin_required", "仅超级管理员可访问系统管理。"))
 					return
 				}
-				if path == "/sessions/preview" && (!s.local || sess.PreviewAdminID == "") {
+				if path == "/sessions/preview" && (!s.local || sess.PreviewAdminID == "" || sess.SystemPreview) {
 					writeError(w, r, core.Fail(403, "preview_forbidden", "此账号未获本机预览授权"))
 					return
 				}
-				if sess.PreviewAdminID != "" && !login && path != "/sessions/current" {
-					if !s.local || (write && path != "/sessions/preview") {
-						writeError(w, r, core.Fail(403, "preview_read_only", "全局预览仅供查看，请使用对应角色的独立账号办理业务。"))
+				if sess.SystemPreview {
+					// Only session transitions can write; viewing a workspace never
+					// transfers private download or named dividend privileges.
+					if (write && !workspace && path != "/sessions/current") ||
+						path == "/files/{id}/access" || path == "/resources/{id}/attachment" ||
+						path == "/me/dividend-access" || strings.HasPrefix(path, "/finance/dividends") {
+						writeError(w, r, core.Fail(403, "preview_read_only", "全局工作台仅供查看，不能办理业务、下载私有附件或查看具名分红。"))
 						return
 					}
+					if !write && !workspace && path != "/me" {
+						r = r.WithContext(sess.PreviewContext(r.Context()))
+					}
+				} else if sess.PreviewAdminID != "" && !login && path != "/sessions/current" &&
+					(!s.local || (write && path != "/sessions/preview")) {
+					writeError(w, r, core.Fail(403, "preview_read_only", "全局预览仅供查看，请使用对应角色的独立账号办理业务。"))
+					return
 				}
 				rs.session = sess
 			}

@@ -140,7 +140,7 @@ func (s *Service) Bootstrap(ctx context.Context, in BootstrapInput) error {
 // transaction performing the operation, not just at HTTP authentication time.
 func (s *Service) AuthorizeSystem(ctx context.Context, tx pgx.Tx, session Session) error {
 	a := session.Actor
-	if !session.SystemAdmin || session.MustChangePassword || session.PreviewAdminID != "" || a.Role != "director" {
+	if !session.SystemAdmin || session.SystemPreview || session.MustChangePassword || session.PreviewAdminID != "" || a.Role != "director" {
 		return core.Fail(403, "system_admin_required", "仅系统管理员可执行此操作")
 	}
 	token, ok := parseToken(session.Token)
@@ -160,7 +160,7 @@ func (s *Service) AuthorizeSystem(ctx context.Context, tx pgx.Tx, session Sessio
 		WHERE s.token_hash=$1 AND u.id::text=$2 AND b.id::text=$3 AND b.department_id::text=$4
 		AND b.role='director' AND u.disabled_at IS NULL AND NOT u.must_change_password
 		AND b.valid_from<=statement_timestamp() AND (b.valid_until IS NULL OR b.valid_until>statement_timestamp())
-		AND s.expires_at>statement_timestamp() AND s.preview_admin_binding_id IS NULL
+		AND s.expires_at>statement_timestamp() AND s.preview_admin_binding_id IS NULL AND s.system_preview_owner_id IS NULL
 		AND NOT EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id=b.id)
 		FOR SHARE OF u,b,admin,s`, token.hash(), a.UserID, a.BindingID, a.DepartmentID).Scan(&active)
 	if errors.Is(err, pgx.ErrNoRows) {

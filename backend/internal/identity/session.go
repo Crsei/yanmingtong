@@ -32,6 +32,8 @@ type Session struct {
 	PreviewAdminID              string // Original binding, never inferred from the active business role.
 	MustChangePassword          bool
 	SystemAdmin                 bool // Applies to the chosen binding only, never to a preview session.
+	SystemPreview, RoleOnly     bool
+	SystemOwner                 core.Actor // Only set during system workspace preview.
 }
 
 func invalidCredentials() error {
@@ -155,18 +157,29 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 	if !ok {
 		return Session{}, unauthenticated()
 	}
-	r, err := s.q.FindSession(ctx, t.hash())
+	return authenticate(ctx, s.q, t, token)
+}
+
+func authenticate(ctx context.Context, q *idstore.Queries, t tokenMaterial, token string) (Session, error) {
+	r, err := q.FindSession(ctx, t.hash())
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, unauthenticated()
 	}
 	if err != nil {
 		return Session{}, err
 	}
-	return Session{
+	session := Session{
 		Actor:       core.Actor{UserID: r.UserID, BindingID: r.BindingID, DepartmentID: r.DepartmentID, Role: r.Role},
 		DisplayName: r.DisplayName, DepartmentName: r.DepartmentName, CSRFToken: t.csrf(), Token: token, ExpiresAt: r.ExpiresAt.Time,
 		PreviewAdminID: r.PreviewAdminID, MustChangePassword: r.MustChangePassword, SystemAdmin: r.SystemAdmin && r.PreviewAdminID == "",
-	}, nil
+	}
+	if r.SystemPreview {
+		session.SystemOwner = session.Actor
+		session.SystemPreview, session.RoleOnly = true, r.RoleOnly
+		session.Actor = core.Actor{UserID: r.WorkspaceUserID, BindingID: r.WorkspaceBindingID, DepartmentID: r.WorkspaceDepartmentID, Role: r.WorkspaceRole}
+		session.DepartmentName, session.DisplayName = r.WorkspaceDepartmentName, r.WorkspaceDisplayName
+	}
+	return session, nil
 }
 
 func (s *Service) Logout(ctx context.Context, token string, a core.Actor) error {

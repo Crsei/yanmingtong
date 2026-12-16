@@ -6,11 +6,11 @@ import { roleLabel } from '../../lib/roles';
 import { Failure, Loading } from '../../ui/Feedback';
 import { RecentNotices } from '../inbox/Inbox';
 import { salesPreview } from '../sales/availability';
-import { workspacePreview } from '../portal/availability';
+import { workspaceAvailable } from '../portal/availability';
 import styles from '../password/PasswordActions.module.css';
 
-const PortalLayout = workspacePreview ? lazy(() => import('../portal/PortalLayout')) : undefined;
-const HomeSignals = workspacePreview ? lazy(() => import('../portal/HomeSignals')) : undefined;
+const PortalLayout = lazy(() => import('../portal/PortalLayout'));
+const HomeSignals = lazy(() => import('../portal/HomeSignals'));
 
 export function WorkspaceShell() {
   const { session } = useWorkspace();
@@ -26,7 +26,7 @@ export function WorkspaceShell() {
     <Link className="header-action" to="/password">修改密码</Link>
     {exit}
   </span>;
-  if (PortalLayout) return <Suspense fallback={<Loading>正在打开工作台…</Loading>}>
+  if (workspaceAvailable(session)) return <Suspense fallback={<Loading>正在打开工作台…</Loading>}>
     <PortalLayout signOut={signOut} error={error} />
   </Suspense>;
   return <div className="workspace">
@@ -50,7 +50,7 @@ export function WorkspaceShell() {
 
 export function Home() {
   const { session } = useWorkspace();
-  if (HomeSignals) return <Suspense fallback={<Loading>正在读取工作摘要…</Loading>}><HomeSignals /></Suspense>;
+  if (workspaceAvailable(session)) return <Suspense fallback={<Loading>正在读取工作摘要…</Loading>}><HomeSignals /></Suspense>;
   return <>
     <div className="page-intro"><p className="eyebrow">我的工作台</p><h1>{roleLabel(session.role)}工作台</h1><p>欢迎回来，{session.displayName}。</p></div>
     <section className="panel identity-card" aria-labelledby="identity-heading">

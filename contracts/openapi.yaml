@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: 研明通 API
-  version: 0.12.0
+  version: 0.13.0
   description: >-
     Same-origin API. All responses carry a server-issued X-Request-ID and Cache-Control: no-store.
     Browser writes require the configured exact Origin, and a live session requires its X-CSRF-Token.
@@ -135,6 +135,57 @@ paths:
         '415': *UnsupportedType
         '422': *Invalid
         '429': { $ref: '#/components/responses/Throttled' }
+        default: *Unexpected
+  /system/workspace:
+    get:
+      operationId: listSystemDepartments
+      summary: 超级管理员查看全部部门及可供预览的在岗身份
+      description: 空部门也列出；不返回登录标识、密码、具名授权或临时密码待修改的账号。
+      responses:
+        '200':
+          description: 全局工作台目录
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SystemDepartment' }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '422': *Invalid
+        default: *Unexpected
+    post:
+      operationId: enterSystemPreview
+      summary: 进入或切换部门只读预览，轮换会话而不延长有效期
+      description: 仅限直接登录的超级管理员及其已验证的只读预览。可指定该部门该角色的在岗身份；省略时不关联任何个人。切换后通过 /me 获取新身份和 CSRF 令牌。
+      security: *writeAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SystemPreviewInput' }
+      responses:
+        '204':
+          description: 已切换至只读工作台
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionCookie' }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '413': *TooLarge
+        '415': *UnsupportedType
+        '422': *Invalid
+        default: *Unexpected
+    delete:
+      operationId: leaveSystemPreview
+      summary: 退出只读预览，轮换会话并恢复原超级管理员身份
+      security: *writeAuth
+      responses:
+        '204':
+          description: 已恢复原身份，须重新通过 /me 获取 CSRF 令牌
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionCookie' }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '422': *Invalid
         default: *Unexpected
   /system/overview:
     get:
@@ -4917,6 +4968,33 @@ components:
         departmentName: { type: string }
         role: { $ref: '#/components/schemas/Role' }
         displayName: { type: string }
+    SystemDepartment:
+      type: object
+      x-go-type: identity.SystemDepartment
+      x-go-type-import: { path: yanmingtong/backend/internal/identity, name: identity }
+      required: [departmentId, departmentName, code, targets]
+      properties:
+        departmentId: { $ref: '#/components/schemas/Id' }
+        departmentName: { type: string }
+        code: { type: string }
+        targets:
+          type: array
+          items:
+            type: object
+            required: [bindingId, role, displayName, majorName]
+            properties:
+              bindingId: { $ref: '#/components/schemas/Id' }
+              role: { $ref: '#/components/schemas/Role' }
+              displayName: { type: string }
+              majorName: { type: string }
+    SystemPreviewInput:
+      type: object
+      additionalProperties: false
+      required: [departmentId, role]
+      properties:
+        departmentId: { $ref: '#/components/schemas/Id' }
+        role: { $ref: '#/components/schemas/Role' }
+        bindingId: { $ref: '#/components/schemas/Id' }
     SystemOverview:
       type: object
       x-go-type: administration.Overview
@@ -4962,6 +5040,12 @@ components:
         csrfToken: { type: string }
         expiresAt: { type: string, format: date-time }
         previewAdminBindingId: { $ref: '#/components/schemas/Id' }
+        systemPreview:
+          type: boolean
+          description: 原身份是可切换部门并返回系统管理的超级管理员。当前仅可查看业务页面，无系统管理操作权限。
+        roleOnly:
+          type: boolean
+          description: 只读岗位视角，不代表具体人员；用户和岗位 ID 仅在预览会话内有效。
         systemAdmin:
           type: boolean
           description: 当前直接登录身份拥有独立的系统授权。普通负责人、预览身份不返回本标志。
