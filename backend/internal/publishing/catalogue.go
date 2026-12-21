@@ -19,6 +19,9 @@ type Filter struct {
 const previewFields = `p.id,p.kind,p.title,p.topic,p.school,p.deadline,p.preview,p.revision`
 
 func studentID(ctx context.Context, tx pgx.Tx, a core.Actor) (string, error) {
+	if id := core.PreviewStudentID(ctx); id != "" {
+		return id, nil
+	}
 	var id string
 	e := tx.QueryRow(ctx, `SELECT student_id::text FROM edu_student_accounts WHERE user_id=$1 AND department_id=$2`, a.UserID, a.DepartmentID).Scan(&id)
 	return id, noRow(e)
@@ -61,16 +64,16 @@ func PublicAttachment(ctx context.Context, s *domain.Store, id string) (Attachme
 }
 
 // Every full-content and byte read evaluates current publication + live role + current entitlement independently.
-const readerScope = ` AND (($2='student' AND EXISTS(SELECT FROM edu_student_accounts WHERE user_id=$3 AND department_id=$4)) OR ($2='guest' AND EXISTS(SELECT FROM pub_orders o JOIN pub_entitlements e ON e.order_id=o.id WHERE o.binding_id=$5 AND $6 IN ('test','live') AND o.live_mode=($6='live') AND p.id=ANY(o.resources) AND now()>=e.starts_at AND now()<e.ends_at AND NOT EXISTS(SELECT FROM pub_revocations x WHERE x.order_id=o.id))))`
+const readerScope = ` AND (($2='student' AND ($7::boolean OR EXISTS(SELECT FROM edu_student_accounts WHERE user_id=$3 AND department_id=$4))) OR ($2='guest' AND EXISTS(SELECT FROM pub_orders o JOIN pub_entitlements e ON e.order_id=o.id WHERE o.binding_id=$5 AND $6 IN ('test','live') AND o.live_mode=($6='live') AND p.id=ANY(o.resources) AND now()>=e.starts_at AND now()<e.ends_at AND NOT EXISTS(SELECT FROM pub_revocations x WHERE x.order_id=o.id))))`
 
 func ReadContent(ctx context.Context, s *domain.Store, a core.Actor, id string) (Content, error) {
 	return domain.Run(ctx, s, a, []string{"student", "guest"}, func(tx pgx.Tx) (Content, error) {
-		return domain.ScanJSON[Content](tx.QueryRow(ctx, `SELECT row_to_json(item) FROM (`+contentSelect+readerScope+`) item`, id, a.Role, a.UserID, a.DepartmentID, a.BindingID, os.Getenv("B5_STRIPE_MODE")))
+		return domain.ScanJSON[Content](tx.QueryRow(ctx, `SELECT row_to_json(item) FROM (`+contentSelect+readerScope+`) item`, id, a.Role, a.UserID, a.DepartmentID, a.BindingID, os.Getenv("B5_STRIPE_MODE"), core.PreviewStudentID(ctx) != ""))
 	})
 }
 func ReadAttachment(ctx context.Context, s *domain.Store, a core.Actor, id string) (Attachment, error) {
 	return domain.Run(ctx, s, a, []string{"student", "guest"}, func(tx pgx.Tx) (Attachment, error) {
-		return scanAttachment(tx.QueryRow(ctx, attachmentSelect+readerScope, id, a.Role, a.UserID, a.DepartmentID, a.BindingID, os.Getenv("B5_STRIPE_MODE")))
+		return scanAttachment(tx.QueryRow(ctx, attachmentSelect+readerScope, id, a.Role, a.UserID, a.DepartmentID, a.BindingID, os.Getenv("B5_STRIPE_MODE"), false))
 	})
 }
 func Subscribe(ctx context.Context, s *domain.Store, a core.Actor, id string, lecture bool, in SubscribeInput) (Subscription, error) {

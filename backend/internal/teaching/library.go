@@ -10,7 +10,7 @@ import (
 
 func ListTeachingLibrary(ctx context.Context, s *domain.Store, a core.Actor) (Materials, error) {
 	return domain.Run(ctx, s, a, []string{"academic", "advisor", "teacher", "student"}, func(tx pgx.Tx) (Materials, error) {
-		return domain.ScanJSON[Materials](tx.QueryRow(ctx, `SELECT jsonb_build_object('items',coalesce(jsonb_agg(jsonb_build_object('id',id,'fileId',file_id,'title',title,'category',category,'version',version) ORDER BY title,id),'[]')) FROM edu_library_items WHERE department_id=$1 AND edu_library_access(file_id,$2)`, a.DepartmentID, a.BindingID))
+		return domain.ScanJSON[Materials](tx.QueryRow(ctx, `SELECT jsonb_build_object('items',coalesce(jsonb_agg(jsonb_build_object('id',id,'fileId',file_id,'title',title,'category',category,'version',version) ORDER BY title,id),'[]')) FROM edu_library_items WHERE department_id=$1 AND edu_library_listed(file_id,$2,nullif($3::text,'')::uuid)`, a.DepartmentID, a.BindingID, core.PreviewStudentID(ctx)))
 	})
 }
 func CreateTeachingMaterial(ctx context.Context, s *domain.Store, a core.Actor, in MaterialInput) (Receipt, error) {

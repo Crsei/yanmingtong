@@ -36,7 +36,7 @@ export default function Screen({ screen }: { screen: string; id?: string }) {
   if (session.systemPreview && session.roleOnly && screen !== 'resources') {
     return <section className="biz-page learner-page">
       <PageTitle title={titles[screen as keyof typeof titles]} />
-      <Empty title="未选择具体学生">当前为学生岗位预览，没有关联个人学籍。请在<PageLink to="/system/workspace">全局工作台</PageLink>选择已关联学籍的学生，查看其学习记录。</Empty>
+      <Empty title="未选择具体学生">点击顶部「切换学生」，按姓名或学号选择学生。也可以返回<PageLink to="/system/workspace">全局工作台</PageLink>切换部门。学生无需先开通登录账号。</Empty>
       {screen === 'admissions' && <PageLink to="/public/admissions">浏览公开招生资讯</PageLink>}
     </section>;
   }

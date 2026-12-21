@@ -23,7 +23,8 @@ const studentWhere = ` FROM acq_students s WHERE s.department_id=$2 AND (($1::te
  WHEN 'advisor' THEN EXISTS(SELECT FROM edu_plans p JOIN edu_active_bindings b ON b.id=$5 AND b.role='advisor'
  AND b.department_id=p.department_id AND (b.major_id IS NULL OR b.major_id=p.major_id)
  WHERE p.student_id=s.id AND p.advisor_binding_id=b.id)
- WHEN 'student' THEN EXISTS(SELECT 1 FROM edu_student_accounts a WHERE a.student_id=s.id AND a.department_id=s.department_id AND a.user_id=$4)
+ WHEN 'student' THEN s.id=coalesce(nullif($6::text,'')::uuid,
+   (SELECT a.student_id FROM edu_student_accounts a WHERE a.department_id=$2 AND a.user_id=$4))
  ELSE $3 IN ('academic','director','finance') END`
 const scoped = `WITH student AS (SELECT s.id,s.customer_name` + studentWhere + `), tasks AS (
  SELECT d.* FROM edu_delivery_scope d JOIN student s ON s.id=d.student_id WHERE $3<>'advisor' OR
@@ -43,7 +44,7 @@ const caseList = `COALESCE((SELECT jsonb_agg(jsonb_build_object('deliveryId',c.d
 const material = `jsonb_build_object('id',m.id,'fileId',m.file_id,'title',m.title,'category',m.category,'deliveryId',m.delivery_id,'createdAt',m.created_at)`
 const materialList = `COALESCE((SELECT jsonb_agg(` + material + ` ORDER BY m.created_at,m.id) FROM stu_materials m WHERE m.student_id=s.id AND ($3='student' OR EXISTS(SELECT 1 FROM tasks d WHERE d.id=m.delivery_id AND d.kind=m.category))),'[]')`
 const contractList = `COALESCE((SELECT jsonb_agg(jsonb_build_object('id',c.contract_id,'currency',c.currency,'receivable',c.receivable::text,'received',c.received::text,'outstanding',c.outstanding::text,'dueOn',c.due_on) ORDER BY c.contract_id) FROM fin_contract_balances c WHERE c.student_id=s.id AND c.department_id=$2),'[]')`
-const dashboard = `jsonb_build_object('profile',` + profile + `,'tasks',` + taskList + `,'progress',` + progressList + `,'outcomes',` + caseList + `,'materials',` + materialList + `,'messages',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',m.id,'senderId',m.sender_id,'senderRole',m.sender_role,'body',m.body,'dispatchId',m.dispatch_id,'fileId',CASE WHEN m.file_id IS NOT NULL AND edu_library_access(m.file_id,$5) THEN m.file_id END,'createdAt',m.created_at) ORDER BY m.created_at,m.id) FROM edu_student_messages m WHERE m.student_id=s.id),'[]'))`
+const dashboard = `jsonb_build_object('profile',` + profile + `,'tasks',` + taskList + `,'progress',` + progressList + `,'outcomes',` + caseList + `,'materials',` + materialList + `,'messages',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',m.id,'senderId',m.sender_id,'senderRole',m.sender_role,'body',m.body,'dispatchId',m.dispatch_id,'fileId',CASE WHEN m.file_id IS NOT NULL AND edu_library_listed(m.file_id,$5,nullif($6::text,'')::uuid) THEN m.file_id END,'createdAt',m.created_at) ORDER BY m.created_at,m.id) FROM edu_student_messages m WHERE m.student_id=s.id),'[]'))`
 const learningView = `jsonb_build_object('tasks',` + taskList + `,'progress',` + progressList + `,'outcomes',` + caseList + `,'materials',` + materialList + `,
  'weekly',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',w.id,'occurredOn',w.occurred_on,'contactResult',w.contact_result,'output',w.output,'feedback',w.feedback,'teacherProgress',w.teacher_progress,'issue',w.issue,'riskLevel',w.risk_level,'risk',w.risk) ORDER BY w.occurred_on,w.created_at,w.id) FROM edu_weekly_facts w WHERE w.student_id=s.id),'[]'),
  'lessons',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',l.id,'deliveryId',l.delivery_id,'teacherId',l.teacher_id,'occurredOn',l.occurred_on,'minutes',l.minutes,'units',l.units::text,
@@ -57,7 +58,7 @@ func project[T any](ctx context.Context, s *domain.Store, a core.Actor, roles []
 	return domain.Run(ctx, s, a, roles, func(tx pgx.Tx) (T, error) { return projectTx[T](ctx, tx, a, id, projection) })
 }
 func projectTx[T any](ctx context.Context, tx pgx.Tx, a core.Actor, id, projection string) (T, error) {
-	return domain.ScanJSON[T](tx.QueryRow(ctx, scoped+projection+` FROM student s`, id, a.DepartmentID, a.Role, a.UserID, a.BindingID))
+	return domain.ScanJSON[T](tx.QueryRow(ctx, scoped+projection+` FROM student s`, id, a.DepartmentID, a.Role, a.UserID, a.BindingID, core.PreviewStudentID(ctx)))
 }
 func GetStudentProfile(ctx context.Context, s *domain.Store, a core.Actor, id string) (Profile, error) {
 	// Navigation hints only; each admissions read and command rechecks live grants.

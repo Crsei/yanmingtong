@@ -25,7 +25,7 @@ const studentAdmissionGrants = ` FROM stu_archive_authorizations p WHERE p.stude
 func GetStudentAdmissions(ctx context.Context, s *domain.Store, a core.Actor, id string) (Results, error) {
 	// A director's ordinary contract scope does not grant access to admissions.
 	return domain.Run(ctx, s, a, admissions, func(tx pgx.Tx) (Results, error) {
-		return domain.ScanJSON[Results](tx.QueryRow(ctx, scoped+`jsonb_build_object(`+resultFields+`,'history',`+resultHistory+`) FROM student s WHERE $3<>'director' OR EXISTS(SELECT`+studentAdmissionGrants+`)`, id, a.DepartmentID, a.Role, a.UserID, a.BindingID))
+		return domain.ScanJSON[Results](tx.QueryRow(ctx, scoped+`jsonb_build_object(`+resultFields+`,'history',`+resultHistory+`) FROM student s WHERE $3<>'director' OR EXISTS(SELECT`+studentAdmissionGrants+`)`, id, a.DepartmentID, a.Role, a.UserID, a.BindingID, ""))
 	})
 }
 func RecordOwnApplication(ctx context.Context, s *domain.Store, a core.Actor, in ApplyInput) (Application, error) {

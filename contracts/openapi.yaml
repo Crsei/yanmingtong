@@ -140,7 +140,7 @@ paths:
     get:
       operationId: listSystemDepartments
       summary: 超级管理员查看全部部门及可供预览的在岗身份
-      description: 空部门也列出；不返回登录标识、密码、具名授权或临时密码待修改的账号。
+      description: 包括待首次改密的在岗员工及尚未绑定登录账号的学籍；空部门也列出。不返回登录标识、密码、具名授权或系统和演示账号。
       responses:
         '200':
           description: 全局工作台目录
@@ -156,7 +156,7 @@ paths:
     post:
       operationId: enterSystemPreview
       summary: 进入或切换部门只读预览，轮换会话而不延长有效期
-      description: 仅限直接登录的超级管理员及其已验证的只读预览。可指定该部门该角色的在岗身份；省略时不关联任何个人。切换后通过 /me 获取新身份和 CSRF 令牌。
+      description: 仅限直接登录的超级管理员及其已验证的只读预览。bindingId 选择在岗身份，studentId 仅供学生角色选择本部门未绑定账号的学籍，两者互斥。均省略时不关联个人。切换后通过 /me 获取新身份和 CSRF 令牌。
       security: *writeAuth
       requestBody:
         required: true
@@ -5640,9 +5640,12 @@ components:
           type: array
           items:
             type: object
-            required: [bindingId, role, displayName, majorName]
+            description: bindingId 和 studentId 恰有一个。已绑定的学生按岗位身份预览，未绑定的学生按学籍预览。
+            required: [role, displayName, majorName]
             properties:
               bindingId: { $ref: '#/components/schemas/Id' }
+              studentId: { $ref: '#/components/schemas/Id' }
+              studentCode: { type: string }
               role: { $ref: '#/components/schemas/Role' }
               displayName: { type: string }
               majorName: { type: string }
@@ -5654,6 +5657,7 @@ components:
         departmentId: { $ref: '#/components/schemas/Id' }
         role: { $ref: '#/components/schemas/Role' }
         bindingId: { $ref: '#/components/schemas/Id' }
+        studentId: { $ref: '#/components/schemas/Id' }
     SystemImportResult:
       type: object
       x-go-type: administration.ImportResult
@@ -5738,6 +5742,9 @@ components:
         roleOnly:
           type: boolean
           description: 只读岗位视角，不代表具体人员；用户和岗位 ID 仅在预览会话内有效。
+        previewStudentId:
+          description: 仅在按未绑定账号的学籍只读预览时返回；用户和岗位 ID 仅在本次预览会话内有效。
+          allOf: [{ $ref: '#/components/schemas/Id' }]
         systemAdmin:
           type: boolean
           description: 当前直接登录身份拥有独立的系统授权。普通负责人、预览身份不返回本标志。

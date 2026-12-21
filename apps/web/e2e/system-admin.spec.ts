@@ -17,7 +17,7 @@ async function previewWorkspaces(page: Page) {
   const root = await me();
   const directory = page.getByRole('heading', { name: '全局工作台', exact: true });
   const department = page.getByRole('combobox', { name: '查看部门', exact: true });
-  const search = page.getByRole('searchbox', { name: '搜索角色、姓名或页面' });
+  const search = page.getByRole('searchbox', { name: '搜索部门、角色、姓名、学号或页面' });
   const card = (name: string) => page.getByRole('region', { name, exact: true });
   const bar = page.getByRole('complementary', { name: '全局工作台只读预览' });
   const back = bar.getByRole('link', { name: '切换预览' });
@@ -30,8 +30,10 @@ async function previewWorkspaces(page: Page) {
   });
   await page.getByRole('link', { name: '全局工作台' }).click();
   await expect(directory).toBeVisible();
-  await expect(department).toHaveValue(root.departmentId);
-  await expect(card('销售')).toContainText('暂无可选人员');
+  await expect(department.locator('option:checked')).toHaveText('设计部 · DESIGN');
+  await expect(card('学生').locator('option:checked')).toContainText('测试学员 · D-01');
+  await expect(card('销售').locator('option:checked')).toContainText('可选其他部门');
+  await expect(card('内容审核')).toContainText('各部门暂无该岗位人员');
   await portalPhoto(page, 'global-directory');
   await page.setViewportSize({ width: 375, height: 812 });
   await search.fill('不存在的岗位');
@@ -41,7 +43,7 @@ async function previewWorkspaces(page: Page) {
   await search.clear();
   const branch = await department.inputValue();
   expect(branch).not.toBe(root.departmentId);
-  await expect(card('部门负责人')).toContainText('暂无可选人员');
+  await expect(card('部门负责人').locator('option:checked')).toHaveText('分部负责人');
   await noOverflow();
   await portalPhoto(page, 'global-directory-narrow');
   await search.fill('教师');
@@ -346,6 +348,72 @@ async function importExample(page: Page) {
   await expect(page.getByRole('status')).toContainText('新增 0 条，跳过 3 条');
   await expect(page.getByRole('status')).toContainText('2 节课凭证待补');
 }
+
+async function previewImportedRoster(page: Page) {
+  const directory = page.getByRole('link', { name: '全局工作台', exact: true });
+  const card = (name: string) => page.getByRole('region', { name, exact: true });
+  const person = (name: string) => page.getByRole('combobox', { name: `${name}预览身份` });
+  const department = page.getByRole('combobox', { name: '查看部门', exact: true });
+  const search = page.getByRole('searchbox', { name: '搜索部门、角色、姓名、学号或页面' });
+  const bar = page.getByRole('complementary', { name: '全局工作台只读预览' });
+  const main = page.getByRole('main');
+  const back = bar.getByRole('link', { name: '切换预览' });
+  await directory.click();
+  await expect(department.locator('option:checked')).toHaveText('示例设计部 · DEMO-D');
+  await expect(person('教务').locator('option:checked')).toContainText('示例教务');
+  await expect(person('学管').locator('option:checked')).toHaveText('示例学管');
+  await person('博主').selectOption({ label: '示例博主乙' });
+  await expect(department.locator('option:checked')).toHaveText('示例销售部 · DEMO-S');
+  await expect(person('销售').locator('option:checked')).toHaveText('示例销售');
+  await person('财务').selectOption({ label: '示例财务甲' });
+  await expect(department.locator('option:checked')).toHaveText('示例财务部 · DEMO-F');
+  await search.fill('demo-01');
+  await page.getByRole('button', { name: '示例设计部 · DEMO-D' }).click();
+  await expect(person('学生').locator('option:checked')).toHaveText('示例学生甲 · DEMO-01 · 未绑定账号');
+  await portalPhoto(page, 'roster-student-search');
+  await card('学生').getByRole('button', { name: '信息及任务', exact: true }).click();
+  await expect(bar).toContainText('示例设计部 · 学生 · 示例学生甲');
+  await expect(main.getByRole('heading', { name: '示例学生甲' })).toBeVisible();
+  await expect(main).toContainText('作品集辅导');
+  await expect(main).not.toContainText('论文修改');
+  await page.reload();
+  await expect(main).toContainText('作品集辅导');
+  await portalPhoto(page, 'roster-student-tasks');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await bar.getByRole('button', { name: '切换学生' }).click();
+  const picker = page.getByRole('dialog', { name: '选择预览学生' });
+  await expect(picker.getByRole('button', { name: /示例学生甲/ })).toBeDisabled();
+  await expect(picker.getByRole('button', { name: /测试学员/ })).toBeVisible();
+  await picker.getByRole('searchbox').fill('示例学生乙');
+  await expect(picker.getByRole('button', { name: /示例学生甲/ })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await portalPhoto(page, 'roster-picker-narrow');
+  await picker.getByRole('button', { name: /DEMO-02/ }).click();
+  await expect(main.getByRole('heading', { name: '示例学生乙' })).toBeVisible();
+  await expect(page).toHaveURL(url => url.pathname === '/student/tasks');
+  await expect(main).toContainText('论文修改');
+  await expect(main).not.toContainText('作品集辅导');
+  await expect(main).not.toContainText('示例学生甲');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await back.click();
+  await expect(person('学生').locator('option:checked')).toContainText('示例学生乙 · DEMO-02');
+  await person('课任老师').selectOption({ label: '示例教师甲' });
+  await card('课任老师').getByRole('button', { name: /进入工作台/ }).click();
+  await expect(bar).toContainText('示例设计部 · 课任老师 · 示例教师甲');
+  await expect(card('我的教学任务')).toContainText('作品集辅导');
+  await expect(card('我的教学任务')).toContainText('论文修改');
+  await expect(card('我的教学任务')).not.toContainText('论文基础课1');
+  await portalPhoto(page, 'roster-teacher');
+  await back.click();
+  await card('学管').getByRole('button', { name: '我的专业学生', exact: true }).click();
+  await expect(bar).toContainText('示例设计部 · 学管 · 示例学管');
+  await expect(card('学生与规划')).toContainText('示例学生甲');
+  await expect(card('学生与规划')).toContainText('示例学生乙');
+  await expect(card('学生与规划')).not.toContainText('测试学员');
+  await bar.getByRole('button', { name: '返回系统管理' }).click();
+  await expect(page.getByRole('heading', { name: '系统管理', exact: true })).toBeVisible();
+}
+
 // The launcher issues a real code on a disposable PTY. Never capture a filled secret field.
 test('@portal-admin 空库初始化、分部建号、密码重置、规则发布和普通负责人隔离', async ({ page }) => {
   test.setTimeout(140_000);
@@ -491,6 +559,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await portalPhoto(page, 'admin-audit');
   await previewWorkspaces(page);
   await test.step('已导名单后单独导入授课、查看学生成本并补证', () => importExample(page));
+  await test.step('不开户、不改密码，逐个预览导入学生和员工的实际任务', () => previewImportedRoster(page));
   await test.step('为财务岗位授权跨部门只读，不转移支付和审核权限', async () => {
     await button('员工与权限').click();
     await summary('DEMO-F02').click();
@@ -531,7 +600,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await button('退出登录').click();
   await signIn('HQ-ADMIN', personal);
   await link('全局工作台').click();
-  await page.getByRole('searchbox', { name: '搜索角色、姓名或页面' }).fill('分部负责人');
+  await page.getByRole('searchbox', { name: '搜索部门、角色、姓名、学号或页面' }).fill('分部负责人');
   await button('教学分部 · BRANCH').click();
   const person = page.getByRole('combobox', { name: '部门负责人预览身份' });
   await expect(person).not.toHaveValue('');

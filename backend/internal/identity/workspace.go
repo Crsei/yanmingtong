@@ -19,7 +19,9 @@ type SystemDepartment struct {
 }
 
 type SystemTarget struct {
-	BindingID   string `json:"bindingId"`
+	BindingID   string `json:"bindingId,omitempty"`
+	StudentID   string `json:"studentId,omitempty"`
+	StudentCode string `json:"studentCode,omitempty"`
 	Role        string `json:"role"`
 	DisplayName string `json:"displayName"`
 	MajorName   string `json:"majorName"`
@@ -31,22 +33,28 @@ func (s Session) PreviewContext(ctx context.Context) context.Context {
 		return ctx
 	}
 	t, _ := parseToken(s.Token)
-	return core.WithSystemPreview(ctx, s.SystemOwner, t.hash())
+	return core.WithSystemPreview(ctx, s.SystemOwner, t.hash(), s.PreviewStudentID)
 }
 
 type workspaceTarget struct {
-	departmentID, role, bindingID string
+	departmentID, role, bindingID, studentID string
 }
 
 func (s Session) workspaceTarget() workspaceTarget {
-	t := workspaceTarget{departmentID: s.Actor.DepartmentID, role: s.Actor.Role}
-	if !s.RoleOnly {
+	t := workspaceTarget{departmentID: s.Actor.DepartmentID, role: s.Actor.Role, studentID: s.PreviewStudentID}
+	if !s.RoleOnly && t.studentID == "" {
 		t.bindingID = s.Actor.BindingID
 	}
 	return t
 }
 
 func (t workspaceTarget) lock(ctx context.Context, tx pgx.Tx) (*time.Time, error) {
+	if t.studentID != "" {
+		var present int
+		err := tx.QueryRow(ctx, `SELECT 1 FROM system_workspace_students
+			WHERE id=$1 AND department_id=$2 FOR SHARE`, t.studentID, t.departmentID).Scan(&present)
+		return nil, err
+	}
 	if t.bindingID == "" {
 		var present int
 		err := tx.QueryRow(ctx, `SELECT 1 FROM departments WHERE id=$1 FOR SHARE`, t.departmentID).Scan(&present)
@@ -136,7 +144,8 @@ func (s *Service) lockWorkspace(ctx context.Context, tx pgx.Tx, current Session,
 		return w, err
 	}
 	if live.Actor != current.Actor || live.SystemOwner != current.SystemOwner || live.SystemAdmin != current.SystemAdmin ||
-		live.SystemPreview != current.SystemPreview || live.RoleOnly != current.RoleOnly || live.PreviewAdminID != current.PreviewAdminID {
+		live.SystemPreview != current.SystemPreview || live.RoleOnly != current.RoleOnly || live.PreviewAdminID != current.PreviewAdminID ||
+		live.PreviewStudentID != current.PreviewStudentID {
 		return w, unauthenticated()
 	}
 	return w, nil
@@ -152,10 +161,19 @@ func (s *Service) SystemDepartments(ctx context.Context, current Session) ([]Sys
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT d.id::text,d.name,d.code,coalesce(t.binding_id::text,''),coalesce(t.role,''),
-		coalesce(t.display_name,''),coalesce(m.name,'') FROM departments d
-		LEFT JOIN system_workspace_targets t ON t.department_id=d.id LEFT JOIN majors m ON m.id=t.major_id
-		ORDER BY d.code,t.role,t.display_name,t.binding_id`)
+	rows, err := tx.Query(ctx, `WITH targets AS (
+		SELECT b.department_id,b.binding_id,b.role,coalesce(s.customer_name,b.display_name) AS display_name,
+			b.major_id,NULL::uuid AS student_id,s.student_code
+		FROM system_workspace_targets b
+		LEFT JOIN edu_student_accounts a ON b.role='student' AND a.user_id=b.user_id AND a.department_id=b.department_id
+		LEFT JOIN acq_students s ON s.id=a.student_id
+		UNION ALL
+		SELECT department_id,NULL,'student',customer_name,NULL,id,student_code FROM system_workspace_students
+	)
+	SELECT d.id::text,d.name,d.code,coalesce(t.binding_id::text,''),coalesce(t.role,''),
+		coalesce(t.display_name,''),coalesce(m.name,''),coalesce(t.student_id::text,''),coalesce(t.student_code,'')
+		FROM departments d LEFT JOIN targets t ON t.department_id=d.id LEFT JOIN majors m ON m.id=t.major_id
+		ORDER BY d.code,t.role,t.display_name,t.student_code,t.binding_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -164,14 +182,14 @@ func (s *Service) SystemDepartments(ctx context.Context, current Session) ([]Sys
 	for rows.Next() {
 		var d SystemDepartment
 		var t SystemTarget
-		if err := rows.Scan(&d.DepartmentID, &d.DepartmentName, &d.Code, &t.BindingID, &t.Role, &t.DisplayName, &t.MajorName); err != nil {
+		if err := rows.Scan(&d.DepartmentID, &d.DepartmentName, &d.Code, &t.BindingID, &t.Role, &t.DisplayName, &t.MajorName, &t.StudentID, &t.StudentCode); err != nil {
 			return nil, err
 		}
 		if len(departments) == 0 || d.DepartmentID != departments[len(departments)-1].DepartmentID {
 			d.Targets = []SystemTarget{}
 			departments = append(departments, d)
 		}
-		if t.BindingID != "" {
+		if t.BindingID != "" || t.StudentID != "" {
 			dept := &departments[len(departments)-1]
 			dept.Targets = append(dept.Targets, t)
 		}
@@ -188,12 +206,13 @@ func (s *Service) SystemDepartments(ctx context.Context, current Session) ([]Sys
 	return departments, nil
 }
 
-func (s *Service) SwitchSystemPreview(ctx context.Context, current Session, departmentID, role, bindingID string) (string, time.Time, error) {
+func (s *Service) SwitchSystemPreview(ctx context.Context, current Session, departmentID, role, bindingID, studentID string) (string, time.Time, error) {
 	if !validRole(role) || len(departmentID) != 36 || uuid.Validate(departmentID) != nil ||
-		(bindingID != "" && (len(bindingID) != 36 || uuid.Validate(bindingID) != nil)) {
+		(bindingID != "" && (len(bindingID) != 36 || uuid.Validate(bindingID) != nil)) ||
+		(studentID != "" && (role != "student" || bindingID != "" || len(studentID) != 36 || uuid.Validate(studentID) != nil)) {
 		return "", time.Time{}, inputError("请选择有效的部门、岗位和预览身份")
 	}
-	return s.rotateWorkspace(ctx, current, &workspaceTarget{departmentID, role, bindingID})
+	return s.rotateWorkspace(ctx, current, &workspaceTarget{departmentID, role, bindingID, studentID})
 }
 
 func (s *Service) LeaveSystemPreview(ctx context.Context, current Session) (string, time.Time, error) {
@@ -222,9 +241,10 @@ func (s *Service) rotateWorkspace(ctx context.Context, current Session, next *wo
 	err = tx.QueryRow(ctx, `UPDATE sessions SET token_hash=$2,
 		system_preview_owner_id=CASE WHEN $3::text<>'' THEN binding_id END,
 		system_department_id=nullif($3::text,'')::uuid,system_role=nullif($4::text,''),
-		system_target_binding_id=nullif($5::text,'')::uuid,expires_at=least(expires_at,$6::timestamptz)
-		WHERE token_hash=$1 AND least(expires_at,$6::timestamptz)>statement_timestamp() RETURNING expires_at`,
-		w.tokenHash, token.hash(), target.departmentID, target.role, target.bindingID, w.deadline).Scan(&expires)
+		system_target_binding_id=nullif($5::text,'')::uuid,system_student_id=nullif($6::text,'')::uuid,
+		expires_at=least(expires_at,$7::timestamptz)
+		WHERE token_hash=$1 AND least(expires_at,$7::timestamptz)>statement_timestamp() RETURNING expires_at`,
+		w.tokenHash, token.hash(), target.departmentID, target.role, target.bindingID, target.studentID, w.deadline).Scan(&expires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", time.Time{}, unauthenticated()
 	}
@@ -238,6 +258,8 @@ func (s *Service) rotateWorkspace(ctx context.Context, current Session, next *wo
 	kind, id, identity := "department", target.departmentID, "岗位预览"
 	if target.bindingID != "" {
 		kind, id, identity = "role_binding", target.bindingID, target.bindingID
+	} else if target.studentID != "" {
+		kind, id, identity = "student", target.studentID, target.studentID
 	}
 	reason := fmt.Sprintf("部门 %s · 岗位 %s · 身份 %s", target.departmentID, target.role, identity)
 	if err := core.Audit(ctx, tx, w.owner, action, kind, id, reason, 1); err != nil {

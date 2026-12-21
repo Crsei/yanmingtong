@@ -12,7 +12,7 @@ func (s *server) ListSystemDepartments(ctx context.Context, _ ListSystemDepartme
 
 func (s *server) EnterSystemPreview(ctx context.Context, req EnterSystemPreviewRequestObject) (EnterSystemPreviewResponseObject, error) {
 	input := req.Body
-	token, expires, err := s.auth.SwitchSystemPreview(ctx, state(ctx).session, input.DepartmentId, string(input.Role), optionalString(input.BindingId))
+	token, expires, err := s.auth.SwitchSystemPreview(ctx, state(ctx).session, input.DepartmentId, string(input.Role), optionalString(input.BindingId), optionalString(input.StudentId))
 	if err != nil {
 		return nil, err
 	}

@@ -88,13 +88,13 @@ export interface paths {
         };
         /**
          * 超级管理员查看全部部门及可供预览的在岗身份
-         * @description 空部门也列出；不返回登录标识、密码、具名授权或临时密码待修改的账号。
+         * @description 包括待首次改密的在岗员工及尚未绑定登录账号的学籍；空部门也列出。不返回登录标识、密码、具名授权或系统和演示账号。
          */
         get: operations["listSystemDepartments"];
         put?: never;
         /**
          * 进入或切换部门只读预览，轮换会话而不延长有效期
-         * @description 仅限直接登录的超级管理员及其已验证的只读预览。可指定该部门该角色的在岗身份；省略时不关联任何个人。切换后通过 /me 获取新身份和 CSRF 令牌。
+         * @description 仅限直接登录的超级管理员及其已验证的只读预览。bindingId 选择在岗身份，studentId 仅供学生角色选择本部门未绑定账号的学籍，两者互斥。均省略时不关联个人。切换后通过 /me 获取新身份和 CSRF 令牌。
          */
         post: operations["enterSystemPreview"];
         /** 退出只读预览，轮换会话并恢复原超级管理员身份 */
@@ -4299,7 +4299,9 @@ export interface components {
             departmentName: string;
             code: string;
             targets: {
-                bindingId: components["schemas"]["Id"];
+                bindingId?: components["schemas"]["Id"];
+                studentId?: components["schemas"]["Id"];
+                studentCode?: string;
                 role: components["schemas"]["Role"];
                 displayName: string;
                 majorName: string;
@@ -4309,6 +4311,7 @@ export interface components {
             departmentId: components["schemas"]["Id"];
             role: components["schemas"]["Role"];
             bindingId?: components["schemas"]["Id"];
+            studentId?: components["schemas"]["Id"];
         };
         SystemImportResult: {
             created: number;
@@ -4367,6 +4370,8 @@ export interface components {
             systemPreview?: boolean;
             /** @description 只读岗位视角，不代表具体人员；用户和岗位 ID 仅在预览会话内有效。 */
             roleOnly?: boolean;
+            /** @description 仅在按未绑定账号的学籍只读预览时返回；用户和岗位 ID 仅在本次预览会话内有效。 */
+            previewStudentId?: components["schemas"]["Id"];
             /** @description 当前直接登录身份拥有独立的系统授权。普通负责人、预览身份不返回本标志。 */
             systemAdmin?: boolean;
             /** @description 为 true 时仅可查看当前身份、修改本人密码或退出登录。 */

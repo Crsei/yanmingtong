@@ -21,9 +21,9 @@ func TestB0SystemWorkspace(t *testing.T) {
 	const directory = "/system/workspace"
 	type fields = map[string]string
 	type view struct {
-		UserID, BindingID, DepartmentID, Role, DisplayName string
-		CSRFToken, ExpiresAt, PreviewAdminBindingID        string
-		SystemAdmin, SystemPreview, RoleOnly               bool
+		UserID, BindingID, DepartmentID, Role, DisplayName            string
+		CSRFToken, ExpiresAt, PreviewAdminBindingID, PreviewStudentID string
+		SystemAdmin, SystemPreview, RoleOnly                          bool
 	}
 	ctx := t.Context()
 	db := pilotDatabase(t)
@@ -63,11 +63,22 @@ func TestB0SystemWorkspace(t *testing.T) {
 	seedPilot(t, db, seller, teacher, 1, 1)
 	var sid, lead, file string
 	must(t, db.QueryRow(ctx, `SELECT student_id::text,lead_id::text,original_file_id::text FROM acq_contracts`).Scan(&sid, &lead, &file))
-	if d := list(); len(d) != 2 || d[0].Code != "BRANCH" || len(d[0].Targets) != 2 {
-		t.Fatal("unverified student must not be a personal data target")
+	roster := fields{"departmentId": seller.dept, "role": "student", "studentId": sid}
+	d := list()
+	if len(d) != 2 || d[0].Code != "BRANCH" || len(d[0].Targets) != 3 {
+		t.Fatal("directory should include the roster entry, not the unverified student login")
 	}
-	_, err = db.Exec(ctx, `CALL stu_bind_account($1,$2,NULL,'isolated preview verification')`, sid, student.grant)
-	must(t, err)
+	var found bool
+	for _, person := range d[0].Targets {
+		if person.Role == "student" {
+			found = person.StudentID == sid && person.BindingID == "" && person.StudentCode != "" && person.DisplayName == "试点学生000001"
+		}
+	}
+	if !found {
+		t.Fatal("missing roster identity or exposed unverified login")
+	}
+	student.call(t, "GET", "/student/me/dashboard", nil, nil, 404)
+	student.call(t, "POST", directory, roster, nil, 403)
 	_, err = db.Exec(ctx, `INSERT INTO fin_dividend_grants(slot,user_id,approval_ref) VALUES('all_1',$1,'preview exception')`, seller.UserID)
 	must(t, err)
 	if !decodeB1[bool](t, seller.call(t, "GET", "/me/dividend-access", nil, nil, 200)) {
@@ -80,7 +91,12 @@ func TestB0SystemWorkspace(t *testing.T) {
 	b.call(t, "POST", directory, selected, fields{"Origin": "https://elsewhere.invalid"}, 403)
 	b.call(t, "POST", directory, fields{"departmentId": seller.dept, "role": "systemAdmin"}, nil, 422)
 	b.call(t, "POST", directory, fields{"departmentId": seller.dept, "role": "sales", "owner": root.BindingID}, nil, 422)
+	b.call(t, "POST", directory, fields{"departmentId": seller.dept, "role": "teacher", "studentId": sid}, nil, 422)
+	b.call(t, "POST", directory, fields{"departmentId": seller.dept, "role": "student", "bindingId": student.grant, "studentId": sid}, nil, 422)
 	for _, target := range []fields{
+		{"departmentId": root.DepartmentID, "role": "student", "studentId": sid},
+		{"departmentId": seller.dept, "role": "student", "studentId": uuid.NewString()},
+		{"departmentId": seller.dept, "role": "student", "bindingId": student.grant},
 		{"departmentId": uuid.NewString(), "role": "teacher"},
 		{"departmentId": root.DepartmentID, "bindingId": seller.grant, "role": "sales"},
 		{"departmentId": seller.dept, "bindingId": seller.grant, "role": "director"},
@@ -108,11 +124,34 @@ func TestB0SystemWorkspace(t *testing.T) {
 		if v.ExpiresAt != previous.ExpiresAt || v.CSRFToken == "" || v.CSRFToken == previous.CSRFToken {
 			t.Fatal("switch must rotate the cookie and CSRF proof without extending login lifetime")
 		}
-		if target != nil && (v.SystemAdmin || !v.SystemPreview || v.PreviewAdminBindingID != root.BindingID || v.DepartmentID != target["departmentId"] || v.Role != target["role"] || v.RoleOnly != (target["bindingId"] == "")) {
+		if v.PreviewStudentID != target["studentId"] || target != nil && (v.SystemAdmin || !v.SystemPreview || v.PreviewAdminBindingID != root.BindingID || v.DepartmentID != target["departmentId"] || v.Role != target["role"] || v.RoleOnly != (target["bindingId"] == "" && target["studentId"] == "")) {
 			t.Fatal("wrong scope after preview switch")
 		}
 		return v
 	}
+	preview := rotate(roster)
+	if preview.UserID == root.UserID || preview.UserID == student.UserID || preview.BindingID == student.grant || preview.DisplayName != "试点学生000001" {
+		t.Fatal("roster preview must not borrow a login")
+	}
+	dashboard := b.call(t, "GET", "/student/me/dashboard", nil, nil, 200).data
+	if !bytes.Contains(dashboard, []byte(sid)) || !bytes.Contains(dashboard, []byte("论文进展")) || bytes.Contains(dashboard, []byte("内部批注")) || bytes.Contains(dashboard, []byte("example.invalid")) {
+		t.Fatal("roster preview must show exactly the student's learning projection")
+	}
+	for _, path := range []string{"/student/me/admissions", "/teaching/library", "/opportunities", "/student/me/opportunity-follows", "/student/me/lecture-subscriptions"} {
+		b.call(t, "GET", path, nil, nil, 200)
+	}
+	b.call(t, "PUT", "/student/me/education", fields{"school": "学校", "major": "专业", "grade": "年级"}, nil, 403)
+	b.call(t, "GET", "/files/"+file+"/access", nil, nil, 403)
+	student.call(t, "GET", "/student/me/dashboard", nil, nil, 404)
+	rotate(fields{"departmentId": seller.dept, "role": "student"})
+	b.call(t, "GET", "/student/me/dashboard", nil, nil, 404)
+	rotate(roster)
+	_, err = db.Exec(ctx, `CALL stu_bind_account($1,$2,NULL,'isolated preview verification')`, sid, student.grant)
+	must(t, err)
+	b.call(t, "GET", "/student/me/dashboard", nil, nil, 401)
+	b.login(t, owner, password, "")
+	b.call(t, "POST", directory, roster, nil, 403)
+	student.call(t, "GET", "/student/me/dashboard", nil, nil, 200)
 	for _, tc := range []struct{ role, path string }{
 		{"academic", "/academic/overview"}, {"advisor", "/advising/students"}, {"teacher", "/teaching/me/overview"},
 		{"finance", "/finance/contract-intakes"}, {"director", "/management/performance"}, {"blogger", "/blogger/leads"},
@@ -192,9 +231,18 @@ func TestB0SystemWorkspace(t *testing.T) {
 	seller.call(t, "GET", "/sales/leads/"+lead, nil, nil, 200)
 	b.login(t, owner, password, "")
 	rotate(selected)
-	accountCmd(t, nonce(t)+"\n", "reset", "--identifier", seller.Identifier)
+	temporary := nonce(t)
+	accountCmd(t, temporary+"\n", "reset", "--identifier", seller.Identifier)
 	b.call(t, "GET", "/me", nil, nil, 401)
 	b.call(t, "DELETE", directory, nil, nil, 401)
+	b.login(t, owner, password, "")
+	rotate(selected)
+	b.call(t, "GET", "/sales/leads/"+lead, nil, nil, 200)
+	seller.login(t, seller.account, temporary, seller.grant)
+	seller.call(t, "GET", "/sales/leads", nil, nil, 403)
+	_, err = db.Exec(ctx, `UPDATE users SET disabled_at=statement_timestamp() WHERE id=$1`, seller.UserID)
+	must(t, err)
+	b.call(t, "GET", "/me", nil, nil, 401)
 	b.login(t, owner, password, "")
 	b.call(t, "POST", directory, selected, nil, 403)
 	rotate(fields{"departmentId": teacher.dept, "role": "teacher", "bindingId": teacher.grant})

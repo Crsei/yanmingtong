@@ -31,7 +31,8 @@ func change[T any](ctx context.Context, s *domain.Store, a core.Actor, roles []s
 	return domain.Run(ctx, s, a, roles, func(tx pgx.Tx) (T, error) {
 		var z T
 		var sid string
-		err := tx.QueryRow(ctx, `SELECT s.id::text`+studentWhere+` FOR UPDATE OF s`, id, a.DepartmentID, a.Role, a.UserID, a.BindingID).Scan(&sid)
+		// Commands require a real account even when a roster preview exists.
+		err := tx.QueryRow(ctx, `SELECT s.id::text`+studentWhere+` FOR UPDATE OF s`, id, a.DepartmentID, a.Role, a.UserID, a.BindingID, "").Scan(&sid)
 		if err != nil {
 			return z, notFound(err)
 		}
@@ -45,7 +46,7 @@ func change[T any](ctx context.Context, s *domain.Store, a core.Actor, roles []s
 			}
 		}
 		var frozen bool
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM stu_admissions x WHERE x.student_id=s.id AND x.frozen)`+studentWhere, sid, a.DepartmentID, a.Role, a.UserID, a.BindingID).Scan(&frozen)
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM stu_admissions x WHERE x.student_id=s.id AND x.frozen)`+studentWhere, sid, a.DepartmentID, a.Role, a.UserID, a.BindingID, "").Scan(&frozen)
 		if err != nil {
 			return z, notFound(err)
 		}

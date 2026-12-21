@@ -33,6 +33,7 @@ type Session struct {
 	MustChangePassword          bool
 	SystemAdmin                 bool // Applies to the chosen binding only, never to a preview session.
 	SystemPreview, RoleOnly     bool
+	PreviewStudentID            string     // Roster-only preview; never a login binding.
 	SystemOwner                 core.Actor // Only set during system workspace preview.
 }
 
@@ -176,6 +177,7 @@ func authenticate(ctx context.Context, q *idstore.Queries, t tokenMaterial, toke
 	if r.SystemPreview {
 		session.SystemOwner = session.Actor
 		session.SystemPreview, session.RoleOnly = true, r.RoleOnly
+		session.PreviewStudentID = r.WorkspaceStudentID
 		session.Actor = core.Actor{UserID: r.WorkspaceUserID, BindingID: r.WorkspaceBindingID, DepartmentID: r.WorkspaceDepartmentID, Role: r.WorkspaceRole}
 		session.DepartmentName, session.DisplayName = r.WorkspaceDepartmentName, r.WorkspaceDisplayName
 	}

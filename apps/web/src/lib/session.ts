@@ -132,7 +132,8 @@ export async function enterSystemPreview(target: components['schemas']['SystemPr
   const view = await confirmPreview(await identityApi.POST('/system/workspace', { body: target }));
   if (!view.systemPreview || view.previewAdminBindingId !== owner || view.csrfToken === original.csrfToken ||
     view.departmentId !== target.departmentId || view.role !== target.role ||
-    (target.bindingId ? view.roleOnly || target.bindingId !== view.bindingId : !view.roleOnly)) {
+    view.previewStudentId !== target.studentId || view.roleOnly !== (!target.bindingId && !target.studentId) ||
+    (target.bindingId && target.bindingId !== view.bindingId)) {
     throw new Error('无法确认所选部门和岗位');
   }
 }

@@ -21,6 +21,9 @@ func sessionView(session identity.Session) SessionView {
 		if session.SystemPreview {
 			v.SystemPreview = &session.SystemPreview
 			v.RoleOnly = &session.RoleOnly
+			if session.PreviewStudentID != "" {
+				v.PreviewStudentId = &session.PreviewStudentID
+			}
 		}
 	} else if session.SystemAdmin {
 		v.SystemAdmin = &session.SystemAdmin

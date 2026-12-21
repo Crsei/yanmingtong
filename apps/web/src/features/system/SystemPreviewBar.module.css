@@ -20,6 +20,12 @@
 .scope button { border: 1px solid #ffffff82; border-radius: 6px; padding: 5px 10px; }
 .scope button:hover { background: #ffffff20; }
 .scope :focus-visible { outline-color: white; }
+.picker { --teach-line: #e1e7f0; --teach-muted: #64748b; }
+.picker input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-control); margin-bottom: 10px; }
+.student { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--teach-line); }
+.student small { display: block; color: var(--teach-muted); margin-top: 3px; }
+.student strong { flex: none; color: var(--primary); font-size: 13px; }
+.student:hover, .student[aria-current=true] { background: #eef4ff; }
 .bar + :global(.portal-shell) { --preview-height: 46px; min-height: calc(100dvh - var(--preview-height)); }
 .bar + :global(.portal-shell) :is(:global(.student-bar), :global(.portal-bar)) { top: var(--preview-height); }
 .bar + :global(.portal-shell) :global(.workspace-main) { scroll-margin-top: calc(var(--bar-clearance, 84px) + var(--preview-height)); }
@@ -29,6 +35,8 @@
 @media (max-width: 560px) {
   .bar, .bar + :global(.portal-shell) { --preview-height: 68px; }
   .scope { display: grid; grid-template-columns: auto 1fr auto; gap: 0 10px; font-size: 12px; padding-block: 3px; }
+  .scope:has(> button + a) { grid-template-columns: auto 1fr auto auto; gap: 0 7px; }
+  .scope:has(> button + a) button { padding-inline: 5px; justify-self: end; }
   .scope span { grid-area: 2 / 1 / 3 / -1; }
   .scope a { justify-self: end; }
 }
