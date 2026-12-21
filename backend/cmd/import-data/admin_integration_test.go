@@ -38,7 +38,7 @@ func TestOperatorControls(t *testing.T) {
 		var buf bytes.Buffer
 		if data != nil {
 			method = "POST"
-			if err := json.NewEncoder(&buf).Encode(body{"data": data, "operator": "值班专员", "reason": "授权记录-" + dept}); err != nil {
+			if err := json.NewEncoder(&buf).Encode(body{"data": data, "operator": "值班专员"}); err != nil {
 				t.Fatal(err)
 			}
 		}

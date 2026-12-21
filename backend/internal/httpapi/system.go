@@ -46,7 +46,7 @@ func (s *server) ReadAdministration(ctx context.Context, req ReadAdministrationR
 }
 
 func (s *server) ExecuteAdministration(ctx context.Context, req ExecuteAdministrationRequestObject) (ExecuteAdministrationResponseObject, error) {
-	if err := s.admin.Execute(ctx, state(ctx).session, req.Section, req.Body.Reason, req.Body.Data); err != nil {
+	if err := s.admin.Execute(ctx, state(ctx).session, req.Section, req.Body.Data); err != nil {
 		return nil, err
 	}
 	return ExecuteAdministration204Response{}, nil

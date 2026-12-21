@@ -121,6 +121,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 超级管理员预检或确认导入名单、学生归属与授课记录
+         * @description 只接受管理页专用模板。预检不保存业务记录或文件。确认须在 15 分钟内提交同一范围、文件、凭证及预检摘要；不覆盖已有数据。
+         */
+        post: operations["importSystemData"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/admin/{section}": {
         parameters: {
             query?: never;
@@ -2887,7 +2907,6 @@ export interface components {
             major?: string;
             classType?: string;
             targetSchool?: string;
-            reason: components["schemas"]["ShortText"];
         };
         AdvisingAssignmentInput: {
             teacherId: components["schemas"]["Id"];
@@ -2897,7 +2916,6 @@ export interface components {
             target?: string;
             /** Format: date */
             deadline?: string;
-            reason: components["schemas"]["ShortText"];
         };
         AdvisingProfileInput: {
             /** Format: int64 */
@@ -2908,7 +2926,6 @@ export interface components {
             entryDate: string;
             cohort: string;
             classType: string;
-            reason: components["schemas"]["ShortText"];
         };
         AdvisingTeacher: {
             id: components["schemas"]["Id"];
@@ -2924,7 +2941,6 @@ export interface components {
             entryDate: string;
             cohort: string;
             classType: string;
-            reason?: string;
             canAssign: boolean;
             teachers: components["schemas"]["AdvisingTeacher"][];
         };
@@ -4125,6 +4141,24 @@ export interface components {
             role: components["schemas"]["Role"];
             bindingId?: components["schemas"]["Id"];
         };
+        SystemImportResult: {
+            created: number;
+            skipped: number;
+            digest?: string;
+            batchId?: string;
+            rows: {
+                sheet: string;
+                row: number;
+                summary: string;
+                skipped: boolean;
+            }[];
+            issues: {
+                sheet: string;
+                row: number;
+                field: string;
+                message: string;
+            }[];
+        };
         SystemOverview: {
             department: string;
             departments: {
@@ -5048,6 +5082,52 @@ export interface operations {
             default: components["responses"]["Unexpected"];
         };
     };
+    importSystemData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * @description roster 仅处理部门与专业、员工、学生
+                     * @enum {string}
+                     */
+                    scope: "all" | "roster";
+                    /**
+                     * Format: binary
+                     * @description 单份 XLSX，最多 4 MiB
+                     */
+                    workbook: string;
+                    /** @description 按文件名关联的凭证，每份最多 10 MiB，连同工作簿合计最多 64 MiB。 */
+                    attachment?: string[];
+                    /** @description 预检时省略，确认时必填 */
+                    digest?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 预检结果、可定位的问题或实际导入回执。存在问题时整批不写入。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemImportResult"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedType"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
     readAdministration: {
         parameters: {
             query?: {
@@ -5098,7 +5178,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    reason: string;
                     data: {
                         [key: string]: unknown;
                     };

@@ -13,9 +13,14 @@ import (
 // lookup is not authorization to link the account to a new personnel record.
 type ImportLogin struct{ id identifier }
 
-func ParseImportLogin(raw, namespace string) (ImportLogin, bool) {
+func ImportIdentifier(raw string) (ImportLogin, bool) {
 	id, ok := normalize(raw)
-	return ImportLogin{id}, ok && id.kind == namespace
+	return ImportLogin{id}, ok
+}
+
+func ParseImportLogin(raw, namespace string) (ImportLogin, bool) {
+	login, ok := ImportIdentifier(raw)
+	return login, ok && login.id.kind == namespace
 }
 
 // Lookup locks the owner through the import transaction. An empty user ID

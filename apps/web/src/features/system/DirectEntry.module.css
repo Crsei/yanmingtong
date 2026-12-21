@@ -40,15 +40,15 @@ body:has(.dialog[open]) { overflow: hidden; }
 .dialog header { position: sticky; top: 0; z-index: 1; background: white; padding: 16px 0 8px; justify-content: space-between; }
 .dialog header button { width: 36px; height: 36px; font-size: 24px; line-height: 1; color: #546981; }
 .context { margin-bottom: 14px; padding: 8px 12px; background: #f1f5fb; color: #365479; border-radius: 8px; }
-.fields, .approval, .times { display: grid; align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; min-width: 0; }
+.fields, .times { display: grid; align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; min-width: 0; }
 .fields label { display: block; font-weight: 550; min-width: 0; }
 .fields label > :is(input:not([type=checkbox]), select, textarea) { display: block; margin-top: 4px; }
 .fields label:has(> :required):not(.confirm)::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 5px 3px 0; background: var(--danger); }
 .fields textarea { resize: vertical; }
 .fields .confirm { display: flex; align-items: center; gap: 8px; color: #174ebc; padding: 6px 0; }
 .confirm input { flex: none; width: 18px; height: 18px; accent-color: var(--primary); }
-.fields .approval input:read-only { color: #465b77; background: #f2f6fc; }
-.wide, .warning, .approval, .times, .summary, .confirm, .footer { grid-column: 1 / -1; }
+.fields .operator input:read-only { color: #465b77; background: #f2f6fc; }
+.wide, .warning, .operator, .times, .summary, .confirm, .footer { grid-column: 1 / -1; }
 .warning, .fields :global(.biz-upload) [role=alert] { color: #973424; background: #fff3ec; }
 .summary { color: #365479; background: #f2f6fc; font-size: 13px; }
 .times { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -57,7 +57,7 @@ body:has(.dialog[open]) { overflow: hidden; }
 .fields :global(.biz-upload) input[type=file] { border: 0; background: none; padding: 3px 0; height: auto; font-size: 13px; }
 .fields input::file-selector-button { background: white; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin-right: 8px; cursor: pointer; color: #174ebc; }
 .fields :global(.biz-upload) p { font-size: 13px; margin-top: 4px; }
-.approval { border-top: 1px solid var(--line); padding-top: 12px; }
+.operator { border-top: 1px solid var(--line); padding-top: 12px; }
 .footer { padding: 2px 0 20px; }
 @media (max-width: 800px) {
   .search { order: 1; flex-basis: 100%; max-width: none; }
@@ -70,11 +70,11 @@ body:has(.dialog[open]) { overflow: hidden; }
   .scope { gap: 6px; margin-bottom: 12px; }
   .scope label { width: 100%; }
   .tabs button, .root .primary { padding-inline: 10px; }
-  .plan, .fields, .approval { grid-template-columns: minmax(0, 1fr); }
+  .plan, .fields { grid-template-columns: minmax(0, 1fr); }
   .plan .actions button { flex: 1; justify-content: center; }
   .dialog { padding: 0 14px; }
   .dialog header { padding-top: 10px; }
-  .fields, .approval, .times { gap: 10px; }
+  .fields, .times { gap: 10px; }
   .times { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .times label:first-child { grid-column: 1 / -1; }
   .fields input, .fields select, .fields textarea { scroll-margin-bottom: 14px; }

@@ -5,6 +5,7 @@ package administration
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -26,12 +27,15 @@ import (
 )
 
 type Service struct {
-	pool *pgxpool.Pool
-	auth *identity.Service
+	pool      *pgxpool.Pool
+	auth      *identity.Service
+	importKey [32]byte
 }
 
 func New(pool *pgxpool.Pool, auth *identity.Service) *Service {
-	return &Service{pool: pool, auth: auth}
+	s := &Service{pool: pool, auth: auth}
+	rand.Read(s.importKey[:])
+	return s
 }
 
 // The database stamps all audit entries in this transaction, including those
@@ -44,7 +48,7 @@ func (s *Service) authorizeCommand(ctx context.Context, tx pgx.Tx, session ident
 	return err
 }
 
-func (s *Service) Execute(ctx context.Context, session identity.Session, command, reason string, data json.RawMessage) error {
+func (s *Service) Execute(ctx context.Context, session identity.Session, command string, data json.RawMessage) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -58,11 +62,7 @@ func (s *Service) Execute(ctx context.Context, session identity.Session, command
 		if !ok {
 			return core.Fail(http.StatusNotFound, "not_found", "没有此管理操作。")
 		}
-		reason = strings.TrimSpace(reason)
-		if !validReason(reason) {
-			return rejected("请填写已核实的审批依据。")
-		}
-		return apply(s, ctx, tx, data, reason)
+		return apply(s, ctx, tx, data)
 	})
 	if err != nil {
 		return problem(err)
@@ -70,34 +70,34 @@ func (s *Service) Execute(ctx context.Context, session identity.Session, command
 	return nil
 }
 
-type operation func(*Service, context.Context, pgx.Tx, json.RawMessage, string) error
+type operation func(*Service, context.Context, pgx.Tx, json.RawMessage) error
 
-// Each command has its own input shape. Neither the operator identity nor a
-// system grant is a field in any command.
+// Write a factual action description, not an assertion of external approval.
+// Both desks use the same descriptions and separately attribute the operator.
 var commands = map[string]operation{
-	"unit":          typed((*Service).unit),
-	"create":        typed((*Service).create),
-	"rename":        typed((*Service).rename),
-	"grant":         typed((*Service).grant),
-	"disable":       typed((*Service).disable),
-	"enable":        typed((*Service).enable),
-	"reset":         typed((*Service).reset),
-	"revoke":        typed((*Service).revoke),
-	"qualify":       typed((*Service).qualify),
-	"advisorAccess": typed((*Service).advisorAccess),
-	"payee":         typed((*Service).payee),
-	"policy":        typed((*Service).policy),
-	"commission":    typed((*Service).commission),
+	"unit":          typed("维护部门或专业", (*Service).unit),
+	"create":        typed("新增员工", (*Service).create),
+	"rename":        typed("修改员工姓名", (*Service).rename),
+	"grant":         typed("添加岗位", (*Service).grant),
+	"disable":       typed("停用账号", (*Service).disable),
+	"enable":        typed("重新启用账号", (*Service).enable),
+	"reset":         typed("重置临时密码", (*Service).reset),
+	"revoke":        typed("撤销岗位", (*Service).revoke),
+	"qualify":       typed("调整教师授课资格", (*Service).qualify),
+	"advisorAccess": typed("调整学管权限", (*Service).advisorAccess),
+	"payee":         typed("管理台登记收款对象", (*Service).payee),
+	"policy":        typed("管理台发布业务规则", (*Service).policy),
+	"commission":    typed("管理台发布签约计费规则", (*Service).commission),
 }
 
 // Direct entry is only available to an authenticated system administrator,
 // never to the local import desk with its operator-supplied display name.
 var systemOnly = map[string]operation{
-	"student":          typed((*Service).student),
-	"studentProfile":   typed((*Service).studentProfile),
-	"assignment":       typed((*Service).assignment),
-	"lesson":           typed((*Service).lesson),
-	"lessonCorrection": typed((*Service).lessonCorrection),
+	"student":          typed("管理员建立学生档案", (*Service).student),
+	"studentProfile":   typed("管理员更正学生档案", (*Service).studentProfile),
+	"assignment":       typed("管理员指派教师", (*Service).assignment),
+	"lesson":           typed("管理员登记授课", (*Service).lesson),
+	"lessonCorrection": typed("管理员更正授课记录", (*Service).lessonCorrection),
 }
 
 func decode(r io.Reader, dst any) bool {
@@ -106,19 +106,14 @@ func decode(r io.Reader, dst any) bool {
 	return d.Decode(dst) == nil && d.Decode(new(any)) == io.EOF
 }
 
-func typed[T any](apply func(*Service, context.Context, pgx.Tx, T, string) error) operation {
-	return func(s *Service, ctx context.Context, tx pgx.Tx, data json.RawMessage, reason string) error {
+func typed[T any](description string, apply func(*Service, context.Context, pgx.Tx, T, string) error) operation {
+	return func(s *Service, ctx context.Context, tx pgx.Tx, data json.RawMessage) error {
 		var in *T
 		if !decode(bytes.NewReader(data), &in) || in == nil {
 			return rejected("提交内容格式不正确")
 		}
-		return apply(s, core.WithTransaction(ctx, s.pool, tx), tx, *in, reason)
+		return apply(s, core.WithTransaction(ctx, s.pool, tx), tx, *in, description)
 	}
-}
-
-func validReason(reason string) bool {
-	return validText(reason, 128) && reason != "无" && reason != "待确认" &&
-		!strings.Contains(reason, "待核实") && !strings.Contains(reason, "示例")
 }
 
 func validText(s string, max int) bool {

@@ -127,17 +127,14 @@ func TestB0SystemAdmin(t *testing.T) {
 	}
 	b.call(t, "GET", overview+"?department=UNKNOWN", nil, nil, 404)
 	b.call(t, "GET", overview+"?department=HQ&department=X", nil, nil, 422)
-	approval := func(data fields) fields { return fields{"reason": "经核准的组织变更-001", "data": data} }
 	write := func(action string, data fields, status int) {
 		t.Helper()
-		b.call(t, "POST", admin+action, approval(data), nil, status)
+		b.call(t, "POST", admin+action, fields{"data": data}, nil, status)
 	}
 	branch := fields{"name": "教学二部", "code": "BRANCH"}
-	b.call(t, "POST", admin+"unit", approval(branch), map[string]string{"X-CSRF-Token": ""}, 403)
-	b.call(t, "POST", admin+"unit", approval(branch), map[string]string{"Origin": ""}, 403)
-	spoof := approval(branch)
-	spoof["operator"] = "伪造经办人"
-	b.call(t, "POST", admin+"unit", spoof, nil, 422)
+	b.call(t, "POST", admin+"unit", fields{"data": branch}, map[string]string{"X-CSRF-Token": ""}, 403)
+	b.call(t, "POST", admin+"unit", fields{"data": branch}, map[string]string{"Origin": ""}, 403)
+	b.call(t, "POST", admin+"unit", fields{"data": branch, "operator": "伪造经办人"}, nil, 422)
 	write("unit", branch, 204)
 	write("unit", fields{"parent": "BRANCH", "name": "设计", "code": "DESIGN"}, 204)
 	write("unit", fields{"name": "越权", "code": "FORGED", "systemAdmin": true}, 422)
@@ -219,7 +216,7 @@ func TestB0SystemAdmin(t *testing.T) {
 	for _, other := range []member{sales, ordinary} {
 		other.call(t, "GET", overview, nil, map[string]string{"X-Role": "director", "X-System-Admin": "true"}, 403)
 		other.call(t, "GET", admin+"people", nil, nil, 403)
-		other.call(t, "POST", admin+"unit", approval(branch), nil, 403)
+		other.call(t, "POST", admin+"unit", fields{"data": branch}, nil, 403)
 	}
 	_, err = db.Exec(ctx, `INSERT INTO preview_grants(admin_binding_id,target_binding_id) VALUES($1,$2)`, ordinary.grant, binding)
 	must(t, err)

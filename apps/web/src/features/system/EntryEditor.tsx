@@ -45,10 +45,7 @@ function EntryForm({ form, children, disabled, extra = {} }: {
   }}>
     <fieldset className={styles.fields} disabled={form.busy}>
       {children}
-      <div className={styles.approval}>
-        <label>经办人<input value={session.displayName} readOnly /></label>
-        <label>审批依据 / 变更原因<input name="reason" required maxLength={128} placeholder="单号或核实依据，勿填密码" /></label>
-      </div>
+      <label className={styles.operator}>经办人<input value={session.displayName} readOnly /></label>
       {form.error && <p role="alert" className={`error-panel ${styles.wide}`}>{form.error}</p>}
       <div className={styles.footer}>
         <button className="button outline" type="button" onClick={form.close}>取消</button>
@@ -71,7 +68,7 @@ function StudentFields({ staff, unit, form }: { staff: Staff[]; unit: Unit; form
     </select></label>;
   }
   return <EntryForm form={form}>
-    <p className={`${styles.note} ${styles.wide}`}>无需合同即可建档并建立服务计划。学生姓名和审批依据必填，其他信息可留空。</p>
+    <p className={`${styles.note} ${styles.wide}`}>填写学生姓名即可建档并建立服务计划，无需先签合同。同名学生请填写不同的学号。</p>
     <label>学生姓名<input name="name" required maxLength={128} /></label>
     <label>学号<input name="code" maxLength={48} pattern="\s*\S+\s*" title="学号中间不能包含空白字符" placeholder="留空自动生成，同名时必填" /></label>
     <label>专业<select name="major" value={major} onChange={e => setMajor(e.target.value)}>
@@ -281,12 +278,10 @@ export default function EntryEditor({ request, entry, unit, close, saved }: {
     return () => node.close();
   }, []);
   async function save(form: HTMLFormElement, extra: Record<string, unknown>) {
-    const values: Record<string, string> = {};
+    const fields: Record<string, string> = {};
     for (const [key, value] of new FormData(form)) {
-      if (typeof value === 'string' && value.trim()) values[key] = value.trim();
+      if (typeof value === 'string' && value.trim()) fields[key] = value.trim();
     }
-    const { reason, ...fields } = values;
-    if (!reason) { setError('请填写审批依据或变更原因。'); return; }
     const profile = entry.action === 'studentProfile' || entry.action === 'student';
     const name = profile ? fields.name : entry.action === 'lessonCorrection' ? entry.original.studentName : entry.name;
     if (!name || (!profile && !fields.content)) { setError('必填内容不能只包含空白。'); return; }
@@ -297,7 +292,7 @@ export default function EntryEditor({ request, entry, unit, close, saved }: {
     const data = { department: entry.action === 'studentProfile' ? undefined : unit.code, ...related, ...fields, ...extra };
     setError(''); setBusy(true);
     try {
-      await request(`admin/${entry.action}`, JSON.stringify({ reason, data }));
+      await request(`admin/${entry.action}`, JSON.stringify({ data }));
     } catch (cause) {
       setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : '未能确认提交结果，请先核对操作日志，不要重复提交。');
       setBusy(false); return;

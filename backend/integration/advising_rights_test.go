@@ -33,7 +33,7 @@ func TestB3AdvisingRights(t *testing.T) {
 	admin.login(t, owner, password, "")
 	command := func(action string, data fields, status int) {
 		t.Helper()
-		admin.call(t, "POST", "/system/admin/"+action, fields{"reason": "核实学管授权单", "data": data}, nil, status)
+		admin.call(t, "POST", "/system/admin/"+action, fields{"data": data}, nil, status)
 	}
 	advisor := provision(t, g, "ADVISE", "advisor")
 	colleague := provision(t, g, "ADVISE", "advisor")
@@ -84,7 +84,7 @@ func TestB3AdvisingRights(t *testing.T) {
 		p := personOf(m)
 		command("advisorAccess", fields{"id": p.ID, "version": p.Version, "binding": m.grant, "capability": capability, "enabled": enabled, "revision": revision}, status)
 	}
-	enrollment := fields{"name": "本人新生", "code": "ADV-001", "major": "STUDY", "targetSchool": "原目标", "classType": "原班型", "reason": "核对入学申请"}
+	enrollment := fields{"name": "本人新生", "code": "ADV-001", "major": "STUDY", "targetSchool": "原目标", "classType": "原班型"}
 	initial := access(advisor)
 	if initial.CanRegister || initial.CanAssign || len(initial.Majors) != 1 || initial.Majors[0].Code != "STUDY" {
 		t.Fatal("rights must default closed and majors must be binding scoped")
@@ -95,10 +95,10 @@ func TestB3AdvisingRights(t *testing.T) {
 	if a := access(advisor); !a.CanRegister || a.CanAssign {
 		t.Fatal("entry capabilities must be independent")
 	}
-	outsideEnrollment := fields{"name": "越专业新生", "major": "OTHER", "reason": "核对入学申请"}
+	outsideEnrollment := fields{"name": "越专业新生", "major": "OTHER"}
 	advisor.call(t, "POST", "/advising/enrollments", outsideEnrollment, nil, 404)
-	advisor.call(t, "POST", "/advising/enrollments", fields{"name": "不能省略指定专业", "reason": "核对入学申请"}, nil, 404)
-	forged := fields{"name": "代他人建档", "major": "STUDY", "reason": "核对入学申请", "advisorId": colleague.grant}
+	advisor.call(t, "POST", "/advising/enrollments", fields{"name": "不能省略指定专业"}, nil, 404)
+	forged := fields{"name": "代他人建档", "major": "STUDY", "advisorId": colleague.grant}
 	advisor.call(t, "POST", "/advising/enrollments", forged, nil, 422)
 	advisor.call(t, "POST", "/advising/enrollments", enrollment, map[string]string{"X-CSRF-Token": ""}, 403)
 	advisor.call(t, "POST", "/advising/enrollments", enrollment, nil, 204)
@@ -119,7 +119,7 @@ func TestB3AdvisingRights(t *testing.T) {
 	if profile.CanAssign || len(profile.Teachers) != 0 {
 		t.Fatal("teacher directory must not open without assignment authorization")
 	}
-	assignment := fields{"teacherId": teacher.grant, "kind": "paper", "content": "论文指导", "target": "完成初稿", "reason": "核对授课安排"}
+	assignment := fields{"teacherId": teacher.grant, "kind": "paper", "content": "论文指导", "target": "完成初稿"}
 	advisor.call(t, "POST", path+"/assignments", assignment, nil, 403)
 	set(advisor, "assign", true, 0, 204)
 	profile = decodeB1[administration.AdvisingProfile](t, advisor.call(t, "GET", path+"/profile", nil, nil, 200))
@@ -142,10 +142,10 @@ func TestB3AdvisingRights(t *testing.T) {
 	exec(`INSERT INTO edu_plans(lead_id,student_id,department_id,level,target_school,destination,entry_date,cohort,class_type,major_id,advisor_binding_id,service_status)
  SELECT $1,student_id,department_id,level,'其他计划目标',destination,entry_date,cohort,class_type,major_id,$3,service_status FROM edu_plans WHERE lead_id=$2`, lead.ID, plan, colleague.grant)
 	otherPath := "/advising/plans/" + lead.ID
-	edit := fields{"version": 1, "level": "硕士", "targetSchool": "新目标院校", "destination": "设计", "entryDate": "2026-09-01", "cohort": "2027届", "classType": "提高班", "reason": "核对本人负责规划"}
+	edit := fields{"version": 1, "level": "硕士", "targetSchool": "新目标院校", "destination": "设计", "entryDate": "2026-09-01", "cohort": "2027届", "classType": "提高班"}
 	advisor.call(t, "PUT", otherPath+"/profile", edit, nil, 404)
 	advisor.call(t, "POST", otherPath+"/assignments", assignment, nil, 404)
-	sensitive := fields{"version": 1, "level": "硕士", "targetSchool": "新目标院校", "destination": "设计", "entryDate": "", "cohort": "2027届", "classType": "提高班", "reason": "核对本人负责规划", "advisorId": advisor.grant}
+	sensitive := fields{"version": 1, "level": "硕士", "targetSchool": "新目标院校", "destination": "设计", "entryDate": "", "cohort": "2027届", "classType": "提高班", "advisorId": advisor.grant}
 	advisor.call(t, "PUT", path+"/profile", sensitive, nil, 422)
 	advisor.call(t, "PUT", path+"/profile", edit, nil, 204)
 	advisor.call(t, "PUT", path+"/profile", edit, nil, 409)
@@ -157,7 +157,7 @@ func TestB3AdvisingRights(t *testing.T) {
 	if a := access(advisor); a.CanRegister || a.CanAssign {
 		t.Fatal("revocation must immediately close both capabilities")
 	}
-	advisor.call(t, "POST", "/advising/enrollments", fields{"name": "撤权后新生", "major": "STUDY", "reason": "核对入学申请"}, nil, 403)
+	advisor.call(t, "POST", "/advising/enrollments", fields{"name": "撤权后新生", "major": "STUDY"}, nil, 403)
 	assignment["content"] = "另一项授课任务"
 	advisor.call(t, "POST", path+"/assignments", assignment, nil, 403)
 	profile = decodeB1[administration.AdvisingProfile](t, advisor.call(t, "GET", path+"/profile", nil, nil, 200))

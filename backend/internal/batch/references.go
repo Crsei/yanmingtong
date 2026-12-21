@@ -244,7 +244,7 @@ func (r *run) staff(role string) (core.Actor, error) {
 	return a, core.CheckActive(r.ctx, r.tx, a)
 }
 func (r *run) attach(x *row, field, purpose, parent string, a core.Actor) (string, error) {
-	id, f, err := r.objects.PrepareImport(r.ctx, r.tx, a, purpose, parent, path.Base(x.get(field)), x.Files[field])
+	id, f, err := r.objects.PrepareImport(r.ctx, r.tx, a, a.DepartmentID, purpose, parent, path.Base(x.get(field)), x.Files[field])
 	if err != nil {
 		return "", &rowError{x.issue(field, message(err)), err}
 	}

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/go-chi/chi/v5"
@@ -49,6 +50,7 @@ type server struct {
 	origin      string
 	local       bool
 	spec        *openapi3.T
+	importing   atomic.Bool
 }
 
 type requestKey struct{}
@@ -229,7 +231,17 @@ func (s *server) guard(next http.Handler) http.Handler {
 			writeError(w, r, err)
 			return
 		}
-		if op.RequestBody != nil {
+		if path == "/system/imports" {
+			if err := acceptImport(w, r); err != nil {
+				writeError(w, r, err)
+				return
+			}
+			if !s.importing.CompareAndSwap(false, true) {
+				writeError(w, r, core.Fail(409, "busy", "另一批数据正在处理，请稍后再试。"))
+				return
+			}
+			defer s.importing.Store(false)
+		} else if op.RequestBody != nil {
 			schema := op.RequestBody.Value.Content.Get("application/json").Schema.Value
 			limit := int64(jsonLimit)
 			if callback {

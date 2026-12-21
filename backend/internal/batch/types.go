@@ -1,5 +1,5 @@
-// Package batch implements the offline, operator-only workbook import. The HTTP
-// business API and preview bindings never receive an import capability.
+// Package batch implements the operator-only migration desk and the bounded
+// XLSX reader shared with the system administrator's direct-entry import.
 package batch
 
 import (

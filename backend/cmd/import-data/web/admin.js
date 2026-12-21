@@ -107,12 +107,11 @@ export function createAdmin({ request, root, actor }) {
     const grid = box('columns');
     body.append(node('h2',title),node('p',help,'admin-note'),grid);
     const get = setup(grid,body);
-    const approval=box('columns admin-approval');
-    field(approval,'经办人','operator',actor
+    const operatorRow=box('admin-operator');
+    field(operatorRow,'经办人','operator',actor
       ? {value:actor.displayName,readOnly:true}
       : {maxLength:64,value:operator,placeholder:'记录在操作日志'});
-    field(approval,'审批依据 / 变更原因','reason',{maxLength:128,placeholder:'单号或核实依据，勿填密码'});
-    body.append(approval,error,box('admin-line admin-footer',cancel,submit));
+    body.append(operatorRow,error,box('admin-line admin-footer',cancel,submit));
     form.append(body); modal.append(form); root.append(modal);
     modal.onclose=()=>modal.remove();
     modal.oncancel=e=>{ if (body.disabled) e.preventDefault(); };
@@ -120,11 +119,11 @@ export function createAdmin({ request, root, actor }) {
       e.preventDefault(); if (body.disabled) return;
       error.textContent='';
       const values = Object.fromEntries(new FormData(form));
-      const {operator:who,reason,...fields} = values;
+      const {operator:who,...fields} = values;
       try {
         const data=get(fields);
         body.disabled=true; submit.textContent='正在提交…';
-        await request('admin/'+route, JSON.stringify(actor ? {reason,data} : {operator:who,reason,data}));
+        await request('admin/'+route, JSON.stringify(actor ? {data} : {operator:who,data}));
         if (!modal.isConnected) return;
         if (!actor) operator=who.trim();
         modal.close();
@@ -311,7 +310,7 @@ export function createAdmin({ request, root, actor }) {
     const who=x.actor || x.operator || x.database;
     const changes=Object.entries(x.changes ?? {}).map(([key,v])=>[changedFields[key] || key, v===true?'已变更':v.map(value=>value ?? '无').join(' → ')]);
     const values = facts({'日志编号':x.id,'发生时间':time(x.time),'业务操作人':x.actor,'业务账号':x.account,'部门':x.department,'岗位':roles[x.role],'身份编号':x.binding,
-      '登记经办人':x.operator,'数据库主体':x.database,'操作代码':x.action,'对象':x.type,'对象编号':x.object,'版本':x.version,'变更摘要':x.summary,'原因或依据':x.reason});
+      '登记经办人':x.operator,'数据库主体':x.database,'操作代码':x.action,'对象':x.type,'对象编号':x.object,'版本':x.version,'变更摘要':x.summary,'操作说明':x.reason});
     const record=detail(events[x.action] || x.action,values);
     if (changes.length) record.append(table(['变更字段','变更内容'],changes));
     return [time(x.time),who,record,x.summary || x.reason];
@@ -350,7 +349,7 @@ export function createAdmin({ request, root, actor }) {
     const rows=items.slice(0,30);
     if (!items.length) content.append(node('p',people?'没有符合条件的账号。':'没有符合条件的操作记录。','admin-empty'));
     else if (people) content.append(...rows.map(person));
-    else content.append(node('p','按本机日期查询，展开操作查看对象、身份、版本和变更依据。'),table(['时间','操作人','操作 / 详情','摘要或原因'],rows.map(auditRow)));
+    else content.append(node('p','按本机日期查询，展开操作查看对象、身份、版本和操作说明。'),table(['时间','操作人','操作 / 详情','摘要或说明'],rows.map(auditRow)));
     const prev=button('上一页',()=>{page--;reload();}); prev.disabled=!page;
     const next=button('下一页',()=>{if(!people)cursors[page+1]=rows.at(-1).id;page++;reload();});next.disabled=items.length<=30;
     content.append(box('pager',prev,node('span',`第 ${page+1} 页`),next));

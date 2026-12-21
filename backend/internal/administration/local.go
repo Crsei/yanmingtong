@@ -38,7 +38,6 @@ func RegisterLocal(api *http.ServeMux, pool *pgxpool.Pool) {
 		api.HandleFunc("POST /private/admin/"+command, func(w http.ResponseWriter, r *http.Request) {
 			var msg struct {
 				Operator string          `json:"operator"`
-				Reason   string          `json:"reason"`
 				Data     json.RawMessage `json:"data"`
 			}
 			kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -47,9 +46,8 @@ func RegisterLocal(api *http.ServeMux, pool *pgxpool.Pool) {
 				return
 			}
 			msg.Operator = strings.TrimSpace(msg.Operator)
-			msg.Reason = strings.TrimSpace(msg.Reason)
-			if !validText(msg.Operator, 64) || !validReason(msg.Reason) {
-				localError(w, rejected("请填写真实经办人和已核实的审批依据。"))
+			if !validText(msg.Operator, 64) {
+				localError(w, rejected("请填写真实经办人。"))
 				return
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -58,7 +56,7 @@ func RegisterLocal(api *http.ServeMux, pool *pgxpool.Pool) {
 				if _, err := tx.Exec(ctx, `SELECT set_config('ymt.operator_name',$1,true)`, msg.Operator); err != nil {
 					return err
 				}
-				return apply(s, ctx, tx, msg.Data, msg.Reason)
+				return apply(s, ctx, tx, msg.Data)
 			})
 			if err != nil {
 				localError(w, problem(err))

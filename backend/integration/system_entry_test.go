@@ -68,7 +68,7 @@ func TestB0SystemEntry(t *testing.T) {
 	b.login(t, owner, first, "")
 	b.call(t, "POST", "/me/password", fields{"oldPassword": first, "newPassword": password}, nil, 204)
 	b.login(t, owner, password, "")
-	body := func(data fields) fields { return fields{"reason": "核对教务台账", "data": data} }
+	body := func(data fields) fields { return fields{"data": data} }
 	write := func(action string, data fields, status int) {
 		t.Helper()
 		b.call(t, "POST", admin+action, body(data), nil, status)

@@ -32,13 +32,16 @@ func ValidateImport(name string, data []byte) error {
 	return nil
 }
 
-func (s *Service) PrepareImport(ctx context.Context, tx pgx.Tx, a core.Actor, purpose, parent, name string, data []byte) (string, ImportFile, error) {
+func (s *Service) PrepareImport(ctx context.Context, tx pgx.Tx, a core.Actor, department, purpose, parent, name string, data []byte) (string, ImportFile, error) {
 	var file ImportFile
+	if department != a.DepartmentID && purpose != lessonEvidencePurpose {
+		return "", file, notFound()
+	}
 	if err := ValidateImport(name, data); err != nil {
 		return "", file, err
 	}
 	file.mime = http.DetectContentType(data)
-	f := File{DepartmentID: a.DepartmentID, Filename: name, Size: int64(len(data)), ContentType: file.mime}
+	f := File{DepartmentID: department, Filename: name, Size: int64(len(data)), ContentType: file.mime}
 	sum := sha256.Sum256(data)
 	key := "batch:" + uuid.NewString()
 	digest, err := validateIntent(f, hex.EncodeToString(sum[:]), key)
@@ -48,7 +51,7 @@ func (s *Service) PrepareImport(ctx context.Context, tx pgx.Tx, a core.Actor, pu
 	if err = core.CheckActive(ctx, tx, a); err != nil {
 		return "", file, err
 	}
-	t := uploadTarget{purpose: purpose}
+	t := uploadTarget{purpose: purpose, departmentID: department}
 	if purpose == originalPurpose {
 		if err = requireSales(a); err != nil {
 			return "", file, err
@@ -63,7 +66,12 @@ func (s *Service) PrepareImport(ctx context.Context, tx pgx.Tx, a core.Actor, pu
 		}
 	} else {
 		t.resourceID = parent
-		if err = authorizeWorkflowWrite(ctx, tx, a, t); err != nil {
+		if purpose == lessonEvidencePurpose {
+			err = lockLessonEvidence(ctx, tx, a, t)
+		} else {
+			err = authorizeWorkflowWrite(ctx, tx, a, t)
+		}
+		if err != nil {
 			return "", file, err
 		}
 	}
@@ -72,7 +80,7 @@ func (s *Service) PrepareImport(ctx context.Context, tx pgx.Tx, a core.Actor, pu
  VALUES($1,$2,$3,$4) RETURNING id)
  INSERT INTO private_files(id,requested_department_id,verified_department_id,filename,content_type,byte_size,sha256,purpose,lead_id,workflow_resource_id)
  SELECT id,$5,$5,$6,$7,$8,$9,$10,NULLIF($11::text,'')::uuid,NULLIF($12::text,'')::uuid FROM k RETURNING id::text,storage_id::text`,
-		a.UserID, a.BindingID, key, requestDigest(f, digest, t), a.DepartmentID, name, f.ContentType, f.Size, digest, purpose, t.leadID, t.resourceID).Scan(&f.ID, &file.storageID)
+		a.UserID, a.BindingID, key, requestDigest(f, digest, t), department, name, f.ContentType, f.Size, digest, purpose, t.leadID, t.resourceID).Scan(&f.ID, &file.storageID)
 	if err != nil {
 		return "", file, err
 	}

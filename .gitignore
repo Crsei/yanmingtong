@@ -22,3 +22,5 @@ figma-export/
 **/__pycache__/
 *.xlsx
 *.xls
+!/apps/web/public/templates/manager-import.xlsx
+!/apps/web/public/templates/manager-example.xlsx

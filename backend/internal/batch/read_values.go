@@ -225,6 +225,20 @@ func (w *workbookReader) value(col columnSpec, c xlsxCell) (string, string) {
 		return digits, ""
 	}
 	switch col.kind {
+	case "entryDate":
+		if !native {
+			c.value = strings.ReplaceAll(v, ".", "-")
+		}
+		return w.calendar("date", c)
+	case "clock":
+		return entryClock(v, native)
+	case "yuan":
+		if rest, ok := strings.CutPrefix(v, "￥"); ok {
+			v = rest
+		} else {
+			v = strings.TrimPrefix(v, "¥")
+		}
+		return workbookAmount("money", strings.TrimSpace(v), native)
 	case "date", "time", "month":
 		return w.calendar(col.kind, c)
 	case "money", "positive", "unitprice", "units", "rate":

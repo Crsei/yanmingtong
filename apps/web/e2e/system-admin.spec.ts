@@ -106,7 +106,7 @@ async function directEntry(page: Page, advisorPassword: string) {
   const save = async (title: string, action: string) => {
     const modal = dialog(title);
     await expect(modal.getByLabel('经办人')).toHaveValue('首位管理员');
-    await modal.getByLabel('审批依据 / 变更原因').fill('按已核对的业务资料登记');
+    await expect(modal.getByLabel(/审批依据|变更原因/)).toHaveCount(0);
     const result = page.waitForResponse(r => r.url().endsWith('/system/admin/' + action) && r.request().method() === 'POST');
     await modal.getByRole('button', { name: '确认提交' }).click();
     expect((await result).status()).toBe(204);
@@ -249,6 +249,63 @@ async function directEntry(page: Page, advisorPassword: string) {
   await expect(row).toContainText('课时费 ¥196.67');
 }
 
+async function importExample(page: Page) {
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const heading = (name: string) => page.getByRole('heading', { name, exact: true });
+  const download = async (name: string) => {
+    const file = page.waitForEvent('download');
+    await page.getByRole('link', { name, exact: true }).click();
+    const download = await file;
+    const target = test.info().outputPath(download.suggestedFilename());
+    await download.saveAs(target);
+    return target;
+  };
+  const workbook = page.getByLabel('Excel 工作簿', { exact: true });
+  await button('批量导入').click();
+  await portalPhoto(page, 'import-start');
+  await workbook.setInputFiles(await download('下载 Excel 模板'));
+  await button('开始预检').click();
+  await expect(page.getByRole('alert')).toContainText('第 5 行');
+  const example = await download('下载示例');
+  await workbook.setInputFiles(example);
+  await button('开始预检').click();
+  await expect(page.getByRole('alert')).toContainText('01.png');
+  await expect(button('确认导入')).toBeDisabled();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(page.getByRole('alert')).toContainText('04.png');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await portalPhoto(page, 'import-issues-narrow');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('radio', { name: '仅导入名单' }).check();
+  await button('开始预检').click();
+  await expect(heading('预检通过')).toBeVisible();
+  await expect(page.getByLabel('逐行预览')).toContainText('示例学生甲');
+  await expect(page.getByLabel('各表统计')).not.toContainText('授课');
+  await portalPhoto(page, 'import-preview');
+  await button('确认导入').click();
+  await expect(heading('导入成功')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('status')).toContainText('新增 21 条');
+  await button('继续导入').click();
+  await workbook.setInputFiles(example);
+  const images = [];
+  for (const [i, label] of ['下载 Excel 模板', '下载示例', '全部数据', '仅导入名单'].entries()) {
+    images.push({ name: `0${i+1}.png`, mimeType: 'image/png', buffer: await page.getByText(label, { exact: true }).screenshot() });
+  }
+  await page.getByLabel('授课附件', { exact: true }).setInputFiles(images);
+  await button('开始预检').click();
+  await expect(heading('预检通过')).toBeVisible();
+  await expect(page.getByLabel('各表统计')).toContainText('授课');
+  await expect(page.getByText(/待新增 4 条，跳过 21 条/)).toBeVisible();
+  await button('移除 04.png').click();
+  await expect(button('确认导入')).toBeDisabled();
+  await page.getByLabel('授课附件', { exact: true }).setInputFiles(images);
+  await button('开始预检').click();
+  await expect(heading('预检通过')).toBeVisible();
+  await button('确认导入').click();
+  await expect(heading('导入成功')).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('新增 4 条，跳过 21 条');
+  await portalPhoto(page, 'import-success');
+}
 // The launcher issues a real code on a disposable PTY. Never capture a filled secret field.
 test('@portal-admin 空库初始化、分部建号、密码重置、规则发布和普通负责人隔离', async ({ page }) => {
   test.setTimeout(140_000);
@@ -285,10 +342,10 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     await expect(page.getByRole('status').filter({ hasText: '密码已修改' })).toBeVisible();
   };
   const dialog = page.getByRole('dialog');
-  const save = async (reason: string) => {
+  const save = async () => {
     await expect(dialog.getByLabel('经办人')).toHaveValue('首位管理员');
     await expect(dialog.getByLabel('经办人')).not.toBeEditable();
-    await dialog.getByLabel('审批依据 / 变更原因').fill(reason);
+    await expect(dialog.getByLabel(/审批依据|变更原因/)).toHaveCount(0);
     const posted = page.waitForResponse(r => r.url().includes('/api/v1/system/admin/') && r.request().method() === 'POST');
     await dialog.getByRole('button', { name: '确认提交' }).click();
     expect((await posted).status()).toBe(204);
@@ -343,7 +400,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await button('新建部门').click();
   await dialog.getByLabel('部门编码').fill('BRANCH');
   await dialog.getByLabel('部门名称').fill('教学分部');
-  await save('组织架构核准单');
+  await save();
   await expect(page.getByText('教学分部', { exact: true })).toBeVisible();
   await button('员工与权限').click();
   const summary = (name: string) => page.locator('.admin-person > summary').filter({ hasText: name });
@@ -357,14 +414,14 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await dialog.getByRole('combobox', { name: '岗位', exact: true }).selectOption('director');
   await secret(page, '临时密码', staff);
   await secret(page, '再次输入临时密码', staff);
-  await save('新员工入职审批');
+  await save();
   await summary('分部负责人').click();
   await expect(button('添加岗位')).toBeVisible();
   await portalPhoto(page, 'admin-people');
   await button('重置密码').click();
   await secret(page, '临时密码', reset);
   await secret(page, '再次输入临时密码', reset);
-  await save('核验身份后重置');
+  await save();
   await button('业务规则').click();
   await page.getByLabel('选择部门').selectOption('BRANCH');
   await button('发布教务统计').click();
@@ -372,7 +429,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await dialog.getByLabel('临期自然日').fill('3');
   await dialog.getByLabel('进行中状态集').fill('open');
   await dialog.getByLabel('已完成状态集').fill('done');
-  await save('分部教务核准单');
+  await save();
   await expect(page.getByText('1 版', { exact: true })).toBeVisible();
   await portalPhoto(page, 'admin-rules');
   await button('部门概览').click();
@@ -392,6 +449,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await expect(access.getByText('system.overview', { exact: true })).toBeVisible();
   await portalPhoto(page, 'admin-audit');
   await previewWorkspaces(page);
+  await test.step('下载模板，缺凭证先导名单，再补交课次', () => importExample(page));
   await link('本部门工作台').click();
   await link('系统管理').click();
   await expect(heading('系统管理')).toBeVisible();
@@ -443,7 +501,6 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     const form = page.getByRole('form', { name: '新增学生档案' });
     await form.getByLabel('学生姓名').fill('本人新增学生');
     await form.getByLabel('所属专业').selectOption('ART');
-    await form.getByLabel('建档依据').fill('新生确认单');
     await portalPhoto(page, 'advisor-enroll');
     await button('确认建档').click();
     const student = page.getByRole('row').filter({ hasText: '本人新增学生' });
@@ -451,7 +508,6 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     await page.getByText('完善升学档案', { exact: true }).click();
     const profile = page.getByRole('form', { name: '完善升学档案' });
     await profile.getByLabel('目标院校').fill('核对后目标院校');
-    await profile.getByLabel('修改依据').fill('学生书面确认');
     await button('保存升学档案').click();
     await expect(dialog.getByText('核对后目标院校 / 未填写', { exact: true })).toBeVisible();
     await button('交付进度').click();
@@ -460,7 +516,6 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     await assign.getByLabel('交付类别').selectOption('paper');
     await assign.getByLabel('负责老师').selectOption({ label: '测试教师' });
     await assign.getByLabel('交付内容').fill('新生论文指导');
-    await assign.getByLabel('派师依据').fill('教学安排确认');
     await portalPhoto(page, 'advisor-assign');
     await button('确认新增派师').click();
     await expect(dialog.getByRole('row').filter({ hasText: '新生论文指导' })).toBeVisible();

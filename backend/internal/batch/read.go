@@ -44,14 +44,17 @@ var templates = func() workbookSchema {
 		panic(err)
 	}
 	for i := range schema.Sheets {
-		s := &schema.Sheets[i]
-		for _, field := range strings.Split(s.Columns, "|") {
-			header, kind, _ := strings.Cut(field, ":")
-			s.fields = append(s.fields, columnSpec{header, strings.TrimLeft(header, "*△"), kind})
-		}
+		schema.Sheets[i].parseColumns()
 	}
 	return schema
 }()
+
+func (s *sheetSpec) parseColumns() {
+	for _, field := range strings.Split(s.Columns, "|") {
+		header, kind, _ := strings.Cut(field, ":")
+		s.fields = append(s.fields, columnSpec{header, strings.TrimLeft(header, "*△"), kind})
+	}
+}
 
 const (
 	coverSheet    = "填写说明"
@@ -390,6 +393,9 @@ func (w *workbookReader) cover(line int, cells []xlsxCell) {
 }
 
 func (w *workbookReader) data(s sheetSpec, line int, cells []xlsxCell) error {
+	if s.Book == entryBook && (line > 504 || len(w.Rows) >= 500) {
+		return errors.New("请从第 5 至 504 行填写，整份工作簿最多 500 条数据，请分批提交")
+	}
 	if len(w.Rows) >= 50000 {
 		return errors.New("每批最多 50000 行，请分批提交")
 	}

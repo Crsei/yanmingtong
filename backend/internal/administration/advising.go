@@ -88,7 +88,6 @@ type AdvisingEnrollmentInput struct {
 	Major        string `json:"major"`
 	ClassType    string `json:"classType"`
 	TargetSchool string `json:"targetSchool"`
-	Reason       string `json:"reason"`
 }
 type AdvisingAssignmentInput struct {
 	TeacherID string `json:"teacherId"`
@@ -96,7 +95,6 @@ type AdvisingAssignmentInput struct {
 	Content   string `json:"content"`
 	Target    string `json:"target"`
 	Deadline  string `json:"deadline"`
-	Reason    string `json:"reason"`
 }
 type AdvisingProfileInput struct {
 	Version      int64  `json:"version"`
@@ -106,7 +104,6 @@ type AdvisingProfileInput struct {
 	EntryDate    string `json:"entryDate"`
 	Cohort       string `json:"cohort"`
 	ClassType    string `json:"classType"`
-	Reason       string `json:"reason"`
 }
 type AdvisingTeacher struct {
 	ID    string   `json:"id"`
@@ -182,9 +179,6 @@ func RegisterAdvisee(ctx context.Context, store *domain.Store, a core.Actor, in 
 		if err = requireAdvisingRight(ctx, tx, a, "register"); err != nil {
 			return struct{}{}, err
 		}
-		if !validReason(strings.TrimSpace(in.Reason)) {
-			return struct{}{}, rejected("请填写已核实的建档依据。")
-		}
 		var major string
 		err = tx.QueryRow(ctx, `SELECT coalesce(m.code,'') FROM edu_entry_bindings b
  LEFT JOIN majors m ON m.department_id=b.department_id AND m.code=$2
@@ -192,7 +186,7 @@ func RegisterAdvisee(ctx context.Context, store *domain.Store, a core.Actor, in 
 		if err != nil {
 			return struct{}{}, err
 		}
-		return struct{}{}, registerStudent(ctx, tx, studentInput{Department: dept, Name: in.Name, Code: in.Code, Major: major, AdvisorID: a.BindingID, ClassType: in.ClassType, TargetSchool: in.TargetSchool}, strings.TrimSpace(in.Reason), a, "advising.student.create")
+		return struct{}{}, registerStudent(ctx, tx, studentInput{Department: dept, Name: in.Name, Code: in.Code, Major: major, AdvisorID: a.BindingID, ClassType: in.ClassType, TargetSchool: in.TargetSchool}, "学管建立学生档案", a, "advising.student.create")
 	})
 	if err != nil {
 		return problem(err)
@@ -212,10 +206,7 @@ func AssignAdvisee(ctx context.Context, store *domain.Store, a core.Actor, id st
 		if err != nil {
 			return struct{}{}, err
 		}
-		if !validReason(strings.TrimSpace(in.Reason)) {
-			return struct{}{}, rejected("请填写已核实的派师依据。")
-		}
-		_, err = assignDeliveryAs(ctx, tx, assignmentInput{Department: dept, StudentID: student, PlanID: id, TeacherID: in.TeacherID, Kind: in.Kind, Content: in.Content, Target: in.Target, Deadline: in.Deadline}, strings.TrimSpace(in.Reason), a, "advising.assignment.create")
+		_, err = assignDeliveryAs(ctx, tx, assignmentInput{Department: dept, StudentID: student, PlanID: id, TeacherID: in.TeacherID, Kind: in.Kind, Content: in.Content, Target: in.Target, Deadline: in.Deadline}, "学管新增派师", a, "advising.assignment.create")
 		return struct{}{}, err
 	})
 	if err != nil {
@@ -294,10 +285,7 @@ func UpdateAdvisingProfile(ctx context.Context, store *domain.Store, a core.Acto
 		if _, err := advisingPlan(ctx, tx, a, id); err != nil {
 			return struct{}{}, err
 		}
-		if !validReason(strings.TrimSpace(in.Reason)) {
-			return struct{}{}, rejected("请填写档案修改依据。")
-		}
-		return struct{}{}, updateAdvisingProfile(ctx, tx, id, in, a, strings.TrimSpace(in.Reason), "advising.profile.update")
+		return struct{}{}, updateAdvisingProfile(ctx, tx, id, in, a, "学管完善升学档案", "advising.profile.update")
 	})
 	if err != nil {
 		return problem(err)

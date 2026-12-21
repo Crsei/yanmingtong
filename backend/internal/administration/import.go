@@ -1,0 +1,203 @@
+package administration
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"yanmingtong/backend/internal/batch"
+	"yanmingtong/backend/internal/core"
+	"yanmingtong/backend/internal/files"
+	"yanmingtong/backend/internal/identity"
+)
+
+type ImportInput struct {
+	Workbook      []byte
+	Attachments   map[string][]byte
+	Scope, Digest string
+}
+
+type importChange struct {
+	Sheet   string `json:"sheet"`
+	Row     int    `json:"row"`
+	Summary string `json:"summary"`
+	Skipped bool   `json:"skipped"`
+}
+
+type ImportResult struct {
+	Created int            `json:"created"`
+	Skipped int            `json:"skipped"`
+	Rows    []importChange `json:"rows"`
+	Issues  []batch.Issue  `json:"issues"`
+	Digest  string         `json:"digest,omitempty"`
+	BatchID string         `json:"batchId,omitempty"`
+}
+
+const importReason = "超级管理员批量导入"
+
+type importRun struct {
+	*Service
+	ctx         context.Context
+	tx          pgx.Tx
+	actor       core.Actor
+	objects     *files.Service
+	input       ImportInput
+	uploads     []files.ImportFile
+	checksums   map[string][32]byte
+	newAccounts int
+	// Bind existing assignments to the preview, but never compare the random
+	// UUIDs generated for brand new rows in a rollback-only transaction.
+	resolved []string
+	created  map[string]bool
+	field    string
+}
+
+func (r *importRun) remember(ids ...string) {
+	for _, id := range ids {
+		if id != "" && !r.created[id] {
+			r.resolved = append(r.resolved, id)
+		}
+	}
+}
+
+// The server holds no pending upload. The receipt covers the authenticated
+// session, exact input and the resolved change set, including skipped rows.
+func (r *importRun) receipt(session identity.Session, expires int64, plan string) string {
+	mac := hmac.New(sha256.New, r.importKey[:])
+	enc := json.NewEncoder(mac)
+	enc.Encode(session.Actor.BindingID)
+	enc.Encode(session.CSRFToken)
+	enc.Encode(r.input.Scope)
+	enc.Encode(sha256.Sum256(r.input.Workbook))
+	enc.Encode(r.checksums)
+	enc.Encode(expires)
+	enc.Encode(plan)
+	return fmt.Sprintf("%d.%s.%x", expires, plan, mac.Sum(nil))
+}
+
+func (s *Service) Import(ctx context.Context, session identity.Session, objects *files.Service, input ImportInput) (ImportResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	r := &importRun{Service: s, actor: session.Actor, objects: objects, input: input, created: map[string]bool{}, checksums: make(map[string][32]byte, len(input.Attachments))}
+	for name, data := range input.Attachments {
+		r.checksums[name] = sha256.Sum256(data)
+	}
+	stalePreview := core.Fail(409, "stale_preview", "预检已过期或文件、导入范围、人员归属已变化，请重新预检。")
+	var expected string
+	var expires int64
+	if input.Digest != "" {
+		stamp, rest, _ := strings.Cut(input.Digest, ".")
+		expected, _, _ = strings.Cut(rest, ".")
+		expires, _ = strconv.ParseInt(stamp, 10, 64)
+		if expires <= time.Now().Unix() || !hmac.Equal([]byte(input.Digest), []byte(r.receipt(session, expires, expected))) {
+			return ImportResult{}, stalePreview
+		}
+	}
+	rows, issues := batch.ReadEntries(input.Workbook, input.Scope == "roster")
+	if len(issues) == 0 {
+		issues = r.checkRows(rows)
+	}
+	if len(issues) != 0 {
+		return ImportResult{Rows: []importChange{}, Issues: issues}, nil
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer stop()
+		_ = tx.Rollback(cleanup)
+	}()
+	if err := s.authorizeCommand(ctx, tx, session); err != nil {
+		return ImportResult{}, err
+	}
+	var available bool
+	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(1731953502,23)`).Scan(&available); err != nil {
+		return ImportResult{}, err
+	}
+	if !available {
+		return ImportResult{}, core.Fail(409, "busy", "另一批数据正在处理，请稍后再试。")
+	}
+	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '10s'`); err != nil {
+		return ImportResult{}, err
+	}
+	r.tx = tx
+	r.ctx = files.WithSystemAuthorization(core.WithTransaction(ctx, s.pool, tx), func(ctx context.Context, tx pgx.Tx) error {
+		return s.auth.AuthorizeSystem(ctx, tx, session)
+	})
+	result := ImportResult{Rows: make([]importChange, 0, len(rows)), Issues: []batch.Issue{}}
+	for _, row := range rows {
+		r.field = ""
+		summary, skipped, err := r.apply(row)
+		if err != nil {
+			p := problem(err)
+			if p.Status != 422 && p.Status != 409 && p.Status != 404 {
+				return ImportResult{}, p
+			}
+			return ImportResult{Rows: []importChange{}, Issues: []batch.Issue{{Sheet: row.Sheet, Row: row.Line, Field: r.field, Message: p.Message}}}, nil
+		}
+		result.Rows = append(result.Rows, importChange{row.Sheet, row.Line, summary, skipped})
+		if skipped {
+			result.Skipped++
+		} else {
+			result.Created++
+		}
+	}
+	if _, err := tx.Exec(ctx, `SET CONSTRAINTS ALL IMMEDIATE`); err != nil {
+		return ImportResult{}, problem(err)
+	}
+	plan := sha256.New()
+	enc := json.NewEncoder(plan)
+	enc.Encode(result.Rows)
+	enc.Encode(r.resolved)
+	actual := hex.EncodeToString(plan.Sum(nil))
+	if input.Digest == "" {
+		if result.Created > 0 {
+			result.Digest = r.receipt(session, time.Now().Add(15*time.Minute).Unix(), actual)
+		}
+		return result, nil
+	}
+	if expires <= time.Now().Unix() || expected != actual {
+		return ImportResult{}, stalePreview
+	}
+	result.BatchID = uuid.NewString()
+	summary := fmt.Sprintf("批量导入 · 新增 %d 行 · 跳过 %d 行 · %s", result.Created, result.Skipped, result.BatchID)
+	if err := summarize(ctx, tx, summary); err != nil {
+		return ImportResult{}, err
+	}
+	if err := core.Audit(ctx, tx, session.Actor, "batch.import", "system_import", result.BatchID, importReason, 1); err != nil {
+		return ImportResult{}, err
+	}
+	if err := objects.StoreImports(ctx, tx, r.uploads); err != nil {
+		return ImportResult{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ImportResult{}, core.Fail(503, "unknown_commit", "未能确认结果，请先查询操作日志，再用原表原编号预检。")
+	}
+	return result, nil
+}
+
+func (r *importRun) apply(row batch.EntryRow) (string, bool, error) {
+	v := row.Fields
+	switch row.Sheet {
+	case "部门与专业":
+		return r.unitRow(v)
+	case "员工":
+		return r.employeeRow(v)
+	case "学生":
+		return r.studentRow(v)
+	case "授课":
+		return r.lessonRow(v)
+	}
+	return "", false, rejected("无法识别工作表。")
+}

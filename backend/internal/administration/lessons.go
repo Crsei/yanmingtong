@@ -18,6 +18,7 @@ type lessonInput struct {
 	teaching.LessonInput
 	Department, StudentID, PlanID, TeacherID, DeliveryID string
 	HourlyRate, Fee                                      string
+	source                                               *lessonImport
 }
 
 type lessonCorrectionInput struct {
@@ -58,6 +59,12 @@ func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original
 		WHERE d.code=$1 AND p.student_id=$2 AND p.lead_id=$3 FOR UPDATE OF p`, in.Department, in.StudentID, in.PlanID).Scan(&dept)
 	if err != nil {
 		return err
+	}
+	if in.source != nil {
+		in.DeliveryID, err = in.source.findTask(ctx, tx, in, kind)
+		if err != nil {
+			return err
+		}
 	}
 	if in.DeliveryID == "" {
 		in.DeliveryID, err = assignDelivery(ctx, tx, assignmentInput{Department: in.Department, StudentID: in.StudentID, PlanID: in.PlanID,
@@ -102,6 +109,12 @@ func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original
 	}
 	action := "system.lesson"
 	summary := in.Department + " · " + in.OccurredOn + " · " + in.Category + " · " + strconv.Itoa(in.Minutes) + " 分钟"
+	if in.source != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO edu_lesson_imports(department_id,reference,digest,lesson_id) VALUES($1,$2,$3,$4)`, dept, in.source.reference, in.source.digest[:], lesson); err != nil {
+			return err
+		}
+		summary += " · 课次编号 " + in.source.reference
+	}
 	if original != "" {
 		_, err = tx.Exec(ctx, `INSERT INTO edu_lesson_corrections(original_id,replacement_id,binding_id,reason) VALUES($1,$2,current_setting('ymt.system_binding')::uuid,$3)`, original, lesson, reason)
 		if err != nil {
