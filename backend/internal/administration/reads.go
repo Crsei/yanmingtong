@@ -36,7 +36,8 @@ const peopleQuery = `WITH page AS (
  'payees',ARRAY(SELECT json_build_object('department',d.code,'kind',f.kind) FROM fin_payees f JOIN departments d ON d.id=f.department_id WHERE f.user_id=p.id ORDER BY d.code,f.kind),
  'bindings',ARRAY(SELECT json_build_object('id',b.id,'role',b.role,'title',b.title,'department',d.code,'departmentName',d.name,'major',m.name,
  'from',b.valid_from,'until',b.valid_until,'state',CASE WHEN b.valid_until<=statement_timestamp() THEN 'expired' WHEN b.valid_from>statement_timestamp() THEN 'planned' ELSE 'current' END,
- 'qualifications',ARRAY(SELECT json_build_object('kind',kind,'revision',revision,'enabled',enabled) FROM edu_teacher_eligibility WHERE binding_id=b.id ORDER BY kind))
+ 'qualifications',ARRAY(SELECT json_build_object('kind',kind,'revision',revision,'enabled',enabled) FROM edu_teacher_eligibility WHERE binding_id=b.id ORDER BY kind),
+ 'advisorAccess',ARRAY(SELECT json_build_object('capability',capability,'revision',revision,'enabled',enabled) FROM edu_advisor_access WHERE binding_id=b.id ORDER BY capability))
  FROM role_bindings b JOIN departments d ON d.id=b.department_id LEFT JOIN majors m ON m.id=b.major_id WHERE b.user_id=p.id
  ORDER BY b.valid_until DESC NULLS FIRST,d.code,b.role,b.valid_from DESC)) FROM page p ORDER BY p.created_at DESC,p.id`
 

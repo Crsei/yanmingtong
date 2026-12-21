@@ -83,7 +83,7 @@
 .teacher-inspect .teacher-snapshots .teacher-entries article + article { margin-top: 0; }
 .teacher-inspect .teacher-snapshots .teach-files li { min-height: 46px; padding: 6px 12px; background: #eff6ff; }
 
-/* The active delivery and its linked lessons scroll independently. */
+/* The active delivery and its lesson history scroll independently. */
 .teacher-detail .teacher-student { min-height: 140px; padding: 18px 34px; color: #172e28; }
 .teacher-student .panel-heading { justify-content: flex-start; gap: 10px 34px; margin-bottom: 15px; color: #5d6a68; font-size: 13px; }
 .teacher-student .panel-heading h2 { font-size: 24px; color: #172e28; }
@@ -91,7 +91,7 @@
 .teacher-student .panel-heading > :last-child { margin-left: auto; }
 .teacher-detail .teacher-student .biz-facts { grid-template-columns: 1fr 1.15fr 2fr; margin: 0; }
 .teacher-detail .teacher-student dd { font-size: 15px; margin-top: 6px; }
-.teacher-detail .teach-split { grid-template-columns: minmax(0, 1.09fr) minmax(0, 1fr); gap: 34px; margin-top: 17px; }
+.teacher-detail .teach-split { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 24px; margin-top: 17px; }
 .teacher-detail .teacher-records { display: flex; flex-direction: column; min-height: 503px; padding: 21px 20px 23px; color: #172e28; }
 .teacher-detail .teacher-records:first-child { padding-inline: 26px 18px; }
 .teacher-records .panel-heading h2, .teacher-records .teach-dialog > header h2 { font-size: 18px; }
@@ -111,9 +111,30 @@
 .teacher-assignment > dl dd { margin: 0; font-size: 14px; }
 .teacher-records > footer { display: flex; align-items: center; gap: 12px; margin-top: auto; padding-top: 12px; font-size: 12px; color: var(--teach-muted); }
 .teacher-records > footer button { flex: none; margin-left: auto; min-width: 110px; }
+.teacher-records > .teacher-lesson-registration { margin-top: auto; padding-top: 12px; }
+.teacher-records > .teacher-lesson-registration .teacher-entry-actions { justify-content: flex-end; }
+.teacher-entry-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.teacher-entry-actions > a { font-size: 13px; }
+.teacher-center > .teacher-lesson-registration, .teacher-home > .teacher-lesson-registration { margin-bottom: 14px; }
+.teacher-lesson-registration > .teach-dialog { width: min(680px, 94vw); overflow-y: auto; }
+.teacher-lesson-registration > .teach-dialog > header { position: sticky; top: -20px; z-index: 1; padding-block: 8px; background: white; }
+.teacher-lesson-choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 12px 0; padding: 0; border: 0; }
+.teacher-lesson-choices, .teacher-lesson-editor fieldset { min-inline-size: 0; }
+.teacher-lesson-choices .biz-field { min-width: 0; }
+.teacher-lesson-choices select { width: 100%; max-width: 100%; min-width: 0; }
+.teacher-lesson-editor .teacher-field-wide { grid-column: 1 / -1; }
+.teacher-quote { padding: 12px; border-radius: 8px; background: #f5f8ff; margin: 12px 0; }
+.teacher-quote .biz-facts { margin: 0; gap: 10px; }
+.teacher-quote .biz-facts > div { display: grid; gap: 5px; min-width: 0; }
+.teacher-quote .biz-facts dd { margin: 0; }
+.teacher-quote output { overflow-wrap: anywhere; }
+.teacher-lesson-remark { white-space: pre-wrap; overflow-wrap: anywhere; }
+.teach-history td:last-child .text-action { display: block; text-align: left; margin-top: 4px; font-size: 12px; }
 .teacher-records > [role=status] { margin-top: 8px; font-size: 12px; color: #146952; }
 .teacher-detail .teach-history { max-height: 369px; scrollbar-color: #bdcbe0 #edf2fb; }
-.teacher-detail .teach-history table { min-width: 462px; font-size: 13px; }
+.teacher-detail .teach-history table { min-width: 0; font-size: 13px; width: 100%; }
+.teacher-detail .teach-history :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
+.teacher-detail .teach-history td:nth-child(5) { min-width: 72px; }
 .teacher-detail .teach-history thead th { position: sticky; top: 0; height: 46px; padding: 8px 5px; background: #eaf2ff; color: #536565; font-size: 11px; }
 .teacher-detail .teach-history th:first-child { border-radius: 7px 0 0 7px; }
 .teacher-detail .teach-history th:last-child { border-radius: 0 7px 7px 0; }
@@ -162,9 +183,6 @@
 .teacher-detail .teacher-lesson-editor fieldset { gap: 10px 16px; margin: 10px 0; }
 .teacher-detail .teacher-lesson-editor .biz-field { gap: 5px; }
 .teaching-page .teacher-lesson-editor .biz-field :is(input:not([type=file]), select) { min-height: 40px; padding-block: 7px; }
-.teacher-lesson-editor .teacher-linked { grid-column: 1 / -1; padding: 8px 11px; border-radius: 6px; font-size: 12px; background: #eaf2ff; }
-.teacher-lesson-editor .teacher-linked b { color: #4f6583; font-weight: 500; }
-.teacher-lesson-editor .teacher-linked p { margin-top: 3px; font-size: 14px; white-space: pre-wrap; max-height: 80px; overflow-y: auto; }
 .teacher-lesson-editor .teacher-proof legend { margin-bottom: 6px; }
 .teacher-lesson-editor .biz-upload { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 4px 8px; }
 .teacher-lesson-editor .biz-upload small { font-size: 11px; padding-bottom: 8px; }
@@ -216,6 +234,9 @@
   .teacher-center .teach-drawer > footer span { flex-basis: 100%; }
   .teacher-center .teacher-inspect .biz-facts > div { grid-template-columns: 76px minmax(0, 1fr); }
   .teacher-detail .teacher-editor fieldset.biz-fields, .teacher-lesson-editor .biz-upload { grid-template-columns: minmax(0, 1fr); }
+  .teacher-lesson-registration > .teach-dialog > header { top: -14px; }
+  .teacher-lesson-registration > .teach-dialog :focus-visible { scroll-margin-top: 58px; }
+  .teacher-quote .biz-facts { grid-template-columns: minmax(0, 1fr); }
   .teacher-lesson-editor .biz-upload small { padding-bottom: 0; }
   .teacher-detail .teacher-assignment > dl { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .teacher-assignment > dl dt:nth-of-type(2) { margin-top: 5px; }
@@ -238,7 +259,8 @@
   .teach-history td:first-child:has(details[open]) { grid-column: 1 / -1; }
   .teach-history td:nth-child(3) { grid-column: 1 / -1; grid-row: 3; }
   .teach-history td:nth-child(4) { color: var(--primary); font-weight: 600; }
-  .teach-history td:last-child { grid-column: 1 / -1; grid-row: 4; }
+  .teach-history td:nth-child(5) { grid-column: 1 / -1; grid-row: 4; }
+  .teach-history td:last-child { grid-column: 1 / -1; grid-row: 5; }
   .teach-history td details[open] { min-width: 0; }
   .teacher-detail .teach-dialog:has(> .teacher-snapshots) > header { padding-inline: 14px; }
   .teacher-list .table-scroll .teach-tasks { min-width: 0; display: block; }

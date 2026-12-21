@@ -24,6 +24,7 @@
 .admin-created:empty { display:none }
 .admin-qualifications legend { font-size:13px; color:var(--body); margin-bottom:6px }
 .admin-qualifications label { display:inline-flex; align-items:center; gap:5px; cursor:pointer }
+.admin-dialog .admin-qualifications input[type=checkbox] { display:inline-block; width:16px; min-height:16px; margin:0; accent-color:var(--primary) }
 #admin .admin-qualifications input { margin:0; width:16px; min-height:16px; accent-color:var(--primary) }
 .admin-dialog label button { margin-top:6px }
 .admin-dialog .admin-approval { padding-top:14px; border-top:1px solid var(--line) }

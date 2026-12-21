@@ -7,25 +7,24 @@ import { Grid } from '../finance/shared';
 import { Evidence, Field, LessonFacts, PostingResult } from './ClaimView';
 import { ReviewRows, TeacherStatements } from './StatementTables';
 import { payeeLabel, studentLabel } from './display';
-import { categoryName, claimPath, draftable, kindName, states, unitsPattern, useClaims, usePosting, useSources, type Claim, type FileView, type Source } from './data';
+import { categoryName, claimPath, draftable, kindName, states, useClaims, usePosting, useSources, type Claim, type FileView, type Source } from './data';
 
 function Draft({ source: s, teacher, accepted, close }: {source: Source; teacher: boolean; accepted: (c: Claim) => void; close: () => void}) {
   const { api } = useWorkspace();
   const [description, setDescription] = useState('');
-  const [units, setUnits] = useState('');
   const [file, setFile] = useState<FileView | null>(null);
   const action = usePosting();
   const busy = action.busy || action.uncertain;
   function submit(e: FormEvent) {
     e.preventDefault();
     if (busy || !file || !description.trim() || !draftable(s.kind)) return;
-    const body = { kind: s.kind, sourceId: s.id, evidenceId: file.id, description: description.trim(), ...(s.kind === 'lesson' && units ? {units} : {}) };
+    const body = { kind: s.kind, sourceId: s.id, evidenceId: file.id, description: description.trim() };
     void action.post(async () => dataOrThrow(await api.POST(teacher ? '/teaching/me/claims' : '/finance/claims', { body })), accepted);
   }
-  return <form className="biz-fields" onSubmit={submit}><h3>从此来源申报 · {kindName(s.kind)}</h3><p>人员、类别及费用由来源和已批准政策确定，不在此处手填单价或项目金额。</p>
+  return <form className="biz-fields pay-rate-form" onSubmit={submit}><h3>从此来源申报 · {kindName(s.kind)}</h3><p>人员、类别及费用由来源和已批准政策确定，不在此处手填单价或项目金额。</p>
     <Field label="工作内容"><textarea required maxLength={2048} value={description} onChange={e=>setDescription(e.target.value)} disabled={busy}/></Field>
-    {s.kind === 'lesson' && <Field label="申报课时"><input inputMode="decimal" pattern={unitsPattern} value={units} onChange={e=>setUnits(e.target.value)} placeholder="留空按批准的课时上限" disabled={busy}/></Field>}
-    <Evidence label="申报凭证" set={setFile} disabled={busy}/><div className="biz-actions"><button className="biz-primary" disabled={busy || !file || !description.trim()}>生成申报草稿</button><button type="button" className="button outline" disabled={action.busy} onClick={close}>取消填写</button></div><PostingResult action={action}/></form>;
+    {s.lesson?.quote && <p>{s.lesson.quote.amount ? `按实际 ${s.lesson.minutes} 分钟和核准单价，预计 ${s.lesson.quote.amount} ${s.lesson.quote.currency}。生成草稿后请核对服务端精确金额，再确认提交。` : s.lesson.quote.message}</p>}
+    <Evidence label="申报凭证" set={setFile} disabled={busy}/><div className="biz-actions"><button className="biz-primary" disabled={busy || !file || !description.trim() || (s.kind === 'lesson' && !s.lesson?.quote?.amount)}>生成申报草稿</button><button type="button" className="button outline" disabled={action.busy} onClick={close}>取消填写</button></div><PostingResult action={action}/></form>;
 }
 export function Sources({teacher}: {teacher: boolean}) {
   const [cursor, setCursor] = useState<string>();
@@ -37,7 +36,7 @@ export function Sources({teacher}: {teacher: boolean}) {
     <QueryState query={query}>{p => <>{p.items.length ? p.items.map(s => <article className="money-source" key={`${s.kind}:${s.id}`}>
       <div className="page-heading">
         <div><strong>{kindName(s.kind)} · {categoryName(s.category)}{s.lesson && ` · ${studentLabel(s)}`}</strong><small className="money-note">{s.occurredOn} · {s.description}</small></div>
-        <strong>{s.basis} {s.kind === 'lesson' ? '课时' : s.currency}</strong>
+        <strong>{s.lesson?.quote?.amount ? `${s.lesson.quote.amount} ${s.lesson.quote.currency}` : `${s.lesson?.quote?.units ?? s.basis} ${s.kind === 'lesson' ? '课时' : s.currency ?? ''}`}</strong>
         {s.kind === 'expense' && !teacher ? <PageLink to="/finance/expenses">登记预算支出</PageLink> : draftable(s.kind) && selected!==s.id && <button type="button" className="button outline" onClick={()=>{setSelected(s.id);setCreated(null);}}>填写申报</button>}
       </div>
       <details><summary>查看来源与依据</summary>

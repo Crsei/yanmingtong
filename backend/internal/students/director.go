@@ -157,7 +157,7 @@ const overviewView = `jsonb_build_object(
  FROM edu_progress_facts p JOIN tasks d ON d.id=p.delivery_id WHERE d.department_id=$2),'[]'),
  'lessons',coalesce((SELECT jsonb_agg(jsonb_build_object('id',l.id,'deliveryId',l.delivery_id,'teacherName',u.display_name,
  'occurredOn',l.occurred_on,'minutes',l.minutes,'units',l.units::text) ORDER BY l.occurred_on DESC,l.ended_at DESC NULLS LAST,l.id DESC)
- FROM edu_lesson_facts l JOIN tasks d ON d.id=l.delivery_id JOIN users u ON u.id=l.teacher_id WHERE l.student_id=s.id AND d.department_id=$2),'[]'),
+ FROM edu_recorded_lessons l JOIN tasks d ON d.id=l.delivery_id JOIN users u ON u.id=l.teacher_id WHERE l.student_id=s.id AND d.department_id=$2),'[]'),
  'weekly',coalesce((SELECT jsonb_agg(jsonb_build_object('id',w.id,'occurredOn',w.occurred_on,'contactResult',w.contact_result,
  'output',w.output,'feedback',w.feedback,'teacherProgress',w.teacher_progress) ORDER BY w.occurred_on DESC,w.created_at DESC,w.id DESC)
  FROM edu_weekly_facts w WHERE w.student_id=s.id),'[]'),

@@ -81,7 +81,8 @@ export function DeliveryReminders({ delivery, row, close }: { delivery: S['B2Del
       <strong>{kinds[delivery.kind]} · {delivery.content}</strong>
       <p>{delivery.target}</p>
       <p>交付 DDL：{delivery.deadline || '未设置'} · 版本 {delivery.version}</p>
-      {row?.latestLesson && <p>最近上课 · <time dateTime={row.latestLesson}>{clock.format(new Date(row.latestLesson))}</time></p>}
+      {row?.latestLesson ? <p>最近上课 · <time dateTime={row.latestLesson}>{clock.format(new Date(row.latestLesson))}</time></p>
+        : row?.latestLessonOn && <p>最近上课 · <time dateTime={row.latestLessonOn}>{row.latestLessonOn}</time>（未登记具体时间）</p>}
       {row?.latestFollowUp && <p>学管回访 · {row.latestFollowUp} {row.contactResult} {row.feedback}</p>}
     </section>
     <div className="academic-reminders">

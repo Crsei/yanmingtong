@@ -1,0 +1,12 @@
+.advisor-entry { margin-block:16px; min-width:0 }
+.advisor-entry > .panel,.advisor-edit { margin-block:12px; padding:16px }
+.advisor-entry summary,.advisor-edit summary { cursor:pointer; color:var(--primary); font-weight:600; padding-block:4px }
+.advisor-entry .teach-form,.advisor-edit .teach-form { margin-top:14px; min-width:0 }
+.advisor-entry .biz-fields,.advisor-edit .biz-fields { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.advisor-entry :is(input,select,textarea),.advisor-edit :is(input,select,textarea) { min-width:0; max-width:100%; width:100% }
+.advisor-edit .biz-note { overflow-wrap:anywhere }
+@media(max-width:640px) {
+ .advisor-entry .biz-fields,.advisor-edit .biz-fields { grid-template-columns:minmax(0,1fr) }
+ .advisor-entry > .panel,.advisor-edit { padding:12px }
+ .advisor-entry .biz-primary,.advisor-edit .biz-primary { width:100% }
+}

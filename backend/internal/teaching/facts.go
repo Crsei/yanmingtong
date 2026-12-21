@@ -113,7 +113,9 @@ func RecordTeachingProgress(ctx context.Context, s *domain.Store, a core.Actor, 
 
 var positiveUnits = regexp.MustCompile(`^[0-9]{1,4}(\.[0-9]{1,4})?$`)
 
-func RecordTeachingLesson(ctx context.Context, s *domain.Store, a core.Actor, id string, in LessonInput) (Receipt, error) {
+// ImportLesson links a prior workbook's separately imported progress and
+// original service units. It is not a submission path for a logged-in teacher.
+func ImportLesson(ctx context.Context, s *domain.Store, a core.Actor, id string, in ImportedLesson) (Receipt, error) {
 	return domain.Run(ctx, s, a, teacher, func(tx pgx.Tx) (Receipt, error) {
 		start, se := time.Parse(time.RFC3339, in.StartedAt)
 		end, ee := time.Parse(time.RFC3339, in.EndedAt)

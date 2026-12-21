@@ -77,6 +77,15 @@ func (s *server) RecordTeachingProgress(ctx context.Context, req RecordTeachingP
 	return RecordTeachingProgress201JSONResponse(v), nil
 }
 
+func (s *server) GetLessonQuote(ctx context.Context, req GetLessonQuoteRequestObject) (GetLessonQuoteResponseObject, error) {
+	p := req.Params
+	v, err := teaching.GetLessonQuote(ctx, s.workflow, state(ctx).session.Actor, req.Id, p.OccurredOn, p.Category, p.Minutes)
+	if err != nil {
+		return nil, err
+	}
+	return GetLessonQuote200JSONResponse(v), nil
+}
+
 func (s *server) RecordTeachingLesson(ctx context.Context, req RecordTeachingLessonRequestObject) (RecordTeachingLessonResponseObject, error) {
 	v, err := teaching.RecordTeachingLesson(ctx, s.workflow, state(ctx).session.Actor, req.Id, *req.Body)
 	if err != nil {

@@ -21,6 +21,11 @@
 .payroll .money-records .page-heading { margin: 0; }
 .payroll .money-records .biz-note { margin: 0; flex: 1 1 140px; }
 .payroll .money-records li { padding-block: 10px; }
+.payroll .pay-rate-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px 18px; align-items: start; margin: 16px 0; }
+.payroll .pay-rate-form > :is(p,h3,.biz-actions,[role=alert],.biz-field:has(textarea)) { grid-column: 1 / -1; }
+.payroll .pay-rate-form > p { color: var(--pay-muted); line-height: 1.6; }
+.payroll .pay-rate-form > .biz-field { min-width: 0; }
+.payroll .pay-rate-form select { text-overflow: ellipsis; }
 .payroll .pay-filters { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 20px; }
 .payroll .pay-filters :is(.pay-dept,.biz-field), .payroll .pay-filters > input[type=search] {
   display: flex;

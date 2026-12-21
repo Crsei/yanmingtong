@@ -237,7 +237,7 @@ paths:
       description: 经办人取自当前会话。data 按操作严格校验。学生建档、派师和授课只开放给实际登录的超级管理员，不代签合同或自动支付课时费。
       security: *writeAuth
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, payee, policy, commission, student, assignment, lesson], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection], x-go-type: string } }
       requestBody:
         required: true
         content:
@@ -966,6 +966,26 @@ paths:
         '409': *Conflict
         '422': *Invalid
         default: *Unexpected
+  /academic/plans/{id}/lessons:
+    parameters:
+      - $ref: '#/components/parameters/ResourceId'
+    get:
+      operationId: getAcademicPlanLessons
+      description: Read teaching facts for this exact edu_plans.lead_id. Requires a live department/major binding and either academic, department director, or this plan's named advisor. Other plans and major-only advisors are excluded. Proof links follow existing file permissions; directors receive business fields only.
+      parameters:
+        - { in: query, name: cursor, description: 'Exclusive lesson ID from nextCursor, ordered by lesson date then creation time and ID descending. A cursor outside this plan returns an empty page.', schema: { $ref: '#/components/schemas/Id' } }
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200':
+          description: Authorized lesson history page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/B3LessonHistoryPage' }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '422': *Invalid
+        default: *Unexpected
   /academic/plans/{id}/history:
     parameters:
       - $ref: '#/components/parameters/ResourceId'
@@ -1314,6 +1334,83 @@ paths:
         '409': *Conflict
         '422': *Invalid
         default: *Unexpected
+  /advising/entry-options:
+    get:
+      operationId: getAdvisingEntryOptions
+      summary: Read the current advisor binding's entry rights and permitted majors
+      responses:
+        '200':
+          description: Exact binding access
+          content: { application/json: { schema: { $ref: '#/components/schemas/AdvisingAccess' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
+  /advising/enrollments:
+    post:
+      operationId: registerAdvisee
+      summary: Register a new student assigned only to this authorized advisor binding
+      security: *writeAuth
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/AdvisingEnrollmentInput' } } }
+      responses:
+        '204': { description: Student and academic intake registered atomically }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
+  /advising/plans/{id}/profile:
+    parameters: [{ $ref: '#/components/parameters/ResourceId' }]
+    get:
+      operationId: getAdvisingPlanProfile
+      summary: Read editable non-sensitive fields and qualified local teachers for an explicitly owned plan
+      responses:
+        '200':
+          description: Owned plan entry options
+          content: { application/json: { schema: { $ref: '#/components/schemas/AdvisingProfile' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
+    put:
+      operationId: updateAdvisingPlanProfile
+      summary: Update only this owned plan's non-sensitive profile without altering sales originals or assignment
+      security: *writeAuth
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/AdvisingProfileInput' } } }
+      responses:
+        '204': { description: Profile version and audit saved }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
+  /advising/plans/{id}/assignments:
+    parameters: [{ $ref: '#/components/parameters/ResourceId' }]
+    post:
+      operationId: assignAdvisee
+      summary: Add a qualified teacher service to an owned plan; never reassign existing services
+      security: *writeAuth
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/AdvisingAssignmentInput' } } }
+      responses:
+        '204': { description: New delivery and teacher notification saved atomically }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
   /advising/students:
     get:
       operationId: listAdvisees
@@ -1495,6 +1592,24 @@ paths:
         '409': *Conflict
         '422': *Invalid
         default: *Unexpected
+  /teaching/tasks/{id}/lesson-quote:
+    get:
+      operationId: getLessonQuote
+      summary: 按本人任务、业务日期及实际分钟预估费用，不生成申报
+      parameters:
+        - { $ref: '#/components/parameters/ResourceId' }
+        - { in: query, name: occurredOn, required: true, schema: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' } }
+        - { in: query, name: category, required: true, schema: { type: string, minLength: 1, maxLength: 32 } }
+        - { in: query, name: minutes, required: true, schema: { type: integer, minimum: 1, maximum: 1440 } }
+      responses:
+        '200':
+          description: 仅使用已批准的课时标准；资料不齐时返回时长和说明，不猜测费率。
+          content: { application/json: { schema: { $ref: '#/components/schemas/B3LessonQuote' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '422': *Invalid
+        default: *Unexpected
   /teaching/tasks/{id}/lessons:
     post:
       operationId: recordTeachingLesson
@@ -1607,6 +1722,63 @@ paths:
         '201':
           description: Scoped teaching result
           content: { application/json: { schema: { $ref: '#/components/schemas/B3Count' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
+  /finance/lesson-rate-options:
+    get:
+      operationId: b4LessonRateOptions
+      responses:
+        '200':
+          description: Current department approved lesson policies and eligible teacher payees.
+          content: { application/json: { schema: { $ref: '#/components/schemas/B4LessonRateOptions' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        default: *Unexpected
+  /finance/lesson-rates:
+    get:
+      operationId: b4LessonRates
+      parameters:
+        - {in: query, name: cursor, schema: { $ref: '#/components/schemas/Id' }}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200':
+          description: Immutable personal lesson rate proposals and independent decisions in the active department.
+          content: { application/json: { schema: { $ref: '#/components/schemas/B4LessonRates' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '422': *Invalid
+        default: *Unexpected
+    post:
+      operationId: b4ProposeLessonRate
+      security: *writeAuth
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/B4LessonRateInput' } } }
+      responses:
+        '201':
+          description: Pending proposal; no rate takes effect until independent approval.
+          content: { application/json: { schema: { $ref: '#/components/schemas/B4LessonRate' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
+  /finance/lesson-rates/{id}/reviews:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' } ]
+    post:
+      operationId: b4ReviewLessonRate
+      security: *writeAuth
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/B4LessonRateReviewInput' } } }
+      responses:
+        '200':
+          description: Immutable decision. Overlapping approved dates or incompatible existing claims cause a conflict, never repricing.
+          content: { application/json: { schema: { $ref: '#/components/schemas/B4LessonRate' } } }
         '401': *Unauthenticated
         '403': *Forbidden
         '404': *NotFound
@@ -3238,6 +3410,7 @@ components:
         teacherName: { type: string, description: Current effective teacher; academic view only. }
         advisorName: { type: string, description: Current effective advisor; academic view only. }
         latestLesson: { type: string, format: date-time }
+        latestLessonOn: { type: string, format: date, description: 'Actual lesson date, including lessons with no recorded clock time.' }
         latestFollowUp: { $ref: '#/components/schemas/CivilDate' }
         contactResult: { type: string, maxLength: 4096 }
         feedback: { type: string, maxLength: 4096 }
@@ -3359,6 +3532,90 @@ components:
         issue: { $ref: '#/components/schemas/LongText' }
         riskLevel: { $ref: '#/components/schemas/WeeklyRiskLevel' }
         risk: { type: string, maxLength: 2048 }
+    AdvisingMajor:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: { type: string }
+    AdvisingAccess:
+      type: object
+      additionalProperties: false
+      x-go-type: administration.AdvisingAccess
+      x-go-type-import: { path: yanmingtong/backend/internal/administration, name: administration }
+      required: [canRegister, canAssign, canOmitMajor, majors]
+      properties:
+        canRegister: { type: boolean }
+        canAssign: { type: boolean }
+        canOmitMajor: { type: boolean, description: 整个部门授权的学管可先不指定专业 }
+        majors: { type: array, items: { $ref: '#/components/schemas/AdvisingMajor' } }
+    AdvisingEnrollmentInput:
+      type: object
+      additionalProperties: false
+      x-go-type: administration.AdvisingEnrollmentInput
+      x-go-type-import: { path: yanmingtong/backend/internal/administration, name: administration }
+      required: [name, reason]
+      properties:
+        name: { $ref: '#/components/schemas/ShortText' }
+        code: { type: string, maxLength: 48 }
+        major: { type: string, maxLength: 48 }
+        classType: { type: string, maxLength: 128 }
+        targetSchool: { type: string, maxLength: 128 }
+        reason: { $ref: '#/components/schemas/ShortText' }
+    AdvisingAssignmentInput:
+      type: object
+      additionalProperties: false
+      x-go-type: administration.AdvisingAssignmentInput
+      x-go-type-import: { path: yanmingtong/backend/internal/administration, name: administration }
+      required: [teacherId, kind, content, reason]
+      properties:
+        teacherId: { $ref: '#/components/schemas/Id' }
+        kind: { type: string, enum: [paper, portfolio, competition, patent, writing, interview, other] }
+        content: { $ref: '#/components/schemas/LongText' }
+        target: { type: string, maxLength: 2048 }
+        deadline: { type: string, format: date }
+        reason: { $ref: '#/components/schemas/ShortText' }
+    AdvisingProfileInput:
+      type: object
+      additionalProperties: false
+      x-go-type: administration.AdvisingProfileInput
+      x-go-type-import: { path: yanmingtong/backend/internal/administration, name: administration }
+      required: [version, level, targetSchool, destination, entryDate, cohort, classType, reason]
+      properties:
+        version: { type: integer, format: int64, minimum: 1 }
+        level: { type: string, maxLength: 128 }
+        targetSchool: { type: string, maxLength: 128 }
+        destination: { type: string, maxLength: 128 }
+        entryDate: { type: string, pattern: '^$|^\d{4}-\d{2}-\d{2}$' }
+        cohort: { type: string, maxLength: 128 }
+        classType: { type: string, maxLength: 128 }
+        reason: { $ref: '#/components/schemas/ShortText' }
+    AdvisingTeacher:
+      type: object
+      additionalProperties: false
+      required: [id, name, kinds]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: { type: string }
+        kinds: { type: array, items: { type: string } }
+    AdvisingProfile:
+      type: object
+      additionalProperties: false
+      x-go-type: administration.AdvisingProfile
+      x-go-type-import: { path: yanmingtong/backend/internal/administration, name: administration }
+      required: [version, level, targetSchool, destination, entryDate, cohort, classType, canAssign, teachers]
+      properties:
+        version: { type: integer, format: int64, minimum: 1 }
+        level: { type: string }
+        targetSchool: { type: string }
+        destination: { type: string }
+        entryDate: { type: string }
+        cohort: { type: string }
+        classType: { type: string }
+        reason: { type: string }
+        canAssign: { type: boolean }
+        teachers: { type: array, items: { $ref: '#/components/schemas/AdvisingTeacher' } }
     B3ProgressInput:
       type: object
       additionalProperties: false
@@ -3382,20 +3639,38 @@ components:
         description: { $ref: '#/components/schemas/LongText' }
         serviceProgress: { $ref: '#/components/schemas/LongText' }
         createdAt: { type: string, format: date-time }
+    B3LessonQuote:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.LessonQuote
+      x-go-type-import: { path: yanmingtong/backend/internal/finance, name: finance }
+      required: [units]
+      properties:
+        units: { type: string }
+        minutesPerUnit: { type: integer, minimum: 1 }
+        rate: { type: string }
+        amount: { type: string }
+        currency: { type: string }
+        version: { type: string }
+        message: { type: string }
     B3LessonInput:
       type: object
       additionalProperties: false
       x-go-type: teaching.LessonInput
       x-go-type-import: { path: yanmingtong/backend/internal/teaching, name: teaching }
-      required: [progressId, occurredOn, startedAt, endedAt, units, category]
+      description: 录屏链接与私有授课附件至少一项，且须单独上传参会截图。课时与单价由服务端核定。
+      required: [occurredOn, minutes, category, content, attendanceFileId]
       properties:
-        progressId: { $ref: '#/components/schemas/Id' }
         occurredOn: { type: string, format: date }
         startedAt: { type: string, format: date-time }
-        endedAt: { type: string, format: date-time }
-        units: { type: string, pattern: '^[0-9]{1,4}(\.[0-9]{1,4})?$' }
-        category: { type: string, enum: [portfolio, design_software, gpa, paper, patent, competition, other] }
+        minutes: { type: integer, minimum: 1, maximum: 1440 }
+        category: { type: string, minLength: 1, maxLength: 32, description: 原表课程中文类别，如作品集或论文 }
+        content: { type: string, minLength: 1, maxLength: 2048 }
+        percent: { type: integer, minimum: 0, maximum: 100 }
+        serviceProgress: { type: string, maxLength: 2048, description: 留空时向学生展示授课内容 }
+        remark: { type: string, maxLength: 512, description: 内部备注，不向学生展示 }
         proofFileId: { $ref: '#/components/schemas/Id' }
+        attendanceFileId: { $ref: '#/components/schemas/Id' }
         proofUrl: { type: string, format: uri, maxLength: 2048, pattern: '^https?://' }
     B3Lesson:
       type: object
@@ -3411,11 +3686,44 @@ components:
         startedAt: { type: string, format: date-time }
         endedAt: { type: string, format: date-time }
         minutes: { type: integer, minimum: 0 }
-        units: { type: string, pattern: '^[0-9]{1,4}(\.[0-9]{1,4})?$' }
+        units: { type: string, pattern: '^[0-9]+(\.[0-9]{1,8})?$' }
         category: { type: string, enum: [portfolio, design_software, gpa, paper, patent, competition, other] }
-        entryCategory: { type: string, description: 管理员代录的原始课程类别 }
+        entryCategory: { type: string, description: 原始课程类别 }
+        adminEntered: { type: boolean }
+        quote: { $ref: '#/components/schemas/B3LessonQuote' }
+        remark: { type: string }
+        attendanceFileId: { $ref: '#/components/schemas/Id' }
         proofFileId: { $ref: '#/components/schemas/Id' }
         proofUrl: { type: string, format: uri, maxLength: 2048, pattern: '^https?://' }
+    B3LessonHistory:
+      type: object
+      additionalProperties: false
+      x-go-type: academic.LessonHistory
+      x-go-type-import: { path: yanmingtong/backend/internal/academic, name: academic }
+      required: [id, deliveryId, teacherName, category, occurredOn, minutes, units, content]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        deliveryId: { $ref: '#/components/schemas/Id' }
+        teacherName: { type: string }
+        category: { type: string }
+        entryCategory: { type: string, description: Original recorded course category, preserved without normalization. }
+        occurredOn: { type: string, format: date }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time }
+        minutes: { type: integer, minimum: 1 }
+        units: { type: string }
+        content: { type: string, description: '授课内容或当前身份允许的公开摘录，不含教师备注。' }
+        proofFileId: { $ref: '#/components/schemas/Id' }
+        proofUrl: { type: string, format: uri, pattern: '^https?://' }
+    B3LessonHistoryPage:
+      type: object
+      additionalProperties: false
+      x-go-type: academic.LessonHistoryPage
+      x-go-type-import: { path: yanmingtong/backend/internal/academic, name: academic }
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/B3LessonHistory' } }
+        nextCursor: { $ref: '#/components/schemas/Id' }
     B3MaterialInput:
       type: object
       additionalProperties: false
@@ -3903,6 +4211,112 @@ components:
         patentName: {type: string}
         bookId: { $ref: '#/components/schemas/Id' }
         originalClaimId: { $ref: '#/components/schemas/Id' }
+    B4LessonQuote:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.LessonQuote
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [units]
+      properties:
+        rate: {type: string}
+        amount: {type: string}
+        currency: {type: string}
+        version: {type: string}
+        units: {type: string}
+        minutesPerUnit: {type: integer, minimum: 1}
+        message: {type: string}
+    B4LessonRateInput:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.LessonRateInput
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [teacherId, policyId, version, validFrom, validUntil, rate, approvalRef]
+      properties:
+        teacherId: { $ref: '#/components/schemas/Id' }
+        policyId: { $ref: '#/components/schemas/Id' }
+        version: {type: string, minLength: 1, maxLength: 120}
+        validFrom: { $ref: '#/components/schemas/CivilDate' }
+        validUntil: { $ref: '#/components/schemas/CivilDate' }
+        rate: {type: string, pattern: '^[0-9]{1,18}(\.[0-9]{1,8})?$'}
+        approvalRef: {type: string, minLength: 1, maxLength: 256}
+    B4LessonRateReviewInput:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.LessonRateReviewInput
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [decision, reason]
+      properties:
+        decision: {type: string, enum: [approve, reject]}
+        reason: {type: string, minLength: 1, maxLength: 2048}
+    B4LessonRate:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.LessonRate
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [id, teacherId, teacherName, policyId, policyVersion, category, currency, minutesPerUnit, version, validFrom, validUntil, rate, approvalRef, creatorId, createdAt, state, canReview]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        teacherId: { $ref: '#/components/schemas/Id' }
+        teacherName: {type: string}
+        policyId: { $ref: '#/components/schemas/Id' }
+        policyVersion: {type: string}
+        category: {type: string}
+        currency: {type: string}
+        minutesPerUnit: {type: integer}
+        version: {type: string}
+        validFrom: { $ref: '#/components/schemas/CivilDate' }
+        validUntil: { $ref: '#/components/schemas/CivilDate' }
+        rate: {type: string}
+        approvalRef: {type: string}
+        creatorId: { $ref: '#/components/schemas/Id' }
+        createdAt: {type: string}
+        state: {type: string, enum: [pending, approve, reject]}
+        canReview: {type: boolean}
+        reviewerId: { $ref: '#/components/schemas/Id' }
+        reviewedAt: {type: string}
+        reason: {type: string}
+    B4LessonRates:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.LessonRates
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [items]
+      properties:
+        items: {type: array, items: { $ref: '#/components/schemas/B4LessonRate' }}
+    B4LessonRatePolicy:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.LessonRatePolicy
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [id, category, version, approvalRef, validFrom, validUntil, currency, rate, minutesPerUnit]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        category: {type: string}
+        version: {type: string}
+        approvalRef: {type: string}
+        validFrom: { $ref: '#/components/schemas/CivilDate' }
+        validUntil: { $ref: '#/components/schemas/CivilDate' }
+        currency: {type: string}
+        rate: {type: string}
+        minutesPerUnit: {type: integer}
+    B4LessonRateTeacher:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.LessonRateTeacher
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [id, name]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        name: {type: string}
+    B4LessonRateOptions:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.LessonRateOptions
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [teachers, policies]
+      properties:
+        teachers: {type: array, items: { $ref: '#/components/schemas/B4LessonRateTeacher' }}
+        policies: {type: array, items: { $ref: '#/components/schemas/B4LessonRatePolicy' }}
     B4Lesson:
       type: object
       additionalProperties: false
@@ -3924,6 +4338,11 @@ components:
         content: {type: string}
         proofFileId: { $ref: '#/components/schemas/Id' }
         proofUrl: {type: string}
+        entryCategory: {type: string}
+        teacherNote: {type: string}
+        attendanceFileId: { $ref: '#/components/schemas/Id' }
+        minutesPerUnit: {type: integer, minimum: 1}
+        quote: { $ref: '#/components/schemas/B4LessonQuote' }
     B4Review:
       type: object
       additionalProperties: false

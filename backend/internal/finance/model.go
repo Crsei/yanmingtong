@@ -113,20 +113,25 @@ type Origin struct {
 }
 
 type Lesson struct {
-	TeacherID     string `json:"teacherId"`
-	StudentID     string `json:"studentId"`
-	TeacherName   string `json:"teacherName,omitempty"`
-	StudentName   string `json:"studentName,omitempty"`
-	DeliveryID    string `json:"deliveryId"`
-	StartedAt     string `json:"startedAt,omitempty"`
-	EndedAt       string `json:"endedAt,omitempty"`
-	Minutes       int    `json:"minutes"`
-	RecordedUnits string `json:"recordedUnits"`
-	ProgressID    string `json:"progressId"`
-	Progress      int    `json:"progress"`
-	Content       string `json:"content"`
-	ProofFileID   string `json:"proofFileId,omitempty"`
-	ProofURL      string `json:"proofUrl,omitempty"`
+	TeacherID        string       `json:"teacherId"`
+	StudentID        string       `json:"studentId"`
+	TeacherName      string       `json:"teacherName,omitempty"`
+	StudentName      string       `json:"studentName,omitempty"`
+	DeliveryID       string       `json:"deliveryId"`
+	StartedAt        string       `json:"startedAt,omitempty"`
+	EndedAt          string       `json:"endedAt,omitempty"`
+	Minutes          int          `json:"minutes"`
+	RecordedUnits    string       `json:"recordedUnits"`
+	ProgressID       string       `json:"progressId"`
+	Progress         int          `json:"progress"`
+	Content          string       `json:"content"`
+	ProofFileID      string       `json:"proofFileId,omitempty"`
+	ProofURL         string       `json:"proofUrl,omitempty"`
+	EntryCategory    string       `json:"entryCategory,omitempty"`
+	TeacherNote      string       `json:"teacherNote,omitempty"`
+	AttendanceFileID string       `json:"attendanceFileId,omitempty"`
+	MinutesPerUnit   int          `json:"minutesPerUnit,omitempty"`
+	Quote            *LessonQuote `json:"quote,omitempty"`
 }
 
 type Review struct {
@@ -308,15 +313,15 @@ type Sum struct {
 }
 
 type Source struct {
-	ID          string `json:"id"`
-	Kind        string `json:"kind"`
-	Category    string `json:"category"`
-	OccurredOn  string `json:"occurredOn"`
-	PayeeID     string `json:"payeeId"`
-	StudentID   string `json:"studentId,omitempty"`
-	Currency    string `json:"currency,omitempty"`
-	Basis       string `json:"basis"`
-	Description string `json:"description"`
+	ID          string  `json:"id"`
+	Kind        string  `json:"kind"`
+	Category    string  `json:"category"`
+	OccurredOn  string  `json:"occurredOn"`
+	PayeeID     string  `json:"payeeId"`
+	StudentID   string  `json:"studentId,omitempty"`
+	Currency    string  `json:"currency,omitempty"`
+	Basis       string  `json:"basis"`
+	Description string  `json:"description"`
 	Lesson      *Lesson `json:"lesson,omitempty"`
 }
 

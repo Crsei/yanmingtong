@@ -109,7 +109,7 @@ func (r *run) studyLesson(x *row) (string, error) {
 	if p.get("交付编号") != x.get("交付编号") || p.get("教师身份号") != x.get("教师身份号") {
 		return "", x.fail("进度编号", "授课与进度必须属于同一交付和同一教师身份")
 	}
-	in := teaching.LessonInput{
+	in := teaching.ImportedLesson{
 		ProgressID: progress, OccurredOn: x.get("授课日期"), Units: x.get("服务课时"),
 		StartedAt: x.instant("开始时间").Format(time.RFC3339), EndedAt: x.instant("结束时间").Format(time.RFC3339),
 		Category: studyCategories[x.get("财务类别")], ProofURL: x.get("录屏网址"),
@@ -120,7 +120,7 @@ func (r *run) studyLesson(x *row) (string, error) {
 			return "", err
 		}
 	}
-	v, err := teaching.RecordTeachingLesson(r.ctx, r.store, a, task, in)
+	v, err := teaching.ImportLesson(r.ctx, r.store, a, task, in)
 	return v.ID, err
 }
 

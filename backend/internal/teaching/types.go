@@ -1,5 +1,7 @@
 package teaching
 
+import "yanmingtong/backend/internal/finance"
+
 type Receipt struct {
 	ID      string `json:"id"`
 	Version int64  `json:"version"`
@@ -49,7 +51,7 @@ type Progress struct {
 	CreatedAt       string `json:"createdAt"`
 }
 
-type LessonInput struct {
+type ImportedLesson struct {
 	ProgressID  string `json:"progressId"`
 	OccurredOn  string `json:"occurredOn"`
 	StartedAt   string `json:"startedAt"`
@@ -61,18 +63,22 @@ type LessonInput struct {
 }
 
 type Lesson struct {
-	ID            string `json:"id"`
-	ProgressID    string `json:"progressId"`
-	TeacherID     string `json:"teacherId"`
-	OccurredOn    string `json:"occurredOn"`
-	StartedAt     string `json:"startedAt,omitempty"`
-	EndedAt       string `json:"endedAt,omitempty"`
-	EntryCategory string `json:"entryCategory,omitempty"`
-	Minutes       int    `json:"minutes"`
-	Units         string `json:"units"`
-	Category      string `json:"category"`
-	ProofFileID   string `json:"proofFileId,omitempty"`
-	ProofURL      string `json:"proofUrl,omitempty"`
+	ID               string               `json:"id"`
+	ProgressID       string               `json:"progressId"`
+	TeacherID        string               `json:"teacherId"`
+	OccurredOn       string               `json:"occurredOn"`
+	StartedAt        string               `json:"startedAt,omitempty"`
+	EndedAt          string               `json:"endedAt,omitempty"`
+	EntryCategory    string               `json:"entryCategory,omitempty"`
+	AdminEntered     bool                 `json:"adminEntered,omitempty"`
+	Quote            *finance.LessonQuote `json:"quote,omitempty"`
+	Remark           string               `json:"remark,omitempty"`
+	AttendanceFileID string               `json:"attendanceFileId,omitempty"`
+	Minutes          int                  `json:"minutes"`
+	Units            string               `json:"units"`
+	Category         string               `json:"category"`
+	ProofFileID      string               `json:"proofFileId,omitempty"`
+	ProofURL         string               `json:"proofUrl,omitempty"`
 }
 
 type MaterialInput struct {

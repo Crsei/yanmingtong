@@ -4,6 +4,7 @@ import { Panel } from '../../ui/Business';
 import { patentTypes, statuses } from '../cases/model';
 import { DossierDialog } from './DossierDialog';
 import { Facts, Meter, taskStatus, term, When } from './Records';
+import { LessonLedger } from '../teaching/LessonLedger';
 
 type S = components['schemas'];
 type Overview = S['B5POverview'];
@@ -40,6 +41,7 @@ function Summary({ totals, programs }: { totals: Overview['totals']; programs: S
 
 export function DirectorOverview({ data, programs }: { data: Overview; programs: S['B5PProgram'][] }) {
   const [history, setHistory] = useState(false);
+  const [lessonPlan, setLessonPlan] = useState('');
   const names = new Map(data.tasks.map(t => [t.id, t.content]));
   // Server order is (created_at, id), so ties resolve the same way as service quality reports.
   const latest = new Map<string, S['B5PProgress']>();
@@ -70,10 +72,14 @@ export function DirectorOverview({ data, programs }: { data: Overview; programs:
     </div>
     <div className="dossier-columns dossier-pair">
       <div id="dossier-lessons" tabIndex={-1}><Panel title="授课记录">
-        {data.lessons.length ? data.lessons.map(l => <article className="dossier-entry" key={l.id}>
-          <h3>{names.get(l.deliveryId)}</h3><When value={l.occurredOn} />
-          <p>{l.teacherName} · {l.minutes} 分钟 / {l.units} 课时</p>
-        </article>) : <p>暂无授课记录。</p>}
+        {data.lessons.length ? <p>已登记 {data.lessons.length} 次授课 · {data.lessons.reduce((total, lesson) => total + lesson.minutes, 0)} 分钟</p> : <p>暂无授课记录。</p>}
+        {programs.length > 0 && <label className="biz-field"><span>按服务计划查看完整课次</span>
+          <select value={lessonPlan} onChange={event => setLessonPlan(event.target.value)}>
+            <option value="">选择服务计划</option>
+            {programs.map((program, index) => <option value={program.leadId} key={program.leadId}>计划 {index + 1} · {program.schoolMajor || program.classType || '服务计划'} · {program.cohort || '未填届别'}</option>)}
+          </select>
+        </label>}
+        {lessonPlan && <LessonLedger planId={lessonPlan} />}
       </Panel></div>
       <div id="dossier-weekly" tabIndex={-1}><Panel title="学管周跟进">
         {data.weekly.length ? data.weekly.map(w => <article className="dossier-entry" key={w.id}>

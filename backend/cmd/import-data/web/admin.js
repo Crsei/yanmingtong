@@ -4,9 +4,13 @@ const staff = { director:'部门负责人', academic:'教务', advisor:'学管',
 const roles = { ...staff, student:'学生', guest:'游客' };
 const lessons = { paper:'论文', portfolio:'作品集', competition:'竞赛', patent:'专利', writing:'文书', interview:'面试', other:'其他' };
 const payees = { teacher:'教师', fixed:'固定人员', frontend:'前端人员', vendor:'供应商' };
+const advisorCapabilities = { register:'学生建档', assign:'新增派师' };
 const events = {
   'system.bootstrap':'初始化超级管理员', 'system.overview':'查看部门概览',
   'system.student':'学生建档', 'system.assignment':'分配授课老师', 'system.lesson':'登记授课记录',
+  'system.studentProfile':'更正学生档案', 'teaching.lesson.create':'教师登记授课', 'system.lessonCorrection':'授课更正说明',
+  'edu.advisor_access.grant':'授予学管能力', 'edu.advisor_access.revoke':'撤销学管能力',
+  'advising.student.create':'学管本人建档', 'advising.assignment.create':'学管新增派师', 'advising.profile.update':'学管完善档案',
   'system.workspace':'查看全局工作台', 'system.preview':'切换只读岗位', 'system.preview_end':'返回系统管理',
   'session.login':'登录', 'session.logout':'退出', 'session.rotate':'轮换会话', 'session.preview':'切换预览',
   'account.provision':'开通账号', 'account.reset_password':'重置密码', 'account.change_password':'本人改密', 'account.disable':'停用账号',
@@ -178,6 +182,15 @@ export function createAdmin({ request, root, actor }) {
       item.append(check,text); options.append(item);
     }
     qualifications.append(options);
+    const advisorRights=node('fieldset',undefined,'admin-qualifications');
+    advisorRights.append(node('legend','学管能力（分别授权，默认均关闭；仅限本人负责及授权专业）'));
+    const advisorOptions=line();
+    for (const [capability,text] of Object.entries(advisorCapabilities)) {
+      const item=node('label'), check=node('input');
+      check.type='checkbox'; check.value=capability;
+      item.append(check,text); advisorOptions.append(item);
+    }
+    advisorRights.append(advisorOptions);
     const created=node('span',undefined,'admin-created'); created.role='status';
     const addMajor=button('新增专业',()=>editUnit(dept.value,null,({code,name})=>{
       units.find(d=>d.code===dept.value).majors.push({code,name});
@@ -201,12 +214,16 @@ export function createAdmin({ request, root, actor }) {
       addMajor.disabled=!dept.value;
       if (!major.disabled) for (const m of majors) major.add(new Option(m.name+' · '+m.code,m.code));
       qualifications.hidden=role.value!=='teacher';
+      advisorRights.hidden=role.value!=='advisor';
       created.textContent='';
     };
     dept.onchange=role.onchange=sync; sync();
-    grid.append(created,qualifications);
+    grid.append(created,qualifications,advisorRights);
     field(grid,'失效时间（可选，本机时间）','until',{type:'datetime-local',optional:true});
-    return ()=>[...options.querySelectorAll('input:checked')].map(x=>x.value);
+    return ()=>({
+      qualifications:[...options.querySelectorAll('input:checked')].map(x=>x.value),
+      advisorAccess:[...advisorOptions.querySelectorAll('input:checked')].map(x=>x.value),
+    });
   }
   function account(action,u,b) {
     const titles={create:'新增员工',rename:'修改姓名',grant:'添加岗位',disable:'停用账号',enable:'重新启用',reset:'重置密码',revoke:'撤销岗位',payee:'登记收款对象'};
@@ -229,7 +246,8 @@ export function createAdmin({ request, root, actor }) {
       }
       return ({confirm,until,...data})=>{
         if (data.password!==confirm) throw Error('两次输入的密码不一致。');
-        if (data.role==='teacher') data.qualifications=qualifications();
+        if (data.role==='teacher') data.qualifications=qualifications().qualifications;
+        if (data.role==='advisor') data.advisorAccess=qualifications().advisorAccess;
         return {...data,until:until?new Date(until).toISOString():undefined,id:u?.id,version:u?.version,binding:b?.id};
       };
     });
@@ -238,6 +256,11 @@ export function createAdmin({ request, root, actor }) {
     const previous=b.qualifications.find(x=>x.kind===kind);
     const enabled=!previous?.enabled;
     edit((enabled?'授予':'停止')+lessons[kind]+'资格',`${u.name} · ${b.departmentName} · ${b.major || '整个部门'}。资格会影响现有任务的可见性与派师候选。`,'qualify',()=>()=>({id:u.id,version:u.version,binding:b.id,kind,enabled,revision:previous?.revision??0}));
+  }
+  function advisorAccess(u,b,capability) {
+    const previous=b.advisorAccess.find(x=>x.capability===capability);
+    const enabled=!previous?.enabled;
+    edit((enabled?'授予':'撤销')+advisorCapabilities[capability],`${u.name} · ${b.departmentName} · ${b.major || '整个部门'}。仅作用于此在岗绑定；撤销立即生效，不影响周跟进和本人负责计划的非敏感档案维护。`,'advisorAccess',()=>()=>({id:u.id,version:u.version,binding:b.id,capability,enabled,revision:previous?.revision??0}));
   }
   function person(u) {
     const current=u.bindings.filter(b=>b.state==='current');
@@ -270,6 +293,15 @@ export function createAdmin({ request, root, actor }) {
           option.setAttribute('aria-pressed',String(yes)); kinds.append(option);
         }
         row.append(kinds);
+      }
+      if (b.role==='advisor' && b.state==='current' && !u.disabled && editable) {
+        const rights=line(node('span','学管能力'));
+        for (const [capability,label] of Object.entries(advisorCapabilities)) {
+          const yes=b.advisorAccess.some(a=>a.capability===capability && a.enabled);
+          const option=button(`${label} · ${yes?'已授予':'未授予'}`,()=>advisorAccess(u,b,capability));
+          option.setAttribute('aria-pressed',String(yes)); rights.append(option);
+        }
+        row.append(rights);
       }
       x.append(row);
     }

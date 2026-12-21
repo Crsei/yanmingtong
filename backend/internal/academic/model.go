@@ -146,6 +146,7 @@ type OverviewItem struct {
 	TeacherName    *string  `json:"teacherName,omitempty"`
 	AdvisorName    *string  `json:"advisorName,omitempty"`
 	LatestLesson   *string  `json:"latestLesson,omitempty"`
+	LatestLessonOn *string  `json:"latestLessonOn,omitempty"`
 	LatestFollowUp *string  `json:"latestFollowUp,omitempty"`
 	ContactResult  *string  `json:"contactResult,omitempty"`
 	Feedback       *string  `json:"feedback,omitempty"`

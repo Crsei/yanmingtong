@@ -31,8 +31,10 @@ export function LessonFacts({claim}: {claim: Claim | Source}) {
   if (!l) return null;
   return <div className="biz-card"><strong>授课记录 · {categoryName(claim.category)}</strong><dl className="biz-facts">
     <dt>授课时段</dt><dd title={l.startedAt && l.endedAt ? `${l.startedAt} 至 ${l.endedAt}` : undefined}>{claim.occurredOn} · {timeSpan(l)}</dd><dt>实际时长</dt><dd>{l.minutes} 分钟</dd><dt>原始课时</dt><dd>{l.recordedUnits}</dd>
-    {'unitRate' in claim && <><dt>申报课时 × 批准单价</dt><dd>{claim.units} × {claim.unitRate} {claim.currency}</dd></>}<dt>教学进度</dt><dd>{l.progress}% · {l.content}</dd>
+    {'unitRate' in claim && <><dt>申报课时 / 批准单价</dt><dd>{claim.units} 课时 · {claim.unitRate} {claim.currency}{l.minutesPerUnit && ` / ${l.minutesPerUnit} 分钟`}；金额按批准政策计算，不按显示课时反算。</dd></>}<dt>教学进度</dt><dd>{l.progress}% · {l.content}</dd>
     <dt>交付 / 进度记录</dt><dd>{l.deliveryId} / {l.progressId}</dd><dt>老师 / 学员</dt><dd>{l.teacherName || `老师编号 ${l.teacherId.slice(0,8)}`} / {studentLabel(claim)}</dd>
+    {l.quote && <><dt>当前核价依据</dt><dd>{l.quote.amount ? `${l.minutes} 分钟 ÷ ${l.quote.minutesPerUnit} 分钟 × ${l.quote.rate} ${l.quote.currency}；按政策取舍金额 ${l.quote.amount} ${l.quote.currency} · ${l.quote.version}` : l.quote.message}</dd></>}
+    {'revision' in claim && claim.state !== 'draft' && <><dt>原表单类别</dt><dd>{l.entryCategory ? categoryName(l.entryCategory) : categoryName(claim.category)}</dd><dt>授课备注</dt><dd>{l.teacherNote || '未填写'}</dd><dt>参会截图</dt><dd>{l.attendanceFileId ? <DownloadFile id={l.attendanceFileId}>查看独立参会截图</DownloadFile> : '未附参会截图'}</dd></>}
     <dt>授课证明</dt><dd>{'revision' in claim && claim.state !== 'draft' ? <>{l.proofFileId && <DownloadFile id={l.proofFileId}>下载授课文件</DownloadFile>} {l.proofUrl && <ProofLink url={l.proofUrl}/>} {!l.proofFileId && !l.proofUrl && '未附授课证明'}</> : '提交申报后，在有权查看的核验详情中核对证明。'}</dd>
   </dl></div>;
 }
@@ -78,11 +80,12 @@ function ClaimActions({ claim: c }: {claim: Claim}) {
   const [text, setText] = useState(c.description);
   const [units, setUnits] = useState(c.units);
   const [receipt, setReceipt] = useState<Claim | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
   const disabled = action.busy || action.uncertain || !!receipt;
   const params = {path: {id: c.id}};
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (disabled || !c.canSubmit) return;
+    if (disabled || !c.canSubmit || (c.lesson && !confirmed)) return;
     void action.post(async () => dataOrThrow(await api.POST('/finance/claims/{id}/submit', { params, body: {revision: c.revision} })), setReceipt);
   }
   function correct(e: FormEvent) {
@@ -91,7 +94,11 @@ function ClaimActions({ claim: c }: {claim: Claim}) {
     void action.post(async () => dataOrThrow(await api.POST('/finance/claims/{id}/resubmit', {params, body: {revision: c.revision, evidenceId: file.id, description: text.trim(), ...(c.kind === 'lesson' && units ? { units } : {})}})), setReceipt);
   }
   return <Panel title={`处理第 ${c.revision} 版`}>
-    {c.canSubmit && <form onSubmit={submit}><p>提交后，当前版本将交由同部门独立财务核验。</p><button className="biz-primary" disabled={disabled}>提交财务审核</button></form>}
+    {c.canSubmit && <form onSubmit={submit}>
+      <p>提交后，当前版本将交由同部门独立财务核验；金额按生成草稿时的核准依据保留。</p>
+      {c.lesson && <label><input type="checkbox" required checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={disabled}/> 我已核对并确认申报 {c.amount} {c.currency}（实际 {c.lesson.minutes} 分钟）</label>}
+      <div className="biz-actions"><button className="biz-primary" disabled={disabled || (!!c.lesson && !confirmed)}>{c.lesson ? '确认并提交财务审核' : '提交财务审核'}</button></div>
+    </form>}
     {c.canResubmit && <form className="biz-fields" onSubmit={correct}><p>原驳回版本保留。请对照驳回原因补充材料；提交后直接进入财务审核。</p><Field label="修订说明"><textarea required maxLength={2048} value={text} onChange={e=>setText(e.target.value)} disabled={disabled}/></Field>
       {c.kind === 'lesson' && <Field label="修订课时"><input inputMode="decimal" pattern={unitsPattern} value={units} onChange={e=>setUnits(e.target.value)} disabled={disabled}/></Field>}<Evidence label="修订凭证" set={setFile} disabled={disabled}/><button className="biz-primary" disabled={disabled || !file || !text.trim()}>提交修订</button></form>}
     {receipt && <p role="status">服务端已确认：{stateName(receipt.state)} · 第 {receipt.revision} 版</p>}<PostingResult action={action}/></Panel>;
@@ -118,13 +125,14 @@ export function ReviewForm({claim:c, close}: {claim: Claim; close?:()=>void}) {
     {l && <div className="page-heading pay-parties"><strong>{studentLabel(c)} / {payeeLabel(c)}</strong><span>第 {c.revision} 版</span></div>}
     <dl className="pay-facts">
       <dt>核算内容</dt><dd>{c.description} · {categoryName(c.category)}</dd>
+      {close && l && c.state !== 'draft' && <><dt>原表单类别</dt><dd>{l.entryCategory ? categoryName(l.entryCategory) : categoryName(c.category)}</dd><dt>授课备注</dt><dd>{l.teacherNote || '未填写'}</dd></>}
       {l && <><dt>授课时间</dt><dd title={l.startedAt && l.endedAt ? `${l.startedAt} 至 ${l.endedAt}` : undefined}>{timeSpan(l)} · {l.minutes} 分钟</dd>
         <dt>时长确认</dt><dd>原始 {unitsText(l.recordedUnits)} 课时 · 申报 {unitsText(c.units)} 课时</dd>
-        <dt>核算依据</dt><dd>{unitsText(c.units)} 课时 × {amountText(c.currency,c.unitRate)}<strong className="pay-balance">{amountText(c.currency,c.amount)}</strong></dd></>}
+        <dt>核算依据</dt><dd>批准单价 {amountText(c.currency,c.unitRate)}{l.minutesPerUnit && ` / ${l.minutesPerUnit} 分钟`}；按实际分钟及批准上限核算，不按显示课时反算。<strong className="pay-balance">{amountText(c.currency,c.amount)}</strong></dd></>}
       {!l && <><dt>申请金额</dt><dd>{amountText(c.currency,c.amount)}</dd></>}
-      <dt>附件 / 截图</dt><dd className="pay-proofs"><DownloadFile id={c.evidenceId}>查看申报凭证</DownloadFile>
-        {l && c.state!=='draft' && <> {l.proofFileId && <DownloadFile id={l.proofFileId}>下载授课文件</DownloadFile>} {l.proofUrl && <ProofLink url={l.proofUrl}/>}</>}
-      </dd>
+      {close && <><dt>附件 / 截图</dt><dd className="pay-proofs"><DownloadFile id={c.evidenceId}>查看申报凭证</DownloadFile>
+        {l && c.state!=='draft' && <> {l.proofFileId && <DownloadFile id={l.proofFileId}>下载授课文件</DownloadFile>} {l.proofUrl && <ProofLink url={l.proofUrl}/>} {l.attendanceFileId && <DownloadFile id={l.attendanceFileId}>查看独立参会截图</DownloadFile>}</>}
+      </dd></>}
     </dl>
     {c.revision>1 && <details className="pay-revisions"><summary>过往核验记录</summary>
       {c.reviews.filter(r=>r.revision<c.revision).map(r=><p key={r.revision}>第 {r.revision} 版 · {r.reviewedAt.slice(0,10)} · {r.decision==='reject'?`驳回：${r.reason}`:'已核验'}</p>)}

@@ -55,6 +55,7 @@ func (s *Service) unit(ctx context.Context, tx pgx.Tx, in unitInput, reason stri
 type position struct {
 	Department, Major, Role, Title string
 	Qualifications                 []string
+	AdvisorAccess                  []string
 	Until                          *time.Time
 }
 
@@ -78,6 +79,9 @@ func (p position) grant(ctx context.Context, tx pgx.Tx) (identity.GrantSpec, err
 	if len(p.Qualifications) != 0 && p.Role != "teacher" {
 		return g, rejected("只有课任老师可以授予授课资格。")
 	}
+	if len(p.AdvisorAccess) != 0 && p.Role != "advisor" {
+		return g, rejected("只有学管岗位可以授予建档、派师能力。")
+	}
 	// Do not let Provision/Grant implicitly create a misspelled department.
 	err := tx.QueryRow(ctx, `SELECT name FROM departments WHERE code=$1 FOR UPDATE`, p.Department).Scan(&g.DepartmentName)
 	if err == nil && p.Major != "" {
@@ -91,6 +95,14 @@ func (p position) grant(ctx context.Context, tx pgx.Tx) (identity.GrantSpec, err
 func (p position) configure(ctx context.Context, tx pgx.Tx, binding, reason string) error {
 	if p.Title != "" {
 		if _, err := tx.Exec(ctx, `UPDATE role_bindings SET title=$2 WHERE id=$1`, binding, strings.TrimSpace(p.Title)); err != nil {
+			return err
+		}
+	}
+	for i, capability := range p.AdvisorAccess {
+		if slices.Contains(p.AdvisorAccess[:i], capability) {
+			return rejected("学管能力不能重复。")
+		}
+		if err := setAdvisorAccess(ctx, tx, binding, capability, true, 0, reason); err != nil {
 			return err
 		}
 	}

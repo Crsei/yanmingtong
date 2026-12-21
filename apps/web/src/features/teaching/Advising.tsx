@@ -7,6 +7,8 @@ import { PageLink, PageTitle, Panel, QueryState } from '../../ui/Business';
 import { Empty } from '../../ui/Feedback';
 import { Metrics, Notice } from '../../ui/Design';
 import { Completion, Deadline, ExternalLink, Facts, PageRows, TeachingDialog, Tickets, deliveryStage, field, kindName, useAppend, useRoster, type Schema } from './common';
+import { AdvisingEnrollment, AdvisingPlanActions } from './AdvisingActions';
+import { LessonLedger } from './LessonLedger';
 import './advising.css';
 
 type Plan = Schema['B3Advisee'];
@@ -65,7 +67,8 @@ function RosterList({ items }: { items: Plan[] }) {
     && (!keyword || [p.name, p.studentId, p.schoolMajor, p.major, p.targetSchool].some(value => value.toLowerCase().includes(keyword))));
   return <>
     <Metrics items={metrics} />
-    <Notice>权限范围：档案与交付信息只读。仅可为本人名下学生登记周跟进、发送通知。</Notice>
+    <AdvisingEnrollment />
+    <Notice>本人负责规划可完善升学档案、登记周跟进和发送通知；建档、新增派师分别以当前岗位授权为准。同专业其他学生只读，不能认领、转移或代办。</Notice>
     <section className="panel advisor-list" aria-label="学生与规划">
       <div className="biz-toolbar teach-filter">
         <input type="search" aria-label="学生姓名或入学编号" placeholder="学生 / 编号 / 院校" value={filter.name} onChange={e => setFilter({ ...filter, name: e.target.value })} />
@@ -134,7 +137,7 @@ function Outcomes({ plan }: { plan: Plan }) {
 
 function PlanDetails({ plan, section }: { plan: Plan; section: Section }) {
   const progress = plan.latestProgress;
-  if (section === '档案') return <Panel title="升学档案" actions={<span className="advisor-readonly">{plan.assignedToMe ? '本人负责 · 只读' : '同专业只读'}</span>}>
+  if (section === '档案') return <><Panel title="升学档案" actions={<span className="advisor-readonly">{plan.assignedToMe ? '本人负责 · 可完善档案' : '同专业只读'}</span>}>
     <Facts rows={[
       ['入学编号 / 学生', `${plan.studentId} · ${plan.name}`],
       ['院校 / 层次', `${plan.schoolMajor || '未填写'} / ${plan.level || '未填写'}`],
@@ -143,7 +146,7 @@ function PlanDetails({ plan, section }: { plan: Plan; section: Section }) {
       ['班型 / 专业', `${plan.classType || '未填写'} / ${plan.major || '未填写'}`],
       ['规划编号', plan.leadId],
     ]} />
-  </Panel>;
+  </Panel>{plan.assignedToMe && <AdvisingPlanActions planId={plan.leadId} mode="profile" />}</>;
   if (section === '成果与目标') return <section className="panel advisor-outcomes" aria-label="成果与目标"><Outcomes plan={plan} /></section>;
   return <section className="advisor-deliveries">
     <div className="panel-heading"><h2>当前交付 · {plan.deliveries.length} 项</h2>
@@ -157,6 +160,7 @@ function PlanDetails({ plan, section }: { plan: Plan; section: Section }) {
         <td>{d.teacherId ?? '未分配'}</td><td>{d.target || '未填写'}</td>
       </tr>)}</tbody>
     </table></div> : <p className="biz-note">尚未登记交付项目。</p>}
+    {plan.assignedToMe && <AdvisingPlanActions planId={plan.leadId} mode="assignment" />}
     <Panel title="教师最新进度" actions={progress && <span className="advisor-readonly">{progress.percent}%</span>}>
       {progress ? <>
         <Facts rows={[['学生可见进度', progress.serviceProgress]]} />
@@ -164,6 +168,7 @@ function PlanDetails({ plan, section }: { plan: Plan; section: Section }) {
         <Facts rows={[['内部进度说明', progress.description], ['记录时间', progress.createdAt]]} />
       </> : <p className="biz-note">尚无教学进度。</p>}
     </Panel>
+    {plan.assignedToMe && <LessonLedger planId={plan.leadId} />}
   </section>;
 }
 
@@ -194,8 +199,8 @@ function StudentDetails({ student, plans }: { student: Plan; plans: Plan[] }) {
     </div>
     <div className="teach-drawer-content advisor-detail" ref={content}>
       {!named ? <Notice>同专业只读：不能代为登记联系或发送通知。</Notice>
-        : section === '档案' ? <Notice>学管可读升学档案与服务信息，修改请联系教务。</Notice>
-        : section === '交付进度' && <Notice>交付进度只读；有问题可发起协同，不可修改老师、状态或 DDL。</Notice>}
+        : section === '档案' ? <Notice>仅可完善本人负责规划的目标院校、班型等非敏感资料。同专业其他规划仍只读；姓名、学号及合同归属更正请联系管理员。</Notice>
+        : section === '交付进度' && <Notice>获授权后可为本人负责规划新增派师；已有老师、状态及截止日期不变。完整授课历史按规划展示。</Notice>}
       {section !== '跟进记录' && <>
         {plans.map(p => <div className="advisor-plan" key={p.leadId}>
           {plans.length > 1 && <h3>{p.classType || '学生规划'} · {p.targetSchool || '未设置目标学校'}<small>{p.leadId}</small></h3>}

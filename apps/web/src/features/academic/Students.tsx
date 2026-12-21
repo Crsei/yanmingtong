@@ -10,6 +10,7 @@ import { ServiceEditor } from './Delivery';
 import { DeliveryActions } from './DeliveryActions';
 import { Notice } from '../../ui/Design';
 import { AcademicDialog } from './AcademicDialog';
+import { LessonLedger } from '../teaching/LessonLedger';
 
 const textFields = { level: '层次', targetSchool: '目标学校', destination: '最终去向', cohort: '届别', classType: '班型', serviceStatus: '服务状态' } as const;
 const textKeys = Object.keys(textFields) as (keyof typeof textFields)[];
@@ -167,7 +168,7 @@ function PlanEdit({plan,plans,studentName,tasks,advisorOnly,close}:PlanContext &
 }
 function PlanPanel({plan,plans,studentName,tasks,assign}:PlanContext & {assign:boolean}) {
   const {api} = useWorkspace();
-  const [mode,setMode] = useState<'edit'|'advisor'|'history'|'create'|null>(assign ? 'advisor' : null);
+  const [mode,setMode] = useState<'edit'|'advisor'|'history'|'create'|'lessons'|null>(assign ? 'advisor' : null);
   const q = useQuery({queryKey:[...useKey(),'planHistory',plan.leadId],enabled:mode === 'history',queryFn:async ({signal})=> dataOrThrow(await api.GET('/academic/plans/{id}/history',{params:ids(plan.leadId),signal}))});
   return <Panel title={`${plan.classType || '服务计划'} · ${plan.cohort || '未填届别'}`}>
     <PlanFacts plan={plan} />
@@ -175,10 +176,12 @@ function PlanPanel({plan,plans,studentName,tasks,assign}:PlanContext & {assign:b
       <button className="button outline" onClick={() => setMode('edit')}>编辑计划</button>
       <button className="button outline" onClick={() => setMode('advisor')}>更换学管</button>
       <button className="button outline" onClick={() => setMode('history')}>计划历史</button>
+      <button className="button outline" onClick={() => setMode('lessons')}>完整课次</button>
       <button className="biz-primary" onClick={() => setMode('create')}>新增服务</button>
     </div>}
     {(mode === 'edit' || mode === 'advisor') && <PlanEdit plan={plan} plans={plans} studentName={studentName} tasks={tasks} advisorOnly={mode === 'advisor'} close={() => setMode(null)} />}
     {mode === 'create' && <ServiceEditor studentId={plan.studentId} studentName={studentName} leadId={plan.leadId} close={() => setMode(null)} />}
+    {mode === 'lessons' && <><LessonLedger planId={plan.leadId} /><button className="button outline" onClick={() => setMode(null)}>收起课次</button></>}
     {mode === 'history' && <><h3>计划历史</h3><QueryState query={q}>{r => r.items.length ? r.items.map(p => <details key={p.version}><summary>版本 {p.version} · {p.targetSchool || '未填目标学校'}</summary><PlanFacts plan={p} /></details>) : <Empty title="暂无计划历史">本计划尚无可见的修订记录。</Empty>}</QueryState><button className="button outline" onClick={() => setMode(null)}>收起历史</button></>}
   </Panel>;
 }

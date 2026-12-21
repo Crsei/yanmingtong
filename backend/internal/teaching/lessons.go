@@ -1,0 +1,200 @@
+package teaching
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"yanmingtong/backend/internal/core"
+	"yanmingtong/backend/internal/domain"
+	"yanmingtong/backend/internal/finance"
+)
+
+// The original course label is not interchangeable with its financial category.
+var lessonKinds = map[string]string{
+	"作品集": "portfolio", "论文": "paper", "专利": "patent", "竞赛": "competition",
+	"绩点辅导": "gpa", "设计软件": "design_software", "夏令营预推免": "other",
+	"试听课": "other", "南网": "other", "英语课": "other", "其他": "other",
+}
+
+type LessonInput struct {
+	OccurredOn       string `json:"occurredOn"`
+	StartedAt        string `json:"startedAt,omitempty"`
+	Minutes          int    `json:"minutes"`
+	Category         string `json:"category"`
+	Content          string `json:"content"`
+	ServiceProgress  string `json:"serviceProgress,omitempty"`
+	Percent          *int   `json:"percent,omitempty"`
+	ProofURL         string `json:"proofUrl,omitempty"`
+	ProofFileID      string `json:"proofFileId,omitempty"`
+	AttendanceFileID string `json:"attendanceFileId"`
+	Remark           string `json:"remark,omitempty"`
+}
+
+func lessonCategory(day, label string, minutes int) (string, error) {
+	date, err := time.Parse(time.DateOnly, day)
+	if err != nil || date.Year() == 0 || minutes < 1 || minutes > 1440 {
+		return "", core.Fail(422, "invalid_input", "请选择授课日期，并填写 1 至 1440 的实际分钟数。")
+	}
+	kind := lessonKinds[label]
+	if kind == "" {
+		return "", domain.Invalid("category")
+	}
+	return kind, nil
+}
+
+func (in *LessonInput) Prepare() (string, error) {
+	code, err := lessonCategory(in.OccurredOn, in.Category, in.Minutes)
+	if err != nil {
+		return "", err
+	}
+	in.Content, in.ServiceProgress = strings.TrimSpace(in.Content), strings.TrimSpace(in.ServiceProgress)
+	in.ProofURL, in.Remark = strings.TrimSpace(in.ProofURL), strings.TrimSpace(in.Remark)
+	if in.StartedAt != "" {
+		start, err := time.Parse(time.RFC3339, in.StartedAt)
+		if err != nil || start.Format(time.DateOnly) != in.OccurredOn || start.Second() != 0 || start.Nanosecond() != 0 {
+			return "", core.Fail(422, "invalid_input", "开始时间应是授课当日的整分钟，且包含当地时区。")
+		}
+	}
+	if in.Content == "" || utf8.RuneCountInString(in.Content) > 2048 || utf8.RuneCountInString(in.ServiceProgress) > 2048 || utf8.RuneCountInString(in.Remark) > 512 {
+		return "", core.Fail(422, "invalid_input", "请填写授课内容。内容和进度各限 2048 字，备注限 512 字。")
+	}
+	if in.Percent != nil && (*in.Percent < 0 || *in.Percent > 100) {
+		return "", domain.Invalid("percent")
+	}
+	if in.AttendanceFileID == "" || strings.EqualFold(in.AttendanceFileID, in.ProofFileID) || (in.ProofFileID == "" && in.ProofURL == "") {
+		return "", core.Fail(422, "invalid_input", "请提供录屏链接或授课凭证，并单独上传参会时间截图。")
+	}
+	if in.ProofURL != "" {
+		u, err := url.Parse(in.ProofURL)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || utf8.RuneCountInString(in.ProofURL) > 2048 {
+			return "", core.Fail(422, "invalid_input", "请填写不带账号密码的 HTTP 或 HTTPS 录屏或网盘链接。")
+		}
+	}
+	return code, nil
+}
+
+func GetLessonQuote(ctx context.Context, store *domain.Store, a core.Actor, deliveryID, day, label string, minutes int) (finance.LessonQuote, error) {
+	return domain.Run(ctx, store, a, teacher, func(tx pgx.Tx) (finance.LessonQuote, error) {
+		code, err := lessonCategory(day, label, minutes)
+		if err != nil {
+			return finance.LessonQuote{}, err
+		}
+		var allowed bool
+		if err = tx.QueryRow(ctx, `SELECT edu_task_access($1,$2)`, deliveryID, a.BindingID).Scan(&allowed); err != nil {
+			return finance.LessonQuote{}, err
+		}
+		if !allowed {
+			return finance.LessonQuote{}, domain.NotFound()
+		}
+		return finance.QuoteLesson(ctx, tx, a.DepartmentID, a.UserID, code, day, minutes)
+	})
+}
+
+func RecordTeachingLesson(ctx context.Context, store *domain.Store, a core.Actor, deliveryID string, in LessonInput) (Receipt, error) {
+	return domain.Run(ctx, store, a, teacher, func(tx pgx.Tx) (Receipt, error) {
+		code, err := in.Prepare()
+		if err != nil {
+			return Receipt{}, err
+		}
+		studentID, err := lockTask(ctx, tx, a, deliveryID, "")
+		if err != nil {
+			return Receipt{}, err
+		}
+		quote, err := finance.QuoteLesson(ctx, tx, a.DepartmentID, a.UserID, code, in.OccurredOn, in.Minutes)
+		if err != nil {
+			return Receipt{}, err
+		}
+		lesson, err := in.Save(ctx, tx, LessonSource{StudentID: studentID, DeliveryID: deliveryID, DepartmentID: a.DepartmentID, TeacherID: a.UserID, TeacherBinding: a.BindingID, Quote: &quote})
+		if err != nil {
+			return Receipt{}, err
+		}
+		return Receipt{ID: lesson, Version: 1}, domain.Audit(ctx, tx, a, "teaching.lesson.create", "lesson", lesson, "", 1)
+	})
+}
+
+// Constructed only after the caller has locked the authorized delivery. An
+// administrator supplies original evidence amounts, never a payroll approval.
+type LessonSource struct {
+	DepartmentID, StudentID, DeliveryID, TeacherID, TeacherBinding string
+	HourlyRate, Fee, Replaces                                      string
+	Quote                                                          *finance.LessonQuote
+}
+
+func (in LessonInput) checkFiles(ctx context.Context, tx pgx.Tx, s LessonSource) error {
+	purpose, resource := "task_evidence", s.DeliveryID
+	if s.TeacherBinding == "" {
+		purpose, resource = "lesson_evidence", s.StudentID
+	}
+	var n int
+	var image bool
+	err := tx.QueryRow(ctx, `SELECT count(*),coalesce(bool_or(id=$1 AND content_type IN ('image/png','image/jpeg')),false) FROM (
+		SELECT f.id,f.content_type FROM private_files f JOIN file_upload_keys k USING(id)
+		WHERE k.binding_id=coalesce(nullif($3,''),nullif(current_setting('ymt.system_binding',true),''))::uuid
+		AND f.verified_department_id=$4 AND f.purpose=$5 AND f.workflow_resource_id=$6
+		AND f.id IN ($1,nullif($2,'')::uuid) ORDER BY f.id FOR UPDATE OF f
+	) verified`, in.AttendanceFileID, in.ProofFileID, s.TeacherBinding, s.DepartmentID, purpose, resource).Scan(&n, &image)
+	if err != nil {
+		return err
+	}
+	if n == 0 || (in.ProofFileID != "" && n != 2) {
+		if s.TeacherBinding != "" {
+			return domain.NotFound()
+		}
+		return core.Fail(422, "invalid_input", "请使用本人为该学生上传并验证成功的凭证。")
+	}
+	if !image {
+		return core.Fail(422, "invalid_input", "参会时间截图仅接受 PNG 或 JPEG。")
+	}
+	var used bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM edu_lesson_facts
+		WHERE attendance_file_id IN ($1,nullif($2,'')::uuid) OR proof_file_id IN ($1,nullif($2,'')::uuid))`, in.AttendanceFileID, in.ProofFileID).Scan(&used)
+	if used {
+		return domain.Conflict("duplicate", "本次上传的凭证已关联授课记录，请先核对记录。")
+	}
+	return err
+}
+
+// Both paths commit the lesson and its progress together. Never multiply a
+// rounded hour display by a rate, and never invent a clock time for a date.
+func (in LessonInput) Save(ctx context.Context, tx pgx.Tx, s LessonSource) (string, error) {
+	if err := in.checkFiles(ctx, tx, s); err != nil {
+		return "", err
+	}
+	// Two tasks (even two plans) of the same student may be open in separate tabs.
+	if _, err := tx.Exec(ctx, `SELECT id FROM acq_students WHERE id=$1 FOR NO KEY UPDATE`, s.StudentID); err != nil {
+		return "", err
+	}
+	var duplicate bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM edu_recorded_lessons l JOIN edu_progress_facts p ON p.id=l.progress_id
+		WHERE l.student_id=$1 AND l.teacher_id=$2 AND l.occurred_on=$3 AND l.minutes=$4 AND l.category=$5 AND p.description=$6
+		AND l.started_at IS NOT DISTINCT FROM NULLIF($7,'')::timestamptz AND coalesce(l.entry_category,$8)=$8
+		AND l.id IS DISTINCT FROM nullif($9,'')::uuid)`, s.StudentID, s.TeacherID, in.OccurredOn, in.Minutes, lessonKinds[in.Category], in.Content, in.StartedAt, in.Category, s.Replaces).Scan(&duplicate)
+	if err != nil {
+		return "", err
+	}
+	if duplicate {
+		return "", domain.Conflict("duplicate", "已有相同的授课记录。如为同日另一节课，请核对并填写实际开始时间。")
+	}
+	var lesson string
+	err = tx.QueryRow(ctx, `WITH input AS (
+		SELECT NULLIF($5,'')::timestamptz started,$6::int minutes,NULLIF($14,'')::numeric rate,NULLIF($15,'')::numeric fee,$18::jsonb quote
+	), progress AS (
+		INSERT INTO edu_progress_facts(delivery_id,teacher_id,percent,description,service_progress)
+		SELECT $1,$3,coalesce($8::int,(SELECT percent FROM edu_progress_facts WHERE delivery_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1),0),$9,coalesce(nullif($10,''),$9)
+		FROM input WHERE rate IS NULL OR fee IS NULL OR fee=round(rate*minutes/60,2) RETURNING id
+	)
+	INSERT INTO edu_lesson_facts(delivery_id,student_id,teacher_id,occurred_on,started_at,ended_at,minutes,units,category,progress_id,
+		proof_file_id,proof_url,attendance_file_id,entry_hourly_rate,entry_fee,entry_category,entry_binding_id,recorded_by_teacher,teacher_quote,teacher_note)
+	SELECT $1,$2,$3,$4,started,started+minutes*interval '1 minute',minutes,coalesce((quote->>'units')::numeric,trunc(minutes::numeric/60,8)),$7,progress.id,
+		nullif($11,'')::uuid,nullif($12,''),$13,rate,coalesce(fee,round(rate*minutes/60,2)),$16,nullif(current_setting('ymt.system_binding',true),'')::uuid,
+		nullif($17,'')::uuid,quote,nullif($19,'') FROM input CROSS JOIN progress RETURNING id::text`, s.DeliveryID, s.StudentID, s.TeacherID, in.OccurredOn, in.StartedAt, in.Minutes, lessonKinds[in.Category], in.Percent, in.Content, in.ServiceProgress, in.ProofFileID, in.ProofURL, in.AttendanceFileID, s.HourlyRate, s.Fee, in.Category, s.TeacherBinding, s.Quote, in.Remark).Scan(&lesson)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", core.Fail(422, "invalid_input", "课时费与时薪按实际分钟折算的金额不符，请核对或只填原始课时费。")
+	}
+	return lesson, err
+}

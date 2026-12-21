@@ -32,12 +32,15 @@ func GetOverview(ctx context.Context, s *domain.Store, a core.Actor) (Overview, 
  'policyVersion',c.version,'businessDate',(statement_timestamp() AT TIME ZONE c.timezone)::date,'nearDays',c.near_days,
  'items',(SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
     'delivery',`+deliveryJSON+`,'studentName',s.customer_name,'teacherName',teacher.display_name,'advisorName',advisor.display_name,
-    'latestLesson',l.ended_at,'latestFollowUp',w.occurred_on,'contactResult',w.contact_result,'feedback',w.feedback,
+    'latestLesson',l.ended_at,'latestLessonOn',l.occurred_on,'latestFollowUp',w.occurred_on,'contactResult',w.contact_result,'feedback',w.feedback,
     'alert',edu_classify_deadline(d.deadline,d.status,c,statement_timestamp()))) ORDER BY s.id,d.id),'[]'::jsonb)
  FROM edu_delivery_scope d JOIN acq_students s ON s.id=d.student_id
  LEFT JOIN users teacher ON $2='academic' AND teacher.id=d.teacher_id
  LEFT JOIN users advisor ON $2='academic' AND advisor.id=d.advisor_id
- LEFT JOIN LATERAL(SELECT ended_at FROM edu_lesson_facts WHERE delivery_id=d.id AND ended_at<=statement_timestamp() ORDER BY ended_at DESC LIMIT 1) l ON true
+ LEFT JOIN LATERAL(SELECT occurred_on,ended_at FROM edu_recorded_lessons
+ WHERE delivery_id=d.id AND occurred_on<=(statement_timestamp() AT TIME ZONE c.timezone)::date
+ AND (ended_at IS NULL OR ended_at<=statement_timestamp())
+ ORDER BY occurred_on DESC,created_at DESC,id DESC LIMIT 1) l ON true
  LEFT JOIN LATERAL(SELECT occurred_on,contact_result,feedback FROM edu_weekly_facts WHERE student_id=s.id AND occurred_on<=(statement_timestamp() AT TIME ZONE c.timezone)::date ORDER BY occurred_on DESC,created_at DESC,id DESC LIMIT 1) w ON true
  WHERE d.department_id=c.department_id AND ($2='academic' OR edu_can_advise($3,d.student_id,false))))
  FROM edu_policies c WHERE c.department_id=$1 AND c.version=$4`, a.DepartmentID, a.Role, a.BindingID, v))

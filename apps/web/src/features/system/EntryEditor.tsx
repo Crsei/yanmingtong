@@ -3,18 +3,27 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useWorkspace } from '../../lib/workspace';
 import { Loading } from '../../ui/Feedback';
 import { PrivateUpload } from '../../ui/PrivateUpload';
-import { kindName, safeUrl } from '../teaching/common';
+import { kindName, lessonCategories, safeUrl } from '../teaching/common';
 import styles from './DirectEntry.module.css';
 
 export type AdminRequest = (route: `admin/${string}`, body?: string) => Promise<Response>;
 export type Unit = { id: string; code: string; name: string; majors: { code: string; name: string }[] };
 export type Plan = {
   id: string; major: string; advisorName?: string; serviceStatus: string; classType: string; targetSchool: string;
+  version: number; level: string; destination: string; entryDate?: string; cohort: string;
   deliveries: { id: string; teacherId: string; teacherName: string; kind: string; content: string }[];
 };
-export type Entry = { action: 'student' } | {
-  action: 'assignment' | 'lesson'; studentId: string; name: string; code: string; plan: Plan; label: string;
+export type Lesson = {
+  id: string; studentId: string; studentName: string; studentCode: string; teacherName: string;
+  teacherId?: string; planId?: string; deliveryId: string; content: string; category: string; serviceProgress: string;
+  occurredOn: string; startedAt?: string; endedAt?: string; minutes: number; units: string;
+  fee?: string; hourlyRate?: string; proofUrl?: string; proofFileId?: string; attendanceFileId?: string;
+  quote?: { currency?: string; amount?: string }; claimed: boolean; correctedFrom?: string;
 };
+type PlanEntry = {
+  action: 'assignment' | 'lesson' | 'studentProfile'; studentId: string; name: string; code: string; plan: Plan; label: string;
+};
+export type Entry = { action: 'student' } | PlanEntry | { action: 'lessonCorrection'; original: Lesson };
 type Staff = {
   id: string; name: string; identifier: string; department: string; departmentName: string;
   role: 'advisor' | 'sales' | 'blogger' | 'teacher'; major: string; qualifications: string[];
@@ -23,7 +32,7 @@ type FormContext = {
   busy: boolean; close: () => void; error: string;
   save: (form: HTMLFormElement, extra: Record<string, unknown>) => void;
 };
-const titles = { student: '添加学生', assignment: '指派教师', lesson: '登记授课' };
+const titles = { student: '添加学生', studentProfile: '更正学生档案', assignment: '指派教师', lesson: '登记授课', lessonCorrection: '更正授课记录' };
 const kinds = ['paper', 'portfolio', 'competition', 'patent', 'writing', 'interview', 'other'];
 
 function EntryForm({ form, children, disabled, extra = {} }: {
@@ -78,8 +87,23 @@ function StudentFields({ staff, unit, form }: { staff: Staff[]; unit: Unit; form
   </EntryForm>;
 }
 
+function ProfileFields({ entry, form }: { entry: PlanEntry; form: FormContext }) {
+  const { plan } = entry;
+  return <EntryForm form={form} extra={{ version: plan.version, originalName: entry.name, originalCode: entry.code }}>
+    <p className={`${styles.note} ${styles.wide}`}>姓名、学号属于学生本人，修改对该生所有计划生效。其他字段只更正当前计划，不改合同原件、销售归属或人员分配。</p>
+    <label>学生姓名<input required name="name" maxLength={128} defaultValue={entry.name} /></label>
+    <label>学号<input required name="code" maxLength={48} defaultValue={entry.code} pattern="\s*\S+\s*" /></label>
+    <label>层次<input name="level" maxLength={128} defaultValue={plan.level} /></label>
+    <label>目标院校<input name="targetSchool" maxLength={128} defaultValue={plan.targetSchool} /></label>
+    <label>去向<input name="destination" maxLength={128} defaultValue={plan.destination} /></label>
+    <label>入学日期<input name="entryDate" type="date" defaultValue={plan.entryDate} /></label>
+    <label>届别<input name="cohort" maxLength={128} defaultValue={plan.cohort} /></label>
+    <label>班型<input name="classType" maxLength={128} defaultValue={plan.classType} /></label>
+  </EntryForm>;
+}
+
 function TeachingFields({ unit, entry, staff, form }: {
-  unit: Unit; entry: Exclude<Entry, { action: 'student' }>; staff: Staff[]; form: FormContext;
+  unit: Unit; entry: PlanEntry; staff: Staff[]; form: FormContext;
 }) {
   const [teacherId, chooseTeacher] = useState('');
   const [deliveryId, setDelivery] = useState('');
@@ -122,7 +146,6 @@ function Qualification({ qualifications, kind }: { qualifications: string[]; kin
   return <p className={`${styles.note} ${styles.wide}`}>已授予资格：{qualifications.map(kindName).join('、')}</p>;
 }
 
-const categories = ['作品集', '夏令营预推免', '论文', '专利', '竞赛', '绩点辅导', '试听课', '南网', '英语课', '其他', '设计软件'];
 const mappedKinds: Record<string, string> = { 作品集: 'portfolio', 论文: 'paper', 专利: 'patent', 竞赛: 'competition' };
 const localTime = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const timeZone = localTime.resolvedOptions().timeZone;
@@ -148,18 +171,26 @@ function cents(text: string) {
   return BigInt(whole + decimal.padEnd(2, '0'));
 }
 
-function LessonFields({ unit, studentId, picker, teacher, assigned, deliveryId, setDelivery, form }: {
-  unit: Unit; studentId: string; picker: ReactNode; teacher: Staff | undefined; assigned: Plan['deliveries']; form: FormContext;
-  deliveryId: string; setDelivery: (id: string) => void;
+function clockOf(lesson?: Lesson) {
+  if (!lesson?.startedAt) return '';
+  const start = new Date(lesson.startedAt);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (`${start.getFullYear()}-${pad(start.getMonth()+1)}-${pad(start.getDate())}` !== lesson.occurredOn) return '';
+  return `${pad(start.getHours())}:${pad(start.getMinutes())}`;
+}
+
+function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliveryId, setDelivery, form, original }: {
+  unit: Unit; studentId: string; picker?: ReactNode; teacher?: Staff; assigned?: Plan['deliveries']; form: FormContext;
+  deliveryId?: string; setDelivery?: (id: string) => void; original?: Lesson;
 }) {
-  const [category, setCategory] = useState('');
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('');
-  const [duration, setDuration] = useState('');
+  const [category, setCategory] = useState(original?.category ?? '');
+  const [date, setDate] = useState(original?.occurredOn ?? '');
+  const [time, setTime] = useState(() => clockOf(original));
+  const [duration, setDuration] = useState(original ? String(original.minutes) : '');
   const [percent, setPercent] = useState('');
-  const [rate, setRate] = useState('');
-  const [fee, setFee] = useState('');
-  const [url, setUrl] = useState('');
+  const [rate, setRate] = useState(original?.hourlyRate ?? '');
+  const [fee, setFee] = useState(original?.hourlyRate ? '' : original?.fee ?? '');
+  const [url, setUrl] = useState(original?.proofUrl ?? '');
   const [proofFileId, setProof] = useState<string>();
   const [attendanceFileId, setAttendance] = useState<string>();
   const [proofPending, setProofPending] = useState(false);
@@ -169,7 +200,7 @@ function LessonFields({ unit, studentId, picker, teacher, assigned, deliveryId, 
     (d.kind === categoryKind || (category === '其他' && (d.kind === 'writing' || d.kind === 'interview'))));
   const task = choices.find(d => d.id === deliveryId);
   const kind = choices.length ? task?.kind ?? '' : categoryKind;
-  const qualified = teacher?.qualifications.includes(kind);
+  const qualified = !!original || teacher?.qualifications.includes(kind);
   const value = Number(duration);
   const minutes = Number.isInteger(value) && value > 0 && value <= 1440 ? value : 0;
   const timing = lessonTime(date, time, minutes);
@@ -189,16 +220,17 @@ function LessonFields({ unit, studentId, picker, teacher, assigned, deliveryId, 
   return <EntryForm form={form} disabled={blocked} extra={{
     minutes, startedAt: timing?.startedAt, percent: percent === '' ? undefined : Number(percent), proofFileId, attendanceFileId,
   }}>
+    {original && <p className={styles.warning}>仅更正这次课，教师和任务不变。请核对原始资料并重新上传参会截图及所需附件。提交后保留原件，新记录替代原课次参与统计与申报。</p>}
     {picker}
-    <label>课时类别<select name="category" value={category} required onChange={e => { setCategory(e.target.value); setDelivery(''); }}>
+    <label>课时类别<select name="category" value={category} required onChange={e => { setCategory(e.target.value); setDelivery?.(''); }}>
       <option value="">请选择课时类别</option>
-      {categories.map(c => <option key={c} value={c}>{c}</option>)}
+      {lessonCategories.map(c => <option key={c} value={c}>{c}</option>)}
     </select></label>
     {teacher && !category && assigned.length > 0 && <p className={`${styles.note} ${styles.wide}`}>
       已指派：{[...new Set(assigned.map(d => kindName(d.kind)))].join('、')}。选择课时类别后可关联对应任务，文书或面试请选择「其他」。
     </p>}
     {teacher && (choices.length ? <label className={styles.wide}>关联交付任务
-      <select required name="deliveryId" value={task?.id ?? ''} onChange={e => setDelivery(e.target.value)}>
+      <select required name="deliveryId" value={task?.id ?? ''} onChange={e => setDelivery?.(e.target.value)}>
         <option value="">请选择该教师已指派的任务</option>
         {choices.map((d, i) => <option key={d.id} value={d.id}>{i + 1}. {kindName(d.kind)} · {d.content}</option>)}
       </select>
@@ -206,8 +238,8 @@ function LessonFields({ unit, studentId, picker, teacher, assigned, deliveryId, 
       <input type="checkbox" required />该教师暂无可关联的同类任务，确认随课创建「{kindName(kind)}」交付任务
     </label>)}
     {teacher && <Qualification qualifications={teacher.qualifications} kind={kind} />}
-    <label className={styles.wide}>授课内容<textarea required name="content" rows={2} maxLength={2048} placeholder="记录本次授课内容和教学进展" /></label>
-    <label>学生可见进度<textarea name="serviceProgress" rows={2} maxLength={2048} placeholder="请勿包含内部说明" /></label>
+    <label className={styles.wide}>授课内容<textarea required name="content" rows={2} maxLength={2048} defaultValue={original?.content} placeholder="记录本次授课内容和教学进展" /></label>
+    <label>学生可见进度<textarea name="serviceProgress" rows={2} maxLength={2048} defaultValue={original && original.content !== original.serviceProgress ? original.serviceProgress : ''} placeholder="请勿包含内部说明" /></label>
     <label>完成百分比（%）<input type="number" min="0" max="100" step="1" value={percent} onChange={e => setPercent(e.target.value)} placeholder="留空沿用原进度" /></label>
     <p className={`${styles.note} ${styles.wide}`}>未填学生可见进度时，授课内容将同步给学生，请勿填写内部资料。百分比留空将沿用任务最新进度，新任务从 0% 开始。</p>
     <div className={styles.times}>
@@ -240,6 +272,7 @@ export default function EntryEditor({ request, entry, unit, close, saved }: {
   const [error, setError] = useState('');
   const staff = useQuery({
     queryKey: ['system', 'entryStaff', unit.code], staleTime: 0, gcTime: 0,
+    enabled: entry.action !== 'studentProfile' && entry.action !== 'lessonCorrection',
     queryFn: async (): Promise<Staff[]> => (await request(`admin/entryStaff?department=${encodeURIComponent(unit.code)}`)).json(),
   });
   useLayoutEffect(() => {
@@ -254,10 +287,14 @@ export default function EntryEditor({ request, entry, unit, close, saved }: {
     }
     const { reason, ...fields } = values;
     if (!reason) { setError('请填写审批依据或变更原因。'); return; }
-    const name = entry.action === 'student' ? fields.name : entry.name;
-    if (!name || (entry.action !== 'student' && !fields.content)) { setError('必填内容不能只包含空白。'); return; }
-    const related = entry.action === 'student' ? {} : { studentId: entry.studentId, planId: entry.plan.id };
-    const data = { department: unit.code, ...related, ...fields, ...extra };
+    const profile = entry.action === 'studentProfile' || entry.action === 'student';
+    const name = profile ? fields.name : entry.action === 'lessonCorrection' ? entry.original.studentName : entry.name;
+    if (!name || (!profile && !fields.content)) { setError('必填内容不能只包含空白。'); return; }
+    const related = entry.action === 'student' ? {} : entry.action === 'lessonCorrection' ? {
+      studentId: entry.original.studentId, planId: entry.original.planId, originalId: entry.original.id,
+      deliveryId: entry.original.deliveryId, teacherId: entry.original.teacherId,
+    } : { studentId: entry.studentId, planId: entry.plan.id };
+    const data = { department: entry.action === 'studentProfile' ? undefined : unit.code, ...related, ...fields, ...extra };
     setError(''); setBusy(true);
     try {
       await request(`admin/${entry.action}`, JSON.stringify({ reason, data }));
@@ -274,8 +311,11 @@ export default function EntryEditor({ request, entry, unit, close, saved }: {
       <h2>{title}</h2>
       <button type="button" aria-label="关闭" onClick={close} disabled={busy}>×</button>
     </header>
-    <p className={styles.context}>{unit.name}{entry.action !== 'student' && ` · ${entry.name}（${entry.code}） · ${entry.label}`}</p>
-    {staff.isError ? <div className="error-panel" role="alert">无法读取员工名单。<button type="button" className="button outline" onClick={() => void staff.refetch()}>重新加载</button></div>
+    <p className={styles.context}>{unit.name}{entry.action === 'lessonCorrection' ? ` · ${entry.original.studentName}（${entry.original.studentCode}） · ${entry.original.teacherName}` :
+      entry.action !== 'student' && ` · ${entry.name}（${entry.code}） · ${entry.label}`}</p>
+    {entry.action === 'studentProfile' ? <ProfileFields entry={entry} form={form} />
+      : entry.action === 'lessonCorrection' ? <LessonFields original={entry.original} unit={unit} studentId={entry.original.studentId} form={form} />
+      : staff.isError ? <div className="error-panel" role="alert">无法读取员工名单。<button type="button" className="button outline" onClick={() => void staff.refetch()}>重新加载</button></div>
       : staff.isPending ? <Loading>正在读取员工名单…</Loading>
         : entry.action === 'student' ? <StudentFields form={form} unit={unit} staff={staff.data} />
           : <TeachingFields form={form} unit={unit} staff={staff.data} entry={entry} />}

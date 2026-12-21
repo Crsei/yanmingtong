@@ -134,7 +134,7 @@ func (r *run) financeSource(x *row) (*financeFee, error) {
 			return nil, err
 		}
 		err = r.tx.QueryRow(r.ctx, `SELECT l.category,l.teacher_id::text,to_char(l.occurred_on,'YYYY-MM-DD')
-			FROM edu_lesson_facts l JOIN edu_delivery_scope d ON d.id=l.delivery_id AND d.student_id=l.student_id
+			FROM edu_recorded_lessons l JOIN edu_delivery_scope d ON d.id=l.delivery_id AND d.student_id=l.student_id
 			JOIN fin_payees y ON y.department_id=d.department_id AND y.user_id=l.teacher_id AND y.kind='teacher'
 			WHERE l.id=$1 AND d.department_id=$2`, f.source, r.dept).Scan(&category, &user, &date)
 	case "frontend":
@@ -177,13 +177,20 @@ func (r *run) financeSource(x *row) (*financeFee, error) {
 	// For lessons the sheet has no submitted units. Check the approved
 	// maximum, not a fabricated full-unit declaration.
 	var count int
-	err = r.tx.QueryRow(r.ctx, `SELECT count(*),coalesce(bool_and(p.allow_partial),false),coalesce(bool_and(p.allow_cross_month),false),
-		coalesce(bool_and(p.currency=$5 AND CASE WHEN p.kind='lesson' THEN $7::numeric<=fin_amount('lesson',
-		least(trunc(l.units,8),div(l.minutes::numeric*100000000,p.minutes_per_unit)*0.00000001),p.rate,p.digits,p.rounding) ELSE $8 END),false)
-		FROM fin_policies p LEFT JOIN edu_lesson_facts l ON p.kind='lesson' AND l.id=$6
-		WHERE p.department_id=$1 AND p.kind=$2 AND p.category=$3 AND p.valid_from<=$4::date AND p.valid_until>$4::date
-		AND (p.kind='lesson' OR p.currency=$5)`, r.dept, kind, category, date, x.get("币种"), f.source, x.get("申请金额"), validAmount).Scan(
-		&count, &f.partial, &f.crossMonth, &validAmount)
+	if kind == "lesson" {
+		err = r.tx.QueryRow(r.ctx, `SELECT count(p.id),coalesce(bool_and(p.allow_partial),false),coalesce(bool_and(p.allow_cross_month),false),
+			coalesce(bool_and(q.currency=$3 AND $4::numeric<=CASE WHEN l.teacher_quote IS NULL
+			THEN fin_amount('lesson',least(trunc(l.units,8),q.units),q.rate,p.digits,p.rounding) ELSE q.amount END),false)
+			FROM edu_recorded_lessons l JOIN edu_delivery_scope d ON d.id=l.delivery_id AND d.student_id=l.student_id
+			CROSS JOIN LATERAL fin_lesson_quote(d.department_id,l.teacher_id,l.category,l.occurred_on,l.minutes) q
+			LEFT JOIN fin_policies p ON p.id=q.policy_id WHERE l.id=$1 AND d.department_id=$2`,
+			f.source, r.dept, x.get("币种"), x.get("申请金额")).Scan(&count, &f.partial, &f.crossMonth, &validAmount)
+	} else {
+		err = r.tx.QueryRow(r.ctx, `SELECT count(*),coalesce(bool_and(p.allow_partial),false),coalesce(bool_and(p.allow_cross_month),false),
+			coalesce(bool_and(p.currency=$5 AND $6),false) FROM fin_policies p
+			WHERE p.department_id=$1 AND p.kind=$2 AND p.category=$3 AND p.valid_from<=$4::date AND p.valid_until>$4::date AND p.currency=$5`,
+			r.dept, kind, category, date, x.get("币种"), validAmount).Scan(&count, &f.partial, &f.crossMonth, &validAmount)
+	}
 	if err != nil {
 		return nil, err
 	}

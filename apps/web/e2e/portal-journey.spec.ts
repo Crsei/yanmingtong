@@ -19,6 +19,7 @@ const privateRisk = '学管内部：需单独复核';
 const message = '下一次讨论请带上研究提纲。';
 const publicProgress = '已完成第一版论文提纲';
 const paper = '研究提纲与初稿';
+const lessonContent = '研究提纲与论文初稿指导';
 
 // One linked business transaction, independent of the navigation sweep, case
 // fixtures and public content journey. Every downstream ID comes from the server.
@@ -313,17 +314,49 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
     await button(page, '调整进度').click();
     await fill(page, { 完成百分比: '40', 内部进度说明: privateNote, 学生可见进度: publicProgress });
     await portalPhoto(page, 'teacher-adjust');
-    const progress = await result<'B3Receipt'>(page, 'POST', `/teaching/tasks/${record.delivery}/progress`, 201, () => button(page, '登记教学进度').click());
+    await result<'B3Receipt'>(page, 'POST', `/teaching/tasks/${record.delivery}/progress`, 201, () => button(page, '登记教学进度').click());
     await expect(page.getByText(privateNote, { exact: true }).first()).toBeVisible();
-    await button(page, '新增记录').click();
-    await field(page, '关联教学进度').selectOption(progress.id);
+    await page.goto('/teaching/lessons');
+    await button(page, '登记授课').click();
+    const lessonDialog = page.getByRole('dialog', { name: '新增授课记录' });
+    await field(lessonDialog, '本人学生').selectOption(record.studentId);
+    await expect(field(lessonDialog, '本人学生').locator('option:checked')).toContainText(customer);
+    await field(lessonDialog, '授课任务').selectOption(record.delivery);
+    await expect(field(lessonDialog, '授课任务').locator('option:checked')).toContainText(paper);
+    await expect(field(lessonDialog, '关联教学进度')).toHaveCount(0);
     const day = today();
-    await fill(page, { 业务日期: day, 开始时间: `${day}T09:00`, 结束时间: `${day}T10:30`, 服务课时: '1.5' });
-    await field(page, '课时类别').selectOption('paper');
+    await fill(page, { 授课日期: day, 开始时间: '09:00', 实际分钟: '90', 课程内容: lessonContent, 学生可见进度: publicProgress, 完成百分比: '40', 内部备注: privateNote });
+    const quote = await result<'B3LessonQuote'>(page, 'GET', `/teaching/tasks/${record.delivery}/lesson-quote`, 200,
+      () => field(page, '课程类别').selectOption('论文'));
+    expect(Number(quote.units)).toBe(1.5);
+    expect(quote.rate).toMatch(/^80(?:\.0+)?$/);
+    expect(quote.amount).toMatch(/^120(?:\.0+)?$/);
+    await expect(field(page, '自动折算课时')).toHaveText('1.50 课时');
     await privateUpload(page, '私有课程凭证', 'test-lesson.pdf');
+    const screenshot = await page.screenshot({ type: 'png' });
+    const [attendancePut, attendanceCompleted] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname.startsWith('/ymt-private/staging/')),
+      page.waitForResponse(r => r.request().method() === 'POST' && /^\/api\/v1\/uploads\/[\da-f-]+\/complete$/.test(new URL(r.url()).pathname)),
+      field(page, '参会时间截图').setInputFiles({ name: 'teacher-attendance.png', mimeType: 'image/png', buffer: screenshot }),
+    ]);
+    expect(attendancePut.status()).toBe(200);
+    expect(attendanceCompleted.status()).toBe(200);
+    const attendance: Schema['FileView'] = await attendanceCompleted.json();
+    expect(attendance.contentType).toBe('image/png');
     await portalPhoto(page, 'teacher-lesson-entry');
-    await result<'B3Receipt'>(page, 'POST', `/teaching/tasks/${record.delivery}/lessons`, 201, () => button(page, '登记授课记录').click());
+    const [lessonRequest] = await Promise.all([
+      page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === `/api/v1/teaching/tasks/${record.delivery}/lessons`),
+      result<'B3Receipt'>(page, 'POST', `/teaching/tasks/${record.delivery}/lessons`, 201, () => button(page, '登记授课记录').click()),
+    ]);
+    expect(lessonRequest.postDataJSON()).toMatchObject({ occurredOn: day, minutes: 90, category: '论文', content: lessonContent, attendanceFileId: attendance.id, remark: privateNote });
+    expect(lessonRequest.postDataJSON()).not.toHaveProperty('units');
+    expect(lessonRequest.postDataJSON()).not.toHaveProperty('progressId');
+    expect(lessonRequest.postDataJSON()).not.toHaveProperty('endedAt');
+    await expect(link(page, '前往个人财务中心申报 →')).toHaveAttribute('href', '/teaching/settlements');
+    await page.goto(`/teaching/tasks/${record.delivery}`);
     await expect(page.getByText('90 分钟', { exact: true })).toBeVisible();
+    await expect(page.getByRole('table', { name: '授课记录', exact: true })).toContainText('本人登记');
+    await expect(page.getByRole('table', { name: '授课记录', exact: true })).toContainText('120');
     await portalPhoto(page, 'teacher-task-details');
     await page.goto('/teaching/lessons');
     await page.getByRole('button', { name: /^全部负责的任务/ }).click();
@@ -342,7 +375,7 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
   });
   await test.step('已登记授课产生老师申报来源，财务独立核验、月结和登记实付', async () => {
     await page.goto('/teaching/settlements');
-    const source = page.getByRole('article').filter({ hasText: record.studentId }).filter({ hasText: privateNote });
+    const source = page.getByRole('article').filter({ hasText: record.studentId }).filter({ hasText: lessonContent });
     await button(source, '填写申报').click(); await field(source, '工作内容').fill('验收论文指导课时');
     await privateUpload(page, '申报凭证', 'test-teacher-claim.pdf');
     await portalPhoto(page, 'teacher-claim');
@@ -351,8 +384,14 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
     expect(claim.lesson).toMatchObject({ minutes: 90, deliveryId: record.delivery });
     await link(page.getByRole('status').filter({ hasText: '草稿已生成' }), '查看申报详情').click();
     const path = `/finance/claims/${claim.id}`;
-    await result<'B4Claim'>(page, 'POST', `${path}/submit`, 200, () => button(page, '提交财务审核').click());
+    const confirm = button(page, '确认并提交财务审核');
+    await expect(confirm).toBeDisabled();
+    await page.getByRole('checkbox', { name: /我已核对并确认申报 120.*CNY.*90 分钟/ }).check();
+    await result<'B4Claim'>(page, 'POST', `${path}/submit`, 200, () => confirm.click());
     await loginPortal(page, 'finance'); await page.goto(`/finance/reviews/${claim.id}`);
+    const download = page.waitForEvent('download');
+    await link(page, '查看独立参会截图').click();
+    expect((await download).suggestedFilename()).toBe('teacher-attendance.png');
     await field(page, '驳回原因').fill('请补充独立课时明细');
     await portalPhoto(page, 'finance-rejection');
     const returned = await result<'B4Claim'>(page, 'POST', `${path}/reviews`, 200, () => button(page, '驳回申报').click());
@@ -517,7 +556,7 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
     await loginPortal(page, 'student'); await page.goto('/student/materials');
     await result<'B5PMaterial'>(page, 'PUT', path, 200, () => button(card, '撤回共享').click());
     await loginPortal(page, 'teacher'); await page.goto(`/teaching/tasks/${record.delivery}`);
-    await expect(page.getByText(privateNote, { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(lessonContent, { exact: true }).first()).toBeVisible();
     await button(page, '查看附件').click();
     await expect(link(history, 'test-lesson.pdf')).toBeVisible();
     await expect(link(page, materialTitle)).toHaveCount(0);

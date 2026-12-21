@@ -11,10 +11,10 @@ import (
 // Source previews reuse the lesson facts but never the proof fields: an
 // unsubmitted source is not authority to disclose an external recording URL.
 const lessonFields = `'teacherId',l.teacher_id,'teacherName',u.display_name,'studentId',l.student_id,'studentName',st.customer_name,'deliveryId',l.delivery_id,'startedAt',l.started_at,'endedAt',l.ended_at,'minutes',l.minutes,'recordedUnits',l.units::text,'progressId',g.id,'progress',g.percent,'content',g.description`
-const lessonTables = ` FROM edu_lesson_facts l JOIN edu_progress_facts g ON (g.id,g.delivery_id,g.teacher_id)=(l.progress_id,l.delivery_id,l.teacher_id) JOIN users u ON u.id=l.teacher_id JOIN acq_students st ON st.id=l.student_id `
+const lessonTables = ` FROM edu_recorded_lessons l JOIN edu_progress_facts g ON (g.id,g.delivery_id,g.teacher_id)=(l.progress_id,l.delivery_id,l.teacher_id) JOIN users u ON u.id=l.teacher_id JOIN acq_students st ON st.id=l.student_id `
 
-const claimJSON = `jsonb_strip_nulls(jsonb_build_object('id',c.id,'revision',c.revision,'state',c.state,'kind',c.kind,'category',c.category,'sourceId',c.source_id,'payeeId',c.payee_id,'studentId',c.student_id,'occurredOn',c.occurred_on,'currency',c.currency,'direction',c.direction,'amount',c.amount::text,'paid',c.paid::text,'unpaid',c.unpaid::text,'policyVersion',p.version,'description',c.description,'evidenceId',c.evidence_id,'units',c.units::text,'unitRate',c.unit_rate::text,'settlementId',c.settlement_id,'lastPaymentOn',c.last_payment_on,
- 'lesson',(SELECT jsonb_build_object(` + lessonFields + `,'proofFileId',CASE WHEN c.state<>'draft' THEN l.proof_file_id END,'proofUrl',CASE WHEN c.state<>'draft' THEN l.proof_url END)` + lessonTables + `WHERE c.kind='lesson' AND l.id=c.source_id AND st.department_id=c.department_id),
+const claimJSON = `jsonb_strip_nulls(jsonb_build_object('id',c.id,'revision',c.revision,'state',c.state,'kind',c.kind,'category',c.category,'sourceId',c.source_id,'payeeId',c.payee_id,'studentId',c.student_id,'occurredOn',c.occurred_on,'currency',c.currency,'direction',c.direction,'amount',c.amount::text,'paid',c.paid::text,'unpaid',c.unpaid::text,'policyVersion',coalesce((SELECT q.version FROM fin_lesson_claim_quotes q WHERE q.claim_id=c.id),p.version),'description',c.description,'evidenceId',c.evidence_id,'units',c.units::text,'unitRate',c.unit_rate::text,'settlementId',c.settlement_id,'lastPaymentOn',c.last_payment_on,
+ 'lesson',(SELECT jsonb_build_object(` + lessonFields + `,'minutesPerUnit',p.minutes_per_unit,'proofFileId',CASE WHEN c.state<>'draft' THEN l.proof_file_id END,'proofUrl',CASE WHEN c.state<>'draft' THEN l.proof_url END,'entryCategory',CASE WHEN c.state<>'draft' THEN l.entry_category END,'teacherNote',CASE WHEN c.state<>'draft' THEN l.teacher_note END,'attendanceFileId',CASE WHEN c.state<>'draft' THEN l.attendance_file_id END)` + lessonTables + `WHERE c.kind='lesson' AND l.id=c.source_id AND st.department_id=c.department_id),
  'origin',CASE WHEN c.kind='frontend' THEN (SELECT jsonb_build_object('name',u.display_name,'reference',f.line_key||':'||fp.version,'group',f.report_group,'basis',f.basis_amount::text,'rate',f.rate::text) FROM acq_fee_sources f JOIN acq_fee_policies fp ON fp.id=f.policy_id JOIN users u ON u.id=f.payee_id WHERE f.id=c.source_id) ELSE (SELECT jsonb_build_object('name',b.detail,'reference',b.external_key,'group',b.category,'basis',b.ceiling::text,'rate','1','patentId',b.patent_id,'patentType',t.patent_type,'patentName',d.content,'bookId',b.book_id,'originalClaimId',b.original_claim_id) FROM fin_budgets b LEFT JOIN edu_patents t ON t.id=b.patent_id LEFT JOIN edu_services d ON d.id=t.id WHERE b.id=c.source_id AND b.kind=c.kind) END,
  'revisions',(SELECT coalesce(jsonb_agg(jsonb_build_object('revision',r.revision,'amount',r.amount::text,'units',r.units::text,'description',r.description,'evidenceId',r.evidence_id,'createdAt',r.created_at) ORDER BY r.revision),'[]') FROM fin_revisions r WHERE r.claim_id=c.id),
  'reviews',(SELECT coalesce(jsonb_agg(jsonb_build_object('revision',v.revision,'decision',v.decision,'reason',v.reason,'reviewerId',v.reviewer_id,'evidenceId',v.evidence_id,'reviewedAt',v.created_at) ORDER BY v.revision),'[]') FROM fin_reviews v WHERE v.claim_id=c.id),
@@ -58,17 +58,29 @@ func draft(ctx context.Context, s *domain.Store, a core.Actor, in ClaimInput, ex
 			return z, err
 		}
 		var id string
-		// A repeating minute-to-unit ratio must never round up. Compute the
-		// largest billable quantity at the API's eight-decimal unit precision
-		// by integer division, independently of the policy's monetary rounding.
+		if in.Kind == "lesson" {
+			var err error
+			id, err = draftLesson(ctx, tx, a, in)
+			if err != nil {
+				return z, err
+			}
+			if err = appendRevision(ctx, tx, id, 1, in.Units, in.Description, in.EvidenceID); err != nil {
+				return z, err
+			}
+			if err = domain.Audit(ctx, tx, a, "finance.draft", "claim", id, "", 1); err != nil {
+				return z, err
+			}
+			return claim(ctx, tx, a, id)
+		}
+		// Other claim kinds retain their existing approved source ceiling.
 		err := tx.QueryRow(ctx, `WITH src AS (SELECT * FROM (`+claimableSQL+`) s
  WHERE s.id=$1 AND s.kind=$2 AND s.department_id=$3 AND s.eligible AND (NOT $4 OR s.payee_id=$5)),
  rules AS(SELECT p.*,s.student_id,s.payee_id,s.direction,s.occurred_on,s.basis,count(*) OVER() n,
- CASE WHEN s.kind='lesson' THEN least(trunc(s.basis,8),div(s.minutes::numeric*100000000,p.minutes_per_unit)*0.00000001) ELSE 1 END billable_units
+ 1::numeric billable_units
  FROM src s JOIN fin_policies p ON (p.department_id,p.kind,p.category)=(s.department_id,s.kind,s.category)
  AND (s.currency IS NULL OR s.currency=p.currency) AND s.occurred_on>=p.valid_from AND s.occurred_on<p.valid_until)
  INSERT INTO fin_claims(department_id,student_id,payee_id,creator_id,creator_binding_id,kind,category,source_id,policy_id,occurred_on,currency,direction,base_units,unit_rate)
- SELECT department_id,student_id,payee_id,$5,$7,kind,category,$1,id,occurred_on,currency,direction,billable_units,CASE WHEN kind='lesson' THEN rate ELSE coalesce(nullif($6,'')::numeric,basis) END
+ SELECT department_id,student_id,payee_id,$5,$7,kind,category,$1,id,occurred_on,currency,direction,billable_units,coalesce(nullif($6,'')::numeric,basis)
  FROM rules WHERE n=1 AND billable_units>0 AND (nullif($6,'') IS NULL OR nullif($6,'')::numeric>0 AND nullif($6,'')::numeric<=basis)
  RETURNING id`, in.SourceID, in.Kind, a.DepartmentID, a.Role == "teacher", a.UserID, expense, a.BindingID).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -87,7 +99,7 @@ func draft(ctx context.Context, s *domain.Store, a core.Actor, in ClaimInput, ex
 	})
 }
 func appendRevision(ctx context.Context, tx pgx.Tx, id string, rev int64, qty, description, evidence string) error {
-	tag, e := tx.Exec(ctx, `INSERT INTO fin_revisions(claim_id,revision,units,amount,description,evidence_id) SELECT c.id,$2,x.qty,fin_amount(c.kind,x.qty,c.unit_rate,p.digits,p.rounding),$4,$5 FROM fin_claims c JOIN fin_policies p ON c.policy_id=p.id CROSS JOIN LATERAL(SELECT coalesce(nullif($3,'')::numeric,c.base_units) qty)x WHERE c.id=$1 AND x.qty>0 AND x.qty<=c.base_units AND (c.kind='lesson' OR nullif($3,'') IS NULL)`, id, rev, qty, description, evidence)
+	tag, e := tx.Exec(ctx, `INSERT INTO fin_revisions(claim_id,revision,units,amount,description,evidence_id) SELECT c.id,$2,x.qty,CASE WHEN x.qty=c.base_units AND q.claim_id IS NOT NULL THEN q.amount ELSE fin_amount(c.kind,x.qty,c.unit_rate,p.digits,p.rounding) END,$4,$5 FROM fin_claims c JOIN fin_policies p ON c.policy_id=p.id LEFT JOIN fin_lesson_claim_quotes q ON q.claim_id=c.id CROSS JOIN LATERAL(SELECT coalesce(nullif($3,'')::numeric,c.base_units) qty)x WHERE c.id=$1 AND x.qty>0 AND x.qty<=c.base_units AND (c.kind='lesson' OR nullif($3,'') IS NULL)`, id, rev, qty, description, evidence)
 	if e != nil {
 		return check(e)
 	}
@@ -165,7 +177,7 @@ func ReviewClaim(ctx context.Context, s *domain.Store, a core.Actor, id string, 
 				return z, e
 			}
 			var matches bool
-			e = tx.QueryRow(ctx, `SELECT r.amount=fin_amount(c.kind,r.units,c.unit_rate,p.digits,p.rounding) AND r.amount=$2::numeric AND r.units<=c.base_units FROM fin_claims c JOIN fin_revisions r ON (r.claim_id,r.revision)=(c.id,c.revision) JOIN fin_policies p ON p.id=c.policy_id WHERE c.id=$1`, id, in.Amount).Scan(&matches)
+			e = tx.QueryRow(ctx, `SELECT r.amount=CASE WHEN r.units=c.base_units AND q.claim_id IS NOT NULL THEN q.amount ELSE fin_amount(c.kind,r.units,c.unit_rate,p.digits,p.rounding) END AND r.amount=$2::numeric AND r.units<=c.base_units FROM fin_claims c JOIN fin_revisions r ON (r.claim_id,r.revision)=(c.id,c.revision) JOIN fin_policies p ON p.id=c.policy_id LEFT JOIN fin_lesson_claim_quotes q ON q.claim_id=c.id WHERE c.id=$1`, id, in.Amount).Scan(&matches)
 			if e != nil {
 				return z, e
 			}

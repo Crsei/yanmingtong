@@ -5,6 +5,7 @@ import { BookNav } from '../finance/Presentation';
 import { ClaimDetail } from './ClaimView';
 import { Categories, ClaimCollection, Sources } from './Collections';
 import { SettlementDetail, Settlements } from './Settlements';
+import { LessonRates } from './LessonRates';
 import './payroll.css';
 
 const titles: Record<string,string> = {
@@ -25,7 +26,7 @@ export default function Screen({screen,id}: {screen:string; id?:string}) {
       <PageLink to="/finance/settlements">月度结算</PageLink>
     </nav>)}
     {screen==='teacherStatements' && <><ClaimCollection teacher title={titles[screen]}/><div id="pay-sources"><Sources teacher/></div></>}
-    {lessons && <><ClaimCollection teacher={false} lessonsOnly/><Sources teacher={false}/></>}
+    {lessons && <><LessonRates/><ClaimCollection teacher={false} lessonsOnly/><Sources teacher={false}/></>}
     {screen==='categories' && <Categories/>}{screen==='reviews' && <ClaimCollection teacher={false}/>}
     {(screen==='teacherStatement' || screen==='review') && id && <ClaimDetail teacher={teacher} id={id}/>}
     {screen==='settlements' && <Settlements/>}{screen==='settlement' && id && <SettlementDetail id={id}/>}

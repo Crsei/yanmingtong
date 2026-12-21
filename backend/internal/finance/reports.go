@@ -34,7 +34,7 @@ const frame = `WITH input AS(
   -- A recorded lesson is evidence of service even when entered after month-end.
   SELECT a.lead_id FROM acq_plans a JOIN acq_students s ON s.id=a.direct_student_id
   WHERE a.department_id=f.dept AND a.direct_student_id IS NOT NULL AND (s.created_at<f.cutoff OR EXISTS(
-   SELECT FROM edu_services d JOIN edu_lesson_facts l ON l.delivery_id=d.id
+   SELECT FROM edu_services d JOIN edu_recorded_lessons l ON l.delivery_id=d.id
    WHERE d.lead_id=a.lead_id AND l.student_id=s.id AND l.occurred_on<f.until))) c ON true
  CROSS JOIN LATERAL(
   SELECT r.snapshot FROM edu_revisions r WHERE r.resource='plan' AND r.id=c.lead_id
@@ -55,7 +55,7 @@ const frame = `WITH input AS(
   SELECT r.snapshot FROM edu_revisions r WHERE r.resource='service' AND r.id=identity.id
    AND (r.created_at<f.cutoff OR (r.version=1 AND (
     (r.created_at=initial_plan.created_at AND c.signed_on<f.until)
-    OR (c.id IS NULL AND EXISTS(SELECT FROM edu_lesson_facts l WHERE l.delivery_id=identity.id AND l.occurred_on<f.until)))))
+    OR (c.id IS NULL AND EXISTS(SELECT FROM edu_recorded_lessons l WHERE l.delivery_id=identity.id AND l.occurred_on<f.until)))))
   ORDER BY r.version DESC LIMIT 1) r
  CROSS JOIN LATERAL jsonb_populate_record(NULL::edu_services,r.snapshot) d
  LEFT JOIN role_bindings b ON b.id=d.teacher_binding_id AND b.role='teacher' AND b.department_id=p.department_id
@@ -64,7 +64,7 @@ const frame = `WITH input AS(
  SELECT c.id,c.occurred_on,l.id lesson_id,d.lead_id,l.student_id,l.teacher_id FROM f
  JOIN fin_claims c ON c.department_id=f.dept AND c.kind IN ('lesson','correction')
  JOIN fin_claims original ON original.id=CASE WHEN c.kind='lesson' THEN c.id ELSE (SELECT b.original_claim_id FROM fin_budgets b WHERE b.id=c.source_id) END AND original.kind='lesson' AND original.department_id=f.dept
- JOIN edu_lesson_facts l ON l.id=original.source_id AND l.student_id=c.student_id
+ JOIN edu_recorded_lessons l ON l.id=original.source_id AND l.student_id=c.student_id
  JOIN edu_services d ON d.id=l.delivery_id),
  plans AS(
  SELECT p.* FROM plan_scope p,f WHERE (f.requested_dept IS NULL OR p.department_id=f.requested_dept)
@@ -72,7 +72,7 @@ const frame = `WITH input AS(
  AND (f.class_type IS NULL OR p.class_type=f.class_type) AND (f.cohort IS NULL OR p.cohort=f.cohort)
  AND (f.teacher IS NULL OR EXISTS(SELECT FROM end_tasks d WHERE d.lead_id=p.lead_id AND d.teacher_id=f.teacher)
   OR EXISTS(
-   SELECT FROM edu_lesson_facts l JOIN edu_services d ON d.id=l.delivery_id
+   SELECT FROM edu_recorded_lessons l JOIN edu_services d ON d.id=l.delivery_id
    WHERE d.lead_id=p.lead_id AND l.student_id=p.student_id AND l.teacher_id=f.teacher
     AND (f.since IS NULL OR l.occurred_on>=f.since AND l.occurred_on<f.until))
   OR EXISTS(
@@ -82,7 +82,7 @@ const frame = `WITH input AS(
  students AS(SELECT DISTINCT student_id FROM plans),
  tasks AS(SELECT d.* FROM end_tasks d JOIN plans p ON p.lead_id=d.lead_id CROSS JOIN f WHERE f.teacher IS NULL OR d.teacher_id=f.teacher),
  lessons AS(
- SELECT l.id,l.minutes,l.occurred_on FROM edu_lesson_facts l
+ SELECT l.id,l.minutes,l.occurred_on FROM edu_recorded_lessons l
  JOIN edu_services d ON d.id=l.delivery_id JOIN plans p ON p.lead_id=d.lead_id AND p.student_id=l.student_id
  CROSS JOIN f WHERE f.teacher IS NULL OR l.teacher_id=f.teacher),
  scoped AS(SELECT c.*,CASE c.direction WHEN 'in' THEN -1 ELSE 1 END sign FROM fin_fact_balances c,f

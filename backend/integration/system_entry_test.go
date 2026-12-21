@@ -9,14 +9,44 @@ import (
 	"image"
 	"image/png"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"yanmingtong/backend/internal/acquisition"
+	"yanmingtong/backend/internal/finance"
 	"yanmingtong/backend/internal/identity"
 	"yanmingtong/backend/internal/teaching"
 )
+
+func studyImage(t *testing.T, dept, purpose, resource string) (map[string]any, []byte) {
+	t.Helper()
+	var screenshot bytes.Buffer
+	must(t, png.Encode(&screenshot, image.NewGray(image.Rect(0, 0, 3, 2))))
+	hash := sha256.Sum256(screenshot.Bytes())
+	return map[string]any{"departmentId": dept, "purpose": purpose, "resourceId": resource, "filename": "time.png", "contentType": "image/png", "sha256": hex.EncodeToString(hash[:]), "size": screenshot.Len()}, screenshot.Bytes()
+}
+
+func studyPhoto(t *testing.T, b *browser, dept, purpose, resource string) string {
+	t.Helper()
+	picture, data := studyImage(t, dept, purpose, resource)
+	ticket := decodeB1[originalTicket](t, b.call(t, "POST", "/uploads", picture, idKey(nonce(t)), 201))
+	req, err := http.NewRequestWithContext(t.Context(), "PUT", ticket.URL, bytes.NewReader(data))
+	must(t, err)
+	for k, v := range ticket.Headers {
+		req.Header.Set(k, v)
+	}
+	res, err := http.DefaultClient.Do(req)
+	must(t, err)
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("upload: %d", res.StatusCode)
+	}
+	b.call(t, "POST", "/uploads/"+ticket.ID+"/complete", nil, nil, 200)
+	return ticket.ID
+}
 
 func TestB0SystemEntry(t *testing.T) {
 	const admin = "/system/admin/"
@@ -137,31 +167,13 @@ func TestB0SystemEntry(t *testing.T) {
 		t.Fatal("missing assignment before first teacher login")
 	}
 	delivery := one.Plans[0].Deliveries[0].ID
-	var screenshot bytes.Buffer
-	must(t, png.Encode(&screenshot, image.NewGray(image.Rect(0, 0, 3, 2))))
-	hash := sha256.Sum256(screenshot.Bytes())
-	picture := fields{"departmentId": second.dept, "purpose": "lesson_evidence", "resourceId": one.ID, "filename": "time.png", "contentType": "image/png", "sha256": hex.EncodeToString(hash[:]), "size": screenshot.Len()}
+	picture, screenshot := studyImage(t, second.dept, "lesson_evidence", one.ID)
 	director.call(t, "POST", "/uploads", picture, idKey(nonce(t)), 404)
 	picture["departmentId"] = sales.dept
 	b.call(t, "POST", "/uploads", picture, idKey(nonce(t)), 404)
-	picture["departmentId"] = second.dept
 	upload := func(student string) string {
 		t.Helper()
-		picture["resourceId"] = student
-		ticket := decodeB1[originalTicket](t, b.call(t, "POST", "/uploads", picture, idKey(nonce(t)), 201))
-		req, err := http.NewRequestWithContext(ctx, "PUT", ticket.URL, bytes.NewReader(screenshot.Bytes()))
-		must(t, err)
-		for k, v := range ticket.Headers {
-			req.Header.Set(k, v)
-		}
-		res, err := http.DefaultClient.Do(req)
-		must(t, err)
-		res.Body.Close()
-		if res.StatusCode != 200 {
-			t.Fatalf("upload: %d", res.StatusCode)
-		}
-		b.call(t, "POST", "/uploads/"+ticket.ID+"/complete", nil, nil, 200)
-		return ticket.ID
+		return studyPhoto(t, b, second.dept, "lesson_evidence", student)
 	}
 	proof := docInput(second.dept, "")
 	delete(proof, "leadId")
@@ -224,9 +236,20 @@ func TestB0SystemEntry(t *testing.T) {
 	firstTeacher.call(t, "GET", file(pdf.ID), nil, nil, 200)
 	firstTeacher.call(t, "GET", file(image), nil, nil, 404)
 	second.call(t, "GET", file(pdf.ID), nil, nil, 404)
-	if !bytes.Equal(b.call(t, "GET", file(image), nil, nil, 200).data, screenshot.Bytes()) {
+	if !bytes.Equal(b.call(t, "GET", file(image), nil, nil, 200).data, screenshot) {
 		t.Fatal("authorized screenshot did not round trip")
 	}
+	replacement := fields{"department": "DESIGN", "studentId": one.ID, "planId": one.Plans[0].ID, "deliveryId": delivery,
+		"teacherId": binding, "category": "论文", "content": "核对后的论文课", "occurredOn": "2026-11-03", "minutes": 48,
+		"hourlyRate": "200", "proofUrl": "https://example.invalid/corrected", "attendanceFileId": upload(one.ID), "originalId": task.Lessons[0].ID}
+	firstTeacher.call(t, "POST", admin+"lessonCorrection", body(replacement), nil, 403)
+	write("lessonCorrection", replacement, 204)
+	write("lessonCorrection", replacement, 409)
+	corrected := decodeB1[teaching.Task](t, firstTeacher.call(t, "GET", "/teaching/tasks/"+delivery, nil, nil, 200))
+	if len(corrected.Lessons) != 1 || corrected.Lessons[0].Minutes != 48 || !corrected.Lessons[0].AdminEntered || corrected.Lessons[0].ID == task.Lessons[0].ID || corrected.Lessons[0].AttendanceFileID != "" {
+		t.Fatal("correction counted twice, lost original identity or leaked attendance")
+	}
+	firstTeacher.call(t, "GET", file(pdf.ID), nil, nil, 404)
 	_, err = db.Exec(ctx, `CALL edu_set_teacher_eligibility($1,'paper',false,'teaching transfer')`, binding)
 	must(t, err)
 	firstTeacher.call(t, "GET", file(pdf.ID), nil, nil, 404)
@@ -237,8 +260,56 @@ func TestB0SystemEntry(t *testing.T) {
 	must(t, db.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM acq_contracts) AND NOT EXISTS(SELECT FROM acq_leads)
 		AND NOT EXISTS(SELECT FROM fin_claims) AND NOT EXISTS(SELECT FROM acq_finance_intakes)
 		AND (SELECT count(*)=4 FROM audit_log WHERE actor_id=$1 AND action='system.lesson')
+		AND (SELECT count(*)=1 FROM audit_log WHERE actor_id=$1 AND action='system.lessonCorrection')
+		AND (SELECT count(*)=4 FROM edu_recorded_lessons)
+		AND (SELECT count(*)=5 FROM edu_lesson_facts)
 		AND (SELECT count(*)=1 FROM edu_lesson_facts WHERE ended_at-started_at=interval '59 minutes')`, owner.UserID).Scan(&correct))
 	if !correct {
 		t.Fatal("direct entry created fake business facts, wrong times or unaudited changes")
 	}
+	t.Run("teacher_form_minute_pricing_and_claim_lock", func(t *testing.T) {
+		_, e := db.Exec(ctx, `INSERT INTO fin_payees(department_id,user_id,kind,approval_ref) VALUES($1,$2,'teacher','isolated receipt authorization')`, second.dept, second.UserID)
+		must(t, e)
+		_, e = db.Exec(ctx, `INSERT INTO fin_policies(department_id,kind,category,track,version,approval_ref,valid_from,valid_until,currency,rate,minutes_per_unit,digits,rounding,allow_partial,allow_cross_month)
+			SELECT $1,'lesson',kind,'design','approved-term','isolated teaching standard','2026-01-01','2027-01-01','CNY',200,60,2,'half_up',true,true FROM unnest(ARRAY['paper','portfolio']) kind`, second.dept)
+		must(t, e)
+		var taskID string
+		must(t, db.QueryRow(ctx, `SELECT id FROM edu_services WHERE lead_id=$1 AND teacher_binding_id=$2`, two.Plans[0].ID, second.grant).Scan(&taskID))
+		path := "/teaching/tasks/" + taskID
+		quotePath := path + "/lesson-quote?occurredOn=2026-11-04&category=" + url.QueryEscape("论文") + "&minutes="
+		firstTeacher.call(t, "GET", quotePath+"47", nil, nil, 404)
+		advisor.call(t, "GET", quotePath+"47", nil, nil, 403)
+		for _, n := range []string{"0", "-5", "47.5", "1441"} {
+			second.call(t, "GET", quotePath+n, nil, nil, 422)
+		}
+		for minutes, amount := range map[int]string{1: "3.33", 41: "136.67", 47: "156.67", 59: "196.67", 62: "206.67", 1440: "4800.00"} {
+			quote := decodeB1[finance.LessonQuote](t, second.call(t, "GET", quotePath+strconv.Itoa(minutes), nil, nil, 200))
+			b4Amount(t, quote.Amount, amount)
+			b4Amount(t, quote.Rate, "200")
+		}
+		input := fields{"occurredOn": "2026-11-04", "category": "论文", "content": "按实际分钟登记", "minutes": 47, "proofUrl": "https://example.invalid/recording"}
+		second.call(t, "POST", path+"/lessons", input, nil, 422)
+		input["attendanceFileId"] = studyPhoto(t, second.browser, second.dept, "task_evidence", taskID)
+		for _, key := range []string{"units", "fee", "hourlyRate", "teacherId", "progressId"} {
+			input[key] = "100"
+			second.call(t, "POST", path+"/lessons", input, nil, 422)
+			delete(input, key)
+		}
+		stored := decodeB1[teaching.Receipt](t, second.call(t, "POST", path+"/lessons", input, nil, 201))
+		v := decodeB1[teaching.Task](t, second.call(t, "GET", path, nil, nil, 200))
+		var found bool
+		for _, record := range v.Lessons {
+			if record.ID == stored.ID && record.Quote != nil && record.Quote.Amount == "156.67" && record.StartedAt == "" && record.Minutes == 47 && !record.AdminEntered {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("saved date-only lesson did not preserve the authorized quote")
+		}
+		claim := decodeB1[finance.Claim](t, second.call(t, "POST", "/teaching/me/claims", finance.ClaimInput{SourceID: stored.ID, Kind: "lesson", Description: "核对课时", EvidenceID: b4File(t, second)}, nil, 201))
+		b4Amount(t, claim.Amount, "156.67")
+		write("lessonCorrection", fields{"department": "DESIGN", "studentId": two.ID, "planId": two.Plans[0].ID, "deliveryId": taskID, "teacherId": second.grant,
+			"category": "论文", "content": "不得更正已申报的课次", "occurredOn": "2026-11-04", "minutes": 59, "proofUrl": "https://example.invalid/fix",
+			"attendanceFileId": upload(two.ID), "originalId": stored.ID}, 409)
+	})
 }

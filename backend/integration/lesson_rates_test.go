@@ -1,0 +1,155 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"yanmingtong/backend/internal/acquisition"
+	"yanmingtong/backend/internal/finance"
+	"yanmingtong/backend/internal/teaching"
+)
+
+func TestB4LessonRateApprovalAndQuote(t *testing.T) {
+	ctx := t.Context()
+	db, err := pgxpool.New(ctx, os.Getenv("B0_TEST_DATABASE_URL"))
+	must(t, err)
+	t.Cleanup(db.Close)
+	code := "LR" + strings.ToUpper(nonce(t)[:8])
+	g := endpoint(t)
+	teacher := provision(t, g, code, "teacher")
+	another := provision(t, g, code, "teacher")
+	proposer := provision(t, g, code, "finance")
+	reviewer := provision(t, g, code, "finance")
+	foreign := provision(t, g, code+"X", "finance")
+	seller := provision(t, g, code, "sales")
+	quote := func(user, category, date string, minutes int) finance.LessonQuote {
+		t.Helper()
+		tx, e := db.Begin(ctx)
+		must(t, e)
+		defer tx.Rollback(context.Background())
+		q, e := finance.QuoteLesson(ctx, tx, teacher.dept, user, category, date, minutes)
+		must(t, e)
+		return q
+	}
+	missing := quote(teacher.UserID, "paper", "2026-06-01", 1)
+	b4Amount(t, missing.Units, "0.01666666")
+	if missing.Rate != "" || missing.Amount != "" || missing.Message == "" {
+		t.Fatal("missing configuration must preserve a readable non-blocking quote")
+	}
+	// A teacher can register before an approved rate or payee exists.
+	publish(t, policyInput(teacher.dept, "sales", "lesson-rate-fixture", "2022-01-01", "0.01"), true)
+	lead := newLead(t, seller, "Lesson rate student", "fixture", teacher.UserID, "")
+	var major string
+	must(t, db.QueryRow(ctx, `SELECT major_id FROM role_bindings WHERE id=$1`, teacher.grant).Scan(&major))
+	plan := decodeB1[acquisition.PlanView](t, seller.call(t, "PUT", "/sales/leads/"+lead.ID+"/plan", acquisition.PlanInput{
+		ExpectedVersion: lead.Version,
+		ServiceProfile:  acquisition.ServiceProfile{MajorID: major},
+		DeliveryItems: []acquisition.Delivery{{Deliverable: acquisition.Deliverable{
+			Content: "paper", Target: "fixture", Deadline: "2026-12-01", Status: "open",
+		}}},
+	}, nil, 200))
+	delivery := plan.DeliveryItems[0].ID
+	lead.Version = plan.Version
+	original := startOriginal(t, seller, lead.ID)
+	original.finish(t, seller)
+	seller.call(t, "POST", signPath(lead.ID), signCommand(lead, original.ID), idKey(nonce(t)), 201)
+	_, err = db.Exec(ctx, `CALL edu_set_teacher_eligibility($1,'paper',true,'verified course')`, teacher.grant)
+	must(t, err)
+	_, err = db.Exec(ctx, `UPDATE edu_services SET kind='paper',teacher_binding_id=$2,version=version+1 WHERE id=$1`, delivery, teacher.grant)
+	must(t, err)
+	attendance := studyPhoto(t, teacher.browser, teacher.dept, "task_evidence", delivery)
+	lesson := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", "/teaching/tasks/"+delivery+"/lessons", teaching.LessonInput{
+		OccurredOn: "2026-08-01", Minutes: 1, Category: "论文", Content: "completed work", ProofURL: "https://example.invalid/lesson-proof",
+		AttendanceFileID: attendance, Remark: "请独立核对参会截图"}, nil, 201)).ID
+	claimInput := finance.ClaimInput{Kind: "lesson", SourceID: lesson, EvidenceID: b4File(t, teacher), Description: "actual minute submission"}
+	teacher.call(t, "POST", "/teaching/me/claims", claimInput, nil, 409)
+	_, err = db.Exec(ctx, `INSERT INTO fin_payees(department_id,user_id,kind,approval_ref) VALUES($1,$2,'teacher','lesson rate fixture'),($1,$3,'teacher','lesson rate fixture')`, teacher.dept, teacher.UserID, another.UserID)
+	must(t, err)
+	var policy string
+	must(t, db.QueryRow(ctx, `INSERT INTO fin_policies(department_id,kind,category,track,version,approval_ref,valid_from,valid_until,currency,rate,digits,rounding,allow_partial,allow_cross_month,minutes_per_unit)
+ VALUES($1,'lesson','paper','engineering','lesson-rates','lesson rate fixture','2026-01-01','2027-01-01','CNY',90,2,'half_up',true,true,45) RETURNING id`, teacher.dept).Scan(&policy))
+	base := quote(teacher.UserID, "paper", "2026-06-01", 1)
+	b4Amount(t, base.Amount, "2")
+	b4Amount(t, base.Units, "0.02222222")
+	if base.MinutesPerUnit != 45 {
+		t.Fatal("department lesson conversion was not applied")
+	}
+	options := decodeB1[finance.LessonRateOptions](t, proposer.call(t, "GET", "/finance/lesson-rate-options", nil, nil, 200))
+	if len(options.Policies) != 1 || len(options.Teachers) != 2 {
+		t.Fatal("rate configuration is not scoped to approved department authorities")
+	}
+	input := finance.LessonRateInput{TeacherID: teacher.UserID, PolicyID: policy, Version: "personal-1", ValidFrom: "2026-06-01", ValidUntil: "2026-07-01", Rate: "1000000000", ApprovalRef: "approved teaching agreement fixture"}
+	teacher.call(t, "POST", "/finance/lesson-rates", input, nil, 403)
+	rate := decodeB1[finance.LessonRate](t, proposer.call(t, "POST", "/finance/lesson-rates", input, nil, 201))
+	if rate.CanReview || rate.State != "pending" {
+		t.Fatal("a proposer cannot activate their own rate")
+	}
+	b4Amount(t, quote(teacher.UserID, "paper", "2026-06-01", 1).Amount, "2")
+	path := "/finance/lesson-rates/" + rate.ID + "/reviews"
+	review := finance.LessonRateReviewInput{Decision: "approve", Reason: "agreement and date interval independently verified"}
+	proposer.call(t, "POST", path, review, nil, 403)
+	foreign.call(t, "POST", path, review, nil, 404)
+	approved := decodeB1[finance.LessonRate](t, reviewer.call(t, "POST", path, review, nil, 200))
+	if approved.State != "approve" || approved.CanReview {
+		t.Fatal("approved rate must be immutable and no longer reviewable")
+	}
+	reviewer.call(t, "POST", path, review, nil, 409)
+	// Monetary rounding must use the exact minute ratio, not 0.02222222 units.
+	b4Amount(t, quote(teacher.UserID, "paper", "2026-06-01", 1).Amount, "22222222.22")
+	b4Amount(t, quote(teacher.UserID, "paper", "2026-05-31", 1).Amount, "2")
+	b4Amount(t, quote(teacher.UserID, "paper", "2026-07-01", 1).Amount, "2")
+	b4Amount(t, quote(another.UserID, "paper", "2026-06-01", 1).Amount, "2")
+	wrongCategory := quote(teacher.UserID, "gpa", "2026-06-01", 1)
+	if wrongCategory.Rate != "" || wrongCategory.Message == "" {
+		t.Fatal("personal rate leaked to another financial category")
+	}
+	input.Version = "overlap"
+	overlap := decodeB1[finance.LessonRate](t, proposer.call(t, "POST", "/finance/lesson-rates", input, nil, 201))
+	reviewer.call(t, "POST", "/finance/lesson-rates/"+overlap.ID+"/reviews", review, nil, 409)
+	input.Version = "outside-policy"
+	input.ValidUntil = "2027-01-02"
+	proposer.call(t, "POST", "/finance/lesson-rates", input, nil, 409)
+	tx, err := db.Begin(ctx)
+	must(t, err)
+	_, err = tx.Exec(ctx, `UPDATE fin_lesson_rates SET rate=1 WHERE id=$1`, rate.ID)
+	_ = tx.Rollback(ctx)
+	if err == nil {
+		t.Fatal("an approved personal rate was mutable")
+	}
+	// The new rate applies until the claim locks its calculation.
+	c := decodeB1[finance.Claim](t, teacher.call(t, "POST", "/teaching/me/claims", claimInput, nil, 201))
+	b4Amount(t, c.Units, "0.02222222")
+	b4Amount(t, c.Amount, "2")
+	if c.Lesson == nil || c.Lesson.AttendanceFileID != "" || c.Lesson.TeacherNote != "" || c.Lesson.EntryCategory != "" {
+		t.Fatal("draft disclosed submitted-only teacher evidence")
+	}
+	input.Version = "changes-existing-claim"
+	input.ValidFrom = "2026-08-01"
+	input.ValidUntil = "2026-09-01"
+	input.Rate = "180"
+	conflicting := decodeB1[finance.LessonRate](t, proposer.call(t, "POST", "/finance/lesson-rates", input, nil, 201))
+	conflict := decodeB1[struct {
+		Code string `json:"code"`
+	}](t, reviewer.call(t, "POST", "/finance/lesson-rates/"+conflicting.ID+"/reviews", review, nil, 409))
+	if conflict.Code != "lesson_rate_claim_conflict" {
+		t.Fatal("rate approval did not explain the existing claim conflict")
+	}
+	submitted := decodeB1[finance.Claim](t, teacher.call(t, "POST", "/finance/claims/"+c.ID+"/submit", finance.RevisionInput{Revision: 1}, nil, 200))
+	b4Amount(t, submitted.Amount, "2")
+	if submitted.Lesson == nil || submitted.Lesson.AttendanceFileID != attendance || submitted.Lesson.TeacherNote != "请独立核对参会截图" || submitted.Lesson.EntryCategory != "论文" {
+		t.Fatal("submitted lesson did not expose the original form facts to its authorized claimant")
+	}
+	queue := decodeB1[finance.Claims](t, reviewer.call(t, "GET", "/finance/claims", nil, nil, 200))
+	if len(queue.Items) != 1 || queue.Items[0].Lesson == nil || queue.Items[0].Lesson.AttendanceFileID != attendance || queue.Items[0].Lesson.TeacherNote != "请独立核对参会截图" {
+		t.Fatal("independent finance reviewer cannot inspect the submitted teacher form")
+	}
+	outside := decodeB1[finance.Claims](t, foreign.call(t, "GET", "/finance/claims", nil, nil, 200))
+	if len(outside.Items) != 0 {
+		t.Fatal("submitted teacher form leaked to another department")
+	}
+}

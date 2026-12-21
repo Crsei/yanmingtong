@@ -154,7 +154,7 @@ export function Learning({ data, id }: { data: S['B5PLearning']; id: string }) {
         <td><details className="dossier-id"><summary>{l.teacherId.slice(0, 8)}…</summary>{l.teacherId}</details></td>
         <td>{taskName.get(l.deliveryId) || l.deliveryId}<small>{l.minutes} 分钟 / {l.units} 课时</small></td><td>
           {l.proofFileId && <DownloadFile id={l.proofFileId}>下载授课凭证</DownloadFile>}
-          {l.proofUrl && <External url={l.proofUrl}>查看课程录屏</External>}
+          {l.proofUrl && (session.systemPreview || session.previewAdminBindingId ? <span>录屏（预览中不可打开）</span> : <External url={l.proofUrl}>查看课程录屏</External>)}
           {!l.proofFileId && !l.proofUrl && '—'}
         </td>
       </tr>)}</tbody>

@@ -36,21 +36,39 @@ test('@portal 负责人按姓名查看同一学生的学习、跟进、收款和
   const teacher = await loginPortal(page, 'teacher');
   const headers = portalHeaders(teacher);
   const internal = `仅供教学核验-${deliveryId.slice(0, 8)}`;
+  const lessonContent = '论文初稿指导与修改';
+  let attendanceId = '';
   for (const [percent, serviceProgress] of [[20, '确认指导方向'], [65, '初稿修改中']] as const) {
     const progress = await page.request.post(`/api/v1${task}/progress`, { headers, data: {
       percent, serviceProgress, description: internal,
     } satisfies Schema['B3ProgressInput'] });
     expect(progress.status()).toBe(201);
     if (percent === 65) {
-      const { id }: Schema['B3Receipt'] = await progress.json();
+      await page.goto(task);
+      await page.getByRole('button', { name: '新增记录', exact: true }).click();
+      const lesson = page.getByRole('dialog', { name: '新增授课记录' });
+      await expect(lesson.getByLabel('授课任务')).toHaveValue(deliveryId);
+      const screenshot = await page.screenshot({ type: 'png' });
+      const [put, completed] = await Promise.all([
+        page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname.startsWith('/ymt-private/staging/')),
+        page.waitForResponse(r => r.request().method() === 'POST' && /^\/api\/v1\/uploads\/[\da-f-]+\/complete$/.test(new URL(r.url()).pathname)),
+        lesson.getByLabel('参会时间截图', { exact: true }).setInputFiles({ name: 'dossier-attendance.png', mimeType: 'image/png', buffer: screenshot }),
+      ]);
+      expect(put.status()).toBe(200);
+      expect(completed.status()).toBe(200);
+      const attendance: Schema['FileView'] = await completed.json();
+      expect(attendance.contentType).toBe('image/png');
+      attendanceId = attendance.id;
+      await page.keyboard.press('Escape');
       expect((await page.request.post(`/api/v1${task}/lessons`, { headers, data: {
-        progressId: id, occurredOn: day, startedAt: `${day}T09:00:00+08:00`, endedAt: `${day}T10:00:00+08:00`,
-        category: 'paper', units: '1', proofUrl: 'https://example.invalid/private-lesson-proof',
+        occurredOn: day, startedAt: `${day}T09:00:00+08:00`, minutes: 60, category: '论文',
+        content: lessonContent, serviceProgress, percent, attendanceFileId: attendance.id,
+        remark: internal, proofUrl: 'https://example.invalid/private-lesson-proof',
       } satisfies Schema['B3LessonInput'] })).status()).toBe(201);
     }
   }
   await page.goto('/teaching/settlements');
-  const source = page.getByRole('article').filter({ hasText: internal }).filter({ hasText: studentId });
+  const source = page.getByRole('article').filter({ hasText: lessonContent }).filter({ hasText: studentId });
   await source.getByRole('button', { name: '填写申报' }).click();
   await source.getByLabel('工作内容').fill('仅供财务核验的课时明细');
   await privateUpload(page, '申报凭证', 'dossier-lesson.pdf');
@@ -104,7 +122,7 @@ test('@portal 负责人按姓名查看同一学生的学习、跟进、收款和
   await expect(page).toHaveURL(url => url.pathname === `${student}/360`);
   const body = JSON.stringify(overview);
   for (const hidden of [internal, '内部风险说明', '内部问题描述', 'private-lesson-proof', '仅供财务核验', receipt.company,
-    proof.id, paid.evidenceId, claim.evidenceId, claim.payeeId, claim.id, statement.id, 'proofUrl', 'unitRate', 'accountType']) {
+    proof.id, attendanceId, paid.evidenceId, claim.evidenceId, claim.payeeId, claim.id, statement.id, 'proofUrl', 'unitRate', 'accountType']) {
     expect(body).not.toContain(hidden);
   }
   const main = page.getByRole('main');

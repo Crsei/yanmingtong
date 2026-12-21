@@ -3,16 +3,11 @@ import { useRef, useState, type ReactNode } from 'react';
 import { DownloadFile } from '../../ui/Business';
 import { Empty, Loading } from '../../ui/Feedback';
 import { ExternalLink, kindName } from '../teaching/common';
-import EntryEditor, { type AdminRequest, type Entry, type Plan, type Unit } from './EntryEditor';
+import EntryEditor, { type AdminRequest, type Entry, type Lesson, type Plan, type Unit } from './EntryEditor';
 import styles from './DirectEntry.module.css';
 
 type Student = {
   id: string; name: string; code: string; salesName?: string; bloggerName?: string; plans: Plan[];
-};
-type Lesson = {
-  id: string; studentName: string; teacherName: string; content: string; category: string;
-  occurredOn: string; startedAt?: string; endedAt?: string; minutes: number; units: string;
-  fee?: string; hourlyRate?: string; proofUrl?: string; proofFileId?: string; attendanceFileId: string;
 };
 const pageSize = 30;
 const tabs = { students: '学生档案', lessons: '授课明细' };
@@ -52,6 +47,7 @@ function StudentRow({ student, unit, edit }: { student: Student; unit: Unit; edi
           </li>)}</ul> : <p className={styles.note}>暂无交付任务</p>}
         </div>
         <div className={styles.actions}>
+          <button type="button" className="text-action" onClick={() => edit({ action: 'studentProfile', ...target })}>更正档案</button>
           <button type="button" className="button outline" onClick={() => edit({ action: 'assignment', ...target })}>指派教师</button>
           <button type="button" className={styles.primary} onClick={() => edit({ action: 'lesson', ...target })}>登记授课</button>
         </div>
@@ -61,12 +57,13 @@ function StudentRow({ student, unit, edit }: { student: Student; unit: Unit; edi
 }
 
 const dateTime = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-function LessonRow({ lesson: l }: { lesson: Lesson }) {
+function LessonRow({ lesson: l, edit }: { lesson: Lesson; edit: (entry: Entry) => void }) {
   return <article className={styles.lesson} aria-label={`${l.studentName} ${l.occurredOn}`}>
     <div>
       <h3>{l.studentName} · {l.category}</h3>
       <p>授课教师：{l.teacherName}</p>
       <p className={styles.note}>授课日期：{l.occurredOn}</p>
+      <p className={styles.note}>{l.quote ? '教师登记' : l.correctedFrom ? '管理员更正' : '管理员代录'}</p>
       {l.startedAt && <p className={styles.note}>{dateTime.format(new Date(l.startedAt))}{l.endedAt && ` 至 ${dateTime.format(new Date(l.endedAt))}`}</p>}
     </div>
     <div>
@@ -79,8 +76,11 @@ function LessonRow({ lesson: l }: { lesson: Lesson }) {
     </div>
     <div className={styles.total}>
       <strong>{l.units} 课时 · {l.minutes} 分钟</strong>
-      <p>{l.fee ? `课时费 ¥${l.fee}` : '未登记金额'}</p>
+      <p>{l.quote ? l.quote.amount ? `登记时预估 ${l.quote.currency} ${l.quote.amount}` : '登记时未核价' : l.fee ? `课时费 ¥${l.fee}` : '未登记金额'}</p>
       {l.hourlyRate ? <p className={styles.note}>时薪 ¥{l.hourlyRate} / 60 分钟</p> : l.fee && <p className={styles.note}>手填原金额</p>}
+      {l.claimed ? <p className={styles.note}>已进入申报，请走财务复核</p> : l.teacherId
+        ? <button type="button" className="text-action" onClick={() => edit({ action: 'lessonCorrection', original: l })}>更正课次</button>
+        : <p className={styles.note}>原派师已变更，课次只读</p>}
     </div>
   </article>;
 }
@@ -135,10 +135,10 @@ function Department({ request, unit }: { request: AdminRequest; unit: Unit }) {
       {receipt && <p className={styles.success} role="status">{receipt} 可前往「操作日志」核对。</p>}
       {tab === 'students'
         ? <Records<Student> revision={revision} request={request} route={`admin/students?${params}`}>{rows => list(rows, s => <StudentRow key={s.id} student={s} unit={unit} edit={edit} />)}</Records>
-        : <Records<Lesson> revision={revision} request={request} route={`admin/lessons?${params}`}>{rows => list(rows, l => <LessonRow key={l.id} lesson={l} />)}</Records>}
+        : <Records<Lesson> revision={revision} request={request} route={`admin/lessons?${params}`}>{rows => list(rows, l => <LessonRow key={l.id} lesson={l} edit={edit} />)}</Records>}
     </div>
     {entry && <EntryEditor request={request} unit={unit} entry={entry} close={() => edit(undefined)} saved={(name, message) => {
-      edit(undefined); search(entry.action === 'lesson' ? 'lessons' : 'students', name, message);
+      edit(undefined); search(entry.action === 'lesson' || entry.action === 'lessonCorrection' ? 'lessons' : 'students', name, message);
       results.current?.scrollIntoView({ block: 'start' });
     }} />}
   </>;

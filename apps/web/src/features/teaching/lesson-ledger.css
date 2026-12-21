@@ -1,0 +1,18 @@
+.lesson-ledger { min-width: 0; margin-block: 1rem; }
+.lesson-ledger .panel { min-width: 0; }
+.lesson-ledger-table table { width: 100%; border-collapse: collapse; }
+.lesson-ledger-table th, .lesson-ledger-table td { padding: .8rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.lesson-ledger-table th { font-weight: 600; }
+.lesson-ledger-table small { display: block; margin-top: .3rem; color: var(--muted); }
+.lesson-ledger-content { min-width: 10rem; max-width: 30rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lesson-ledger-links { display: grid; gap: .5rem; overflow-wrap: anywhere; }
+.lesson-ledger-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .8rem; margin-top: 1rem; }
+@media (max-width: 720px) {
+  .lesson-ledger-table table, .lesson-ledger-table tbody, .lesson-ledger-table tr, .lesson-ledger-table td { display: block; width: 100%; }
+  .lesson-ledger-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .lesson-ledger-table tr { padding-block: .5rem; border-bottom: 1px solid var(--line); }
+  .lesson-ledger-table td { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: .25rem .75rem; border: 0; padding: .4rem 0; }
+  .lesson-ledger-table td::before { content: attr(data-label); color: var(--muted); grid-column: 1; grid-row: 1 / span 2; }
+  .lesson-ledger-table td > * { grid-column: 2; }
+  .lesson-ledger-content { min-width: 0; max-width: none; }
+}

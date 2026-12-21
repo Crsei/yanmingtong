@@ -6,6 +6,7 @@ import { Notice } from '../../ui/Design';
 import { Failure, Loading } from '../../ui/Feedback';
 import { Deadline, Facts, TeachingDialog, Tickets, deliveryStage, field, kindName, useAppend, useOverview, useTask, type Schema } from './common';
 import { AssignmentTable, LessonPanels, ProgressHistory } from './Lessons';
+import { LessonRegistration } from './LessonRegistration';
 import './teacher.css';
 
 function AssignmentList({ data }: { data: Schema['B3Overview'] }) {
@@ -25,6 +26,7 @@ function AssignmentList({ data }: { data: Schema['B3Overview'] }) {
   const overdue = data.nearDeadline.filter(d => d.alert === 'overdue').length;
   const risks = kind ? data.nearDeadline.filter(d => d.kind === kind) : data.nearDeadline;
   return <>
+    <LessonRegistration assignments={data.assigned} />
     <div className="teacher-metrics">
       <div><b>{String(data.pending.length).padStart(2, '0')}</b><span>待处理任务<small>共负责 {data.assigned.length} 项任务</small></span></div>
       <div><b>{String(data.nearDeadline.length).padStart(2, '0')}</b><span>临近 DDL<small>含已逾期 {overdue} 项</small></span></div>
@@ -95,11 +97,14 @@ function TaskProgress({ task }: { task: Schema['B3Task'] }) {
   const overview = useOverview();
   const others = d.studentId && overview.isSuccess ? overview.data.assigned.filter(item => item.studentId === d.studentId && item.id !== d.id) : [];
   const [dialog, setDialog] = useState<'history' | 'edit'>();
-  const { api } = useWorkspace();
+  const { api, session } = useWorkspace();
   const action = useAppend();
+  const canEdit = session.role === 'teacher' && !session.systemPreview && d.teacherId === session.userId;
   const close = () => setDialog(undefined);
   function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const f = new FormData(e.currentTarget);
+    e.preventDefault();
+    if (!canEdit) return;
+    const f = new FormData(e.currentTarget);
     const body = { percent: Number(field(f, 'percent')), description: field(f, 'description'), serviceProgress: field(f, 'serviceProgress') };
     void action.run(async () => {
       const r = dataOrThrow(await api.POST('/teaching/tasks/{id}/progress', { params: { path: { id: d.id } }, body }));
@@ -142,12 +147,12 @@ function TaskProgress({ task }: { task: Schema['B3Task'] }) {
     <footer>
       {d.kind === 'competition' && <PageLink to={`/competitions/${d.id}`}>查看竞赛进展</PageLink>}
       {d.kind === 'patent' && <PageLink to={`/patents/${d.id}`}>查看专利进展</PageLink>}
-      <button type="button" className="biz-primary" onClick={() => setDialog('edit')}>调整进度</button>
+      <button type="button" className="biz-primary" disabled={!canEdit} onClick={() => setDialog('edit')}>调整进度</button>
     </footer>
     {dialog === 'history' && <TeachingDialog title="历史进度" onDismiss={close}><ProgressHistory task={task} /></TeachingDialog>}
     {dialog === 'edit' && <TeachingDialog title="学生成果情况调整" onDismiss={close}>
       <form className="teach-form teacher-editor teacher-progress-editor" onSubmit={submit}>
-        <ProgressFields task={task} disabled={action.disabled} />
+        <ProgressFields task={task} disabled={action.disabled || !canEdit} />
         {action.feedback}
       </form>
     </TeachingDialog>}

@@ -98,8 +98,9 @@ func TestB5PDirectorOverview(t *testing.T) {
 	progressPath := "/teaching/tasks/" + paper + "/progress"
 	progress := teaching.ProgressInput{Percent: 42, Description: "private-progress", ServiceProgress: "已完成开题"}
 	director.call(t, "POST", progressPath, progress, nil, 403)
-	p := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", progressPath, progress, nil, 201))
-	lesson := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", "/teaching/tasks/"+paper+"/lessons", teaching.LessonInput{ProgressID: p.ID, OccurredOn: "2022-06-16", StartedAt: "2022-06-16T09:00:00Z", EndedAt: "2022-06-16T10:00:00Z", Category: "paper", Units: "1", ProofURL: "https://example.invalid/private-recording"}, nil, 201))
+	lesson := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", "/teaching/tasks/"+paper+"/lessons", teaching.LessonInput{
+		Content: progress.Description, ServiceProgress: progress.ServiceProgress, Percent: &progress.Percent, OccurredOn: "2022-06-16", StartedAt: "2022-06-16T09:00:00Z", Minutes: 60, Category: "论文",
+		ProofURL: "https://example.invalid/private-recording", AttendanceFileID: studyPhoto(t, teacher.browser, teacher.dept, "task_evidence", paper)}, nil, 201))
 	exec(`INSERT INTO edu_weekly_facts(student_id,actor_id,occurred_on,contact_result,output,feedback,teacher_progress,issue,risk,risk_level,week_start,policy_version) VALUES($1,$2,current_date,'已联系','初稿','已收到','完成开题','private-issue','private-risk','low',current_date,1)`, sid, advisor.UserID)
 	initial := decodeB1[students.Overview](t, director.call(t, "GET", base+"overview", nil, nil, 200))
 	if len(initial.Tasks) != 2 || len(initial.Progress) != 1 || initial.Progress[0].Description != progress.ServiceProgress || initial.Progress[0].Percent != 42 || len(initial.Lessons) != 1 || initial.Lessons[0].Minutes != 60 || initial.Lessons[0].TeacherName == "" || len(initial.Weekly) != 1 || initial.Weekly[0].Output != "初稿" {

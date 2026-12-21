@@ -64,7 +64,7 @@ const receipts = `SELECT s.id::text,s.customer_name,c.id::text,r.id::text,to_cha
 // teaching fact. Only the director projection uses teacher names instead of IDs.
 const lessons = `SELECT s.id::text,s.customer_name,l.id::text,l.delivery_id::text,to_char(l.occurred_on,'YYYY-MM-DD'),
  CASE WHEN @role='director' THEN u.display_name ELSE l.teacher_id::text END,l.minutes::text,l.units::text
- FROM edu_lesson_facts l JOIN edu_delivery_scope d ON d.id=l.delivery_id AND d.student_id=l.student_id
+ FROM edu_recorded_lessons l JOIN edu_delivery_scope d ON d.id=l.delivery_id AND d.student_id=l.student_id
  JOIN acq_students s ON s.id=l.student_id AND s.department_id=d.department_id JOIN users u ON u.id=l.teacher_id
  WHERE d.department_id=@dept AND (@student::uuid IS NULL OR s.id=@student)
  AND (@since::date IS NULL OR (l.occurred_on>=@since AND l.occurred_on<@until))

@@ -177,23 +177,50 @@ func TestB3Teaching(t *testing.T) {
 		p := teaching.ProgressInput{Percent: 101, Description: "staff note", ServiceProgress: "version 2"}
 		teacher.call(t, "POST", taskPath+"/progress", p, nil, 422)
 		p.Percent = 45
-		progress := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", taskPath+"/progress", p, nil, 201))
 		proof := upload(teacher, "task_evidence", task)
-		l := teaching.LessonInput{ProgressID: progress.ID, StartedAt: "2025-01-07T10:00:00Z", EndedAt: "2025-01-07T11:30:00Z", OccurredOn: "2025-01-07", Category: "portfolio", Units: "1.50", ProofURL: "https://example.invalid/isolated-recording"}
+		attendance := studyPhoto(t, teacher.browser, teacher.dept, "task_evidence", task)
+		l := teaching.LessonInput{Content: p.Description, ServiceProgress: p.ServiceProgress, Percent: &p.Percent, Remark: "仅本人和财务核对",
+			StartedAt: "2025-01-07T10:00:00Z", Minutes: 90, OccurredOn: "2025-01-07", Category: "作品集", ProofURL: "https://example.invalid/isolated-recording", AttendanceFileID: attendance}
+		before := decodeB1[teaching.Task](t, teacher.call(t, "GET", taskPath, nil, nil, 200))
+		if len(before.Progress) != 0 {
+			t.Fatal("expected fresh task")
+		}
+		advisor.call(t, "POST", taskPath+"/lessons", l, nil, 403)
+		otherTeacher.call(t, "POST", taskPath+"/lessons", l, nil, 404)
+		l.AttendanceFileID = proof
+		teacher.call(t, "POST", taskPath+"/lessons", l, nil, 422)
+		l.AttendanceFileID = attendance
+		l.ProofFileID = attendance
+		teacher.call(t, "POST", taskPath+"/lessons", l, nil, 422)
+		l.ProofFileID = ""
 		teacher.call(t, "POST", "/teaching/tasks/"+comp+"/lessons", l, nil, 404)
 		l.ProofURL = ""
 		teacher.call(t, "POST", taskPath+"/lessons", l, nil, 422)
 		l.ProofFileID = proof
 		lesson := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", taskPath+"/lessons", l, nil, 201))
+		teacher.call(t, "POST", taskPath+"/lessons", l, nil, 409)
+		l.ProofFileID = ""
+		l.ProofURL = "https://example.invalid/isolated-recording"
+		l.AttendanceFileID = studyPhoto(t, teacher.browser, teacher.dept, "task_evidence", task)
+		teacher.call(t, "POST", taskPath+"/lessons", l, nil, 409)
+		v := decodeB1[teaching.Task](t, teacher.call(t, "GET", taskPath, nil, nil, 200))
+		if len(v.Progress) != 1 || v.Progress[0].Percent != 45 || v.Progress[0].ServiceProgress != p.ServiceProgress {
+			t.Fatal("lesson and progress were not atomic")
+		}
+		progress := v.Progress[0]
 		if scalar(`SELECT count(*) FROM edu_lesson_facts WHERE id=$1 AND progress_id=$2 AND student_id=$3 AND minutes=90 AND units=1.5 AND proof_file_id=$4`, lesson.ID, progress.ID, mine, proof) != 1 {
 			t.Fatal("shared finance/academic fact differs")
 		}
 		if _, e := db.Exec(ctx, `UPDATE edu_lesson_facts SET units=2 WHERE id=$1`, lesson.ID); e == nil {
 			t.Fatal("overwrote lesson")
 		}
-		v := decodeB1[teaching.Task](t, teacher.call(t, "GET", taskPath, nil, nil, 200))
-		if len(v.Lessons) != 1 || v.Lessons[0].ID != lesson.ID || len(v.Progress) != 1 || v.Progress[0].ID != progress.ID || v.TargetSchool != "fixture school" {
+		if len(v.Lessons) != 1 || v.Lessons[0].ID != lesson.ID || v.Lessons[0].ProgressID != progress.ID || v.TargetSchool != "fixture school" ||
+			v.Lessons[0].Quote == nil || v.Lessons[0].Quote.Amount != "" || v.Lessons[0].Quote.Message == "" || v.Lessons[0].AttendanceFileID != attendance || v.Lessons[0].Remark != l.Remark {
 			t.Fatal("teacher task inconsistent with lesson facts")
+		}
+		teacher.call(t, "GET", "/files/"+attendance+"/access", nil, nil, 200)
+		for _, reader := range []member{academic, advisor, otherTeacher, student} {
+			reader.call(t, "GET", "/files/"+attendance+"/access", nil, nil, 404)
 		}
 		type academicOverview struct {
 			Items []struct {
@@ -247,6 +274,14 @@ func TestB3Teaching(t *testing.T) {
 		teacher.call(t, "GET", taskPath, nil, nil, 404)
 		teacher.call(t, "POST", taskPath+"/progress", p, nil, 404)
 		mustStatus(t, teacher, "GET", "/files/"+proof+"/access", nil, nil, 404, 403)
+		teacher.call(t, "GET", "/files/"+attendance+"/access", nil, nil, 404)
+		exec(`CALL edu_set_teacher_eligibility($1,'portfolio',true,'new assignment')`, otherTeacher.grant)
+		exec(`UPDATE edu_services SET teacher_binding_id=$2,version=version+1 WHERE id=$1`, task, otherTeacher.grant)
+		reassigned := decodeB1[teaching.Task](t, otherTeacher.call(t, "GET", taskPath, nil, nil, 200))
+		if len(reassigned.Lessons) != 1 || reassigned.Lessons[0].Quote != nil || reassigned.Lessons[0].AttendanceFileID != "" || reassigned.Lessons[0].Remark != "" {
+			t.Fatal("private evidence, pay or remark exposed after reassignment")
+		}
+		otherTeacher.call(t, "GET", "/files/"+attendance+"/access", nil, nil, 404)
 	})
 	t.Run("teacher_identity_is_scoped_and_distinguishes_same_names", func(t *testing.T) {
 		account1 := provision(t, g, dept, "student")

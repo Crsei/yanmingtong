@@ -36,6 +36,7 @@ const registrationQuery = `WITH page AS (
  'bloggerId',s.blogger_binding_id,'bloggerName',blogger.display_name,
  'plans',ARRAY(SELECT jsonb_build_object('id',p.lead_id,'major',coalesce(m.code,''),'advisorId',CASE WHEN p.advisor_id IS NOT NULL THEN p.advisor_binding_id END,
  'advisorName',advisor.display_name,'serviceStatus',p.service_status,'classType',p.class_type,'targetSchool',p.target_school,
+ 'version',p.version,'level',p.level,'destination',p.destination,'entryDate',p.entry_date,'cohort',p.cohort,
  'deliveries',ARRAY(SELECT jsonb_build_object('id',d.id,'teacherId',d.teacher_binding_id,'teacherName',teacher.display_name,'kind',d.kind,'content',d.content)
  FROM edu_delivery_scope d JOIN users teacher ON teacher.id=d.teacher_id WHERE d.lead_id=p.lead_id ORDER BY d.deadline NULLS LAST,d.id))
  FROM edu_plan_scope p LEFT JOIN majors m ON m.id=p.major_id LEFT JOIN users advisor ON advisor.id=p.advisor_id
@@ -102,6 +103,10 @@ func registrationStaff(ctx context.Context, tx pgx.Tx, binding, role, dept, majo
 }
 
 func (s *Service) student(ctx context.Context, tx pgx.Tx, in studentInput, reason string) error {
+	return registerStudent(ctx, tx, in, reason, core.Actor{}, "system.student")
+}
+
+func registerStudent(ctx context.Context, tx pgx.Tx, in studentInput, reason string, actor core.Actor, action string) error {
 	in.Name, in.Code = strings.TrimSpace(in.Name), strings.TrimSpace(in.Code)
 	if !unitCode.MatchString(in.Department) || !validText(in.Name, 128) {
 		return rejected("请选择部门并填写学生姓名。")
@@ -170,13 +175,13 @@ func (s *Service) student(ctx context.Context, tx pgx.Tx, in studentInput, reaso
 	if err = summarize(ctx, tx, in.Department+" · "+code+" · "+in.Name); err != nil {
 		return err
 	}
-	if err = core.Audit(ctx, tx, core.Actor{}, "system.student", "student", student, reason, 1); err != nil {
+	if err = core.Audit(ctx, tx, actor, action, "student", student, reason, 1); err != nil {
 		return err
 	}
-	if err = core.Audit(ctx, tx, core.Actor{}, "edu.plan.create", "edu_plan", plan, reason, 1); err != nil {
+	if err = core.Audit(ctx, tx, actor, "edu.plan.create", "edu_plan", plan, reason, 1); err != nil {
 		return err
 	}
-	return core.Audit(ctx, tx, core.Actor{}, "academic.intake.create", "academic_intake", intake, reason, 1)
+	return core.Audit(ctx, tx, actor, "academic.intake.create", "academic_intake", intake, reason, 1)
 }
 
 type assignmentInput struct {
@@ -190,6 +195,10 @@ func (s *Service) assignment(ctx context.Context, tx pgx.Tx, in assignmentInput,
 }
 
 func assignDelivery(ctx context.Context, tx pgx.Tx, in assignmentInput, reason string) (string, error) {
+	return assignDeliveryAs(ctx, tx, in, reason, core.Actor{}, "system.assignment")
+}
+
+func assignDeliveryAs(ctx context.Context, tx pgx.Tx, in assignmentInput, reason string, actor core.Actor, action string) (string, error) {
 	if !unitCode.MatchString(in.Department) || !registrationID(in.StudentID) || !registrationID(in.PlanID) || !registrationID(in.TeacherID) {
 		return "", rejected("请选择部门、学生、服务计划及教师。")
 	}
@@ -248,7 +257,7 @@ func assignDelivery(ctx context.Context, tx pgx.Tx, in assignmentInput, reason s
 	if err = summarize(ctx, tx, in.Department+" · "+code+" · "+in.Kind+" · "+in.TeacherID); err != nil {
 		return "", err
 	}
-	return id, core.Audit(ctx, tx, core.Actor{}, "system.assignment", "edu_service", id, reason, 1)
+	return id, core.Audit(ctx, tx, actor, action, "edu_service", id, reason, 1)
 }
 
 func notifyAssignment(ctx context.Context, tx pgx.Tx, binding, kind, id string) error {

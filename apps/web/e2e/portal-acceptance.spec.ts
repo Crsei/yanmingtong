@@ -167,22 +167,25 @@ test('@portal 教师任务筛选、局部失败恢复、历史空态及窄屏授
   expect(recovered.status()).toBe(200);
   await expect(main.getByRole('heading', { name: '交付任务 × 1' })).toBeVisible();
   const add = main.getByRole('button', { name: '新增记录', exact: true });
-  await expect(add).toBeDisabled();
-  await main.getByRole('button', { name: '调整进度' }).click();
-  const edit = page.getByRole('dialog', { name: '学生成果情况调整' });
-  await edit.getByLabel('完成百分比').fill('0');
-  await expect(edit.getByRole('progressbar')).toHaveAttribute('value', '0');
-  await edit.getByLabel('内部进度说明').fill('内部核对作品集选题');
-  await edit.getByLabel('学生可见进度').fill('请确认作品目录');
-  await fitsViewport(edit);
-  const progress = await result<'B3Receipt'>(page, 'POST', `/teaching/tasks/${deliveryId}/progress`, 201,
-    () => edit.getByRole('button', { name: '登记教学进度' }).click());
-  await expect(main.getByText('完成度：0%')).toBeVisible();
+  await expect(add).toBeEnabled();
   await add.click();
   const lesson = page.getByRole('dialog', { name: '新增授课记录' });
-  await lesson.getByLabel('关联教学进度').selectOption(progress.id);
-  await expect(lesson.getByText('请确认作品目录', { exact: true })).toBeVisible();
-  await expect(lesson).not.toContainText('内部核对作品集选题');
+  await expect(lesson.getByLabel('授课任务')).toHaveValue(deliveryId);
+  await expect(lesson.getByLabel('关联教学进度')).toHaveCount(0);
+  const day = new Date().toISOString().slice(0, 10);
+  await lesson.getByLabel('授课日期').fill(day);
+  await lesson.getByLabel('实际分钟').fill('90');
+  await lesson.getByLabel('课程内容').fill('作品目录与选题指导');
+  await lesson.getByLabel('学生可见进度', { exact: true }).fill('请确认作品目录');
+  await lesson.getByLabel('完成百分比').fill('0');
+  await lesson.getByLabel('内部备注').fill('需内部复核目录版本');
+  const quote = await result<'B3LessonQuote'>(page, 'GET', `/teaching/tasks/${deliveryId}/lesson-quote`, 200,
+    () => lesson.getByLabel('课程类别').selectOption('作品集'));
+  expect(Number(quote.units)).toBe(1.5);
+  await expect(lesson.getByLabel('自动折算课时')).toHaveText('1.50 课时');
+  await expect(lesson.getByLabel('课程类别').locator('option')).toHaveText([
+    '选择本次实际类别', '作品集', '夏令营预推免', '论文', '专利', '竞赛', '绩点辅导', '试听课', '南网', '英语课', '其他', '设计软件',
+  ]);
   await lesson.getByLabel('外部录屏链接').fill('https://example.invalid/lesson');
   const proof = lesson.getByLabel('私有课程凭证');
   await proof.setInputFiles({ name: 'invalid.txt', mimeType: 'text/plain', buffer: Buffer.from('invalid') });
@@ -194,12 +197,53 @@ test('@portal 教师任务筛选、局部失败恢复、历史空态及窄屏授
   await lesson.getByRole('button', { name: '移除所选文件' }).click();
   await expect(proof).toHaveValue('');
   await expect(lesson.getByRole('alert')).toHaveCount(0);
-  await expect(lesson.getByLabel('关联教学进度')).toHaveValue(progress.id);
+  await expect(lesson.getByLabel('课程内容')).toHaveValue('作品目录与选题指导');
+  await expect(submit).toBeDisabled();
+  const screenshot = await page.screenshot({ type: 'png' });
+  const [put, completed] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname.startsWith('/ymt-private/staging/')),
+    page.waitForResponse(r => r.request().method() === 'POST' && /^\/api\/v1\/uploads\/[\da-f-]+\/complete$/.test(new URL(r.url()).pathname)),
+    lesson.getByLabel('参会时间截图', { exact: true }).setInputFiles({ name: 'attendance.png', mimeType: 'image/png', buffer: screenshot }),
+  ]);
+  expect(put.status()).toBe(200);
+  expect(completed.status()).toBe(200);
+  const attendance = await completed.json();
+  expect(attendance).toMatchObject({ filename: 'attendance.png', contentType: 'image/png' });
   await page.setViewportSize({ width: 568, height: 320 });
   await fitsViewport(lesson);
   await submit.click({ trial: true });
   await expect(submit).toBeInViewport();
+  const [request] = await Promise.all([
+    page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === `/api/v1/teaching/tasks/${deliveryId}/lessons`),
+    result<'B3Receipt'>(page, 'POST', `/teaching/tasks/${deliveryId}/lessons`, 201, () => submit.click()),
+  ]);
+  expect(request.postDataJSON()).toMatchObject({
+    occurredOn: day, minutes: 90, category: '作品集', content: '作品目录与选题指导',
+    serviceProgress: '请确认作品目录', percent: 0, attendanceFileId: attendance.id, remark: '需内部复核目录版本',
+  });
+  expect(request.postDataJSON()).not.toHaveProperty('progressId');
+  expect(request.postDataJSON()).not.toHaveProperty('units');
+  expect(request.postDataJSON()).not.toHaveProperty('endedAt');
+  expect(request.postDataJSON()).not.toHaveProperty('startedAt');
+  await expect(lesson).toHaveCount(0);
+  await expect(main.getByRole('table', { name: '授课记录', exact: true })).toContainText('本人登记');
+  await expect(main.getByRole('table', { name: '授课记录', exact: true })).toContainText('1.50 课时');
+  await expect(main.getByRole('table', { name: '授课记录', exact: true })).toContainText('内部备注：需内部复核目录版本');
+  await main.getByRole('button', { name: '查看参会时间截图', exact: true }).click();
+  const image = page.getByRole('dialog', { name: '资料预览 · 参会时间截图' });
+  await expect(image.getByRole('img')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(add).toBeFocused();
+  await expect(main.getByRole('link', { name: '前往个人财务中心申报 →' })).toHaveAttribute('href', '/teaching/settlements');
+  await main.getByRole('button', { name: '调整进度' }).click();
+  const edit = page.getByRole('dialog', { name: '学生成果情况调整' });
+  await edit.getByLabel('完成百分比').fill('0');
+  await expect(edit.getByRole('progressbar')).toHaveAttribute('value', '0');
+  await edit.getByLabel('内部进度说明').fill('内部核对作品集选题');
+  await edit.getByLabel('学生可见进度').fill('请确认作品目录');
+  await fitsViewport(edit);
+  await result<'B3Receipt'>(page, 'POST', `/teaching/tasks/${deliveryId}/progress`, 201,
+    () => edit.getByRole('button', { name: '登记教学进度' }).click());
+  await expect(main.getByText('完成度：0%')).toBeVisible();
+  await expect(main.getByRole('table', { name: '授课记录', exact: true })).not.toContainText('内部核对作品集选题');
   await fitsViewport(main);
 });

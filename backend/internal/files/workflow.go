@@ -71,24 +71,27 @@ func authorizeWorkflowRead(ctx context.Context, tx pgx.Tx, a core.Actor, id uuid
 	var ok bool
 	var e error
 	switch t.purpose {
-	case lessonEvidencePurpose:
-		if a.Role == "director" {
+	case lessonEvidencePurpose, "task_evidence":
+		if t.purpose == lessonEvidencePurpose && a.Role == "director" {
 			return lockLessonEvidence(ctx, tx, a, t)
 		}
-		// Only a lesson's proof is shared. An attendance screenshot has the
-		// same student parent but never grants access through a teaching task.
-		e = tx.QueryRow(ctx, `SELECT EXISTS (
-			SELECT FROM edu_lesson_facts l JOIN acq_students s ON s.id=l.student_id
-			WHERE l.proof_file_id=$1 AND l.student_id=$2 AND s.department_id=$3
-			AND CASE $4::text
-				WHEN 'teacher' THEN edu_task_access(l.delivery_id,$5)
-				WHEN 'academic' THEN true
-				WHEN 'advisor' THEN edu_can_advise($5,l.student_id,false)
-				WHEN 'finance' THEN fin_file_access($1,$5)
-				ELSE false END
-		)`, id, t.resourceID, a.DepartmentID, a.Role, a.BindingID).Scan(&ok)
-	case "task_evidence":
-		e = tx.QueryRow(ctx, `SELECT CASE WHEN b.role='finance' THEN fin_file_access($1,b.id) WHEN b.role='teacher' THEN edu_task_access($2,b.id) AND (k.binding_id=b.id OR l.id IS NOT NULL) WHEN b.role='academic' THEN l.id IS NOT NULL WHEN b.role='advisor' THEN l.id IS NOT NULL AND edu_can_advise(b.id,l.student_id,false) ELSE false END FROM role_bindings b JOIN file_upload_keys k ON k.id=$1 LEFT JOIN LATERAL (SELECT id,student_id FROM edu_lesson_facts WHERE delivery_id=$2 AND proof_file_id=$1 LIMIT 1) l ON true WHERE b.id=$3`, id, t.resourceID, a.BindingID).Scan(&ok)
+		// Attendance is not a shared teaching material. Only the original
+		// uploader and finance on a submitted claim can open the image.
+		e = tx.QueryRow(ctx, `SELECT
+			($4='teacher' AND $6='task_evidence' AND edu_task_access($2,$5)
+			 AND EXISTS(SELECT FROM file_upload_keys WHERE id=$1 AND binding_id=$5))
+			OR EXISTS (
+				SELECT FROM edu_recorded_lessons l JOIN edu_delivery_scope d ON d.id=l.delivery_id AND d.student_id=l.student_id
+				WHERE d.department_id=$3 AND (CASE WHEN $6='task_evidence' THEN l.delivery_id ELSE l.student_id END)=$2
+				AND ($1=l.proof_file_id OR ($4='finance' AND $1=l.attendance_file_id))
+				AND CASE $4::text
+					WHEN 'teacher' THEN d.teacher_binding_id=$5
+					WHEN 'academic' THEN true
+					WHEN 'advisor' THEN d.advisor_binding_id=$5 AND edu_can_advise($5,l.student_id,true)
+					WHEN 'finance' THEN EXISTS(SELECT FROM fin_claims c WHERE c.kind='lesson' AND c.source_id=l.id
+						AND c.department_id=$3 AND c.state<>'draft')
+					ELSE false END
+			)`, id, t.resourceID, a.DepartmentID, a.Role, a.BindingID, t.purpose).Scan(&ok)
 	case "student_material":
 		e = tx.QueryRow(ctx, `SELECT edu_student_file_access($1,$2) OR EXISTS (SELECT FROM edu_student_accounts WHERE student_id=$3 AND department_id=$4 AND user_id=$5 AND $6::text='student')`, id, a.BindingID, t.resourceID, a.DepartmentID, a.UserID, a.Role).Scan(&ok)
 	case "promotion_image":

@@ -40,7 +40,7 @@ export function DeliveryTable({ rows, detailed, ordered, selection }: { rows: Ro
     <div className="table-scroll academic-table"><table className="academic-deliveries" data-detailed={detailed} aria-label={detailed ? '教学跟进明细' : '部门交付项目'}>
       <thead><tr>{columns.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
       {visible.slice(current * size, (current + 1) * size).map(group => <tbody key={group[0]!.delivery.id} data-selected={group.every(selection.has)}>{group.map((row, i) => {
-        const { delivery: d, studentName, advisorName, latestLesson, latestFollowUp, contactResult, feedback } = row;
+        const { delivery: d, studentName, advisorName, latestLesson, latestLessonOn, latestFollowUp, contactResult, feedback } = row;
         const teacher = row.teacherName || (d.teacherBindingId ? d.teacherBindingId.slice(0, 8) : '未有效指派');
         const status = <span className="badge" data-tone={d.completed ? 'green' : row.alert === 'overdue' ? 'red' : 'blue'}>{d.status || '未填状态'}</span>;
         return <tr key={d.id} data-alert={row.alert} data-selected={selection.has(row)}>
@@ -49,7 +49,7 @@ export function DeliveryTable({ rows, detailed, ordered, selection }: { rows: Ro
             <strong><StudentLink id={d.studentId}>{studentName}</StudentLink></strong>
             {detailed && <small>{teacher} · {kinds[d.kind]}</small>}
           </> : <span className="academic-mobile">{studentName}</span>}</td>
-          {detailed && <td data-label="最近上课">{latestLesson ? <When value={latestLesson} /> : '暂无上课记录'}</td>}
+          {detailed && <td data-label="最近上课">{latestLesson ? <When value={latestLesson} /> : latestLessonOn ? <><When value={latestLessonOn} /><small>未登记具体时间</small></> : '暂无上课记录'}</td>}
           <td data-label="交付内容">{selection.check(row)}<DeliveryLink id={d.id}>{d.content}</DeliveryLink>
             <details><summary>{kinds[d.kind]} · 编号</summary><p>学生编号：{d.studentId}</p><p>交付编号：{d.id}</p>
               {d.teacherBindingId && <p>教师绑定：{d.teacherBindingId}</p>}{d.teacherId && <p>教师用户编号：{d.teacherId}</p>}

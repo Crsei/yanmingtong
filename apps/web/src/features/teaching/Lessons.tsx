@@ -1,114 +1,53 @@
-import { useState, type FormEvent } from 'react';
-import { dataOrThrow } from '../../lib/api';
+import { useState } from 'react';
 import { useWorkspace } from '../../lib/workspace';
 import { DownloadFile, PageLink, PageTitle, QueryState } from '../../ui/Business';
-import { PrivateUpload } from '../../ui/PrivateUpload';
 import { Empty } from '../../ui/Feedback';
-import { Completion, Deadline, ExternalLink, Facts, PageRows, TeachingDialog, deliveryStage, field, kindName, lessonKinds, safeUrl, useAppend, useOverview, useTask, type Schema } from './common';
+import { Completion, Deadline, ExternalLink, Facts, PageRows, TeachingDialog, deliveryStage, kindName, lessonKinds, useOverview, useTask, type Schema } from './common';
 import { FilePreview } from './Library';
+import { LessonRegistration, lessonUnits } from './LessonRegistration';
 
-// Keep the civil start date and local offset in the submitted RFC3339 timestamp.
-// toISOString() would change the business day for classes near local midnight.
-function classTime(value: string) {
-  const date = new Date(value); const pad = (n: number) => String(n).padStart(2, '0');
-  const civil = `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  if (civil !== value || !Number.isFinite(date.getTime())) return undefined;
-  const offset = -date.getTimezoneOffset(); const absolute = Math.abs(offset);
-  return { instant: date.getTime(), stamp: `${civil}:00${offset < 0 ? '-' : '+'}${pad(Math.floor(absolute/60))}:${pad(absolute%60)}` };
-}
-const categoryKeys = Object.keys(lessonKinds) as (keyof typeof lessonKinds)[];
-function NewLesson({ task, progress }: { task: Schema['B3Task']; progress: Schema['B3Progress'][] }) {
-  const { api } = useWorkspace(); const action = useAppend(); const [warning, setWarning] = useState('');
-  const [file, setFile] = useState<Schema['FileView'] | null>(null);
-  const [waiting, setWaiting] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [linkedId, setLinkedId] = useState('');
-  const linked = progress.find(p => p.id === linkedId);
-  const id = task.delivery.id;
-  function close() { setOpen(false); setWarning(''); setFile(null); setWaiting(false); setLinkedId(''); }
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const f = new FormData(e.currentTarget); setWarning('');
-    const startValue = field(f, 'startedAt'); const start = classTime(startValue); const end = classTime(field(f, 'endedAt'));
-    const occurredOn = field(f, 'occurredOn'); const units = field(f, 'units'); const progressId = field(f, 'progressId');
-    const category = categoryKeys.find(k => k === field(f, 'category')); const inputUrl = field(f, 'proofUrl');
-    if (!start || !end || end.instant <= start.instant || (end.instant - start.instant) % 60000 !== 0 || occurredOn !== startValue.slice(0,10)) { setWarning('结束时间须晚于开始时间，且业务日期须与开始时间的本地日期一致。请检查当地时区的有效整分钟时间。'); return; }
-    if (!/^\d{1,4}(\.\d{1,4})?$/.test(units) || !/[1-9]/.test(units)) { setWarning('服务课时须为正数，整数和小数部分分别最多四位。'); return; }
-    if (!category || !linked || linked.id !== progressId) { setWarning('请选择本人在本任务登记的进度及实际课时类别。'); return; }
-    if (waiting) return;
-    if ((!file && !inputUrl) || (inputUrl && !safeUrl(inputUrl))) { setWarning('请先完成私有凭证上传，或填写不含用户名和密码的可信 HTTP(S) 录屏链接。'); return; }
-    const body: Schema['B3LessonInput'] = { occurredOn, startedAt: start.stamp, endedAt: end.stamp, units, category, progressId, ...(file && { proofFileId: file.id }), ...(inputUrl && { proofUrl: inputUrl }) };
-    void action.run(async () => {
-      const r = dataOrThrow(await api.POST('/teaching/tasks/{id}/lessons', { params: { path: { id } }, body }));
-      return `已登记授课记录，记录编号：${r.id}`;
-    }, close);
-  }
-  return <>
-    {!open && action.feedback}
-    <footer>
-      {!progress.length && <span>请先在本任务登记一条本人的教学进度，再关联本次课程。</span>}
-      <button type="button" className="biz-primary" disabled={!progress.length} onClick={() => setOpen(true)}>新增记录</button>
-    </footer>
-    {open && <TeachingDialog title="新增授课记录" onDismiss={close}>
-      <form className="teach-form teacher-editor teacher-lesson-editor" onSubmit={submit}>
-        <fieldset className="biz-fields" disabled={action.disabled}>
-          <legend className="sr-only">授课时间与课时</legend>
-          <label className="biz-field">业务日期<input name="occurredOn" type="date" required /></label>
-          <label className="biz-field">服务课时<input type="text" name="units" required inputMode="decimal" maxLength={9} placeholder="如 1.50" /></label>
-          <label className="biz-field">开始时间<input name="startedAt" type="datetime-local" required step="60" /></label>
-          <label className="biz-field">结束时间<input name="endedAt" type="datetime-local" required step="60" /></label>
-        </fieldset>
-        <p className="biz-note">{Intl.DateTimeFormat().resolvedOptions().timeZone} · 业务日期须与开始日期一致，课时单独填写。</p>
-        <fieldset className="biz-fields" disabled={action.disabled}>
-          <legend className="sr-only">课程与成果</legend>
-          <label className="biz-field">课时类别<select name="category" required defaultValue=""><option value="" disabled>选择本次实际类别</option>{categoryKeys.map(k => <option key={k} value={k}>{lessonKinds[k]}</option>)}</select></label>
-          <label className="biz-field">关联教学进度<select name="progressId" required value={linked?.id ?? ''} onChange={e => setLinkedId(e.target.value)}><option value="" disabled>选择本任务的本人进度</option>{progress.map(p => <option key={p.id} value={p.id}>{p.percent}% · {p.createdAt.slice(0, 10)} · {p.serviceProgress}</option>)}</select></label>
-          {linked && <div className="teacher-linked" aria-live="polite"><b>本次授课进展 · 学生可见</b><p>{linked.serviceProgress}</p></div>}
-        </fieldset>
-        <fieldset disabled={action.disabled} className="teacher-proof">
-          <legend>授课凭证 · 至少提供一项</legend>
-          <label className="biz-field">外部录屏链接<input name="proofUrl" type="url" maxLength={2048} placeholder="https://" /></label>
-          <PrivateUpload label="私有课程凭证" purpose="task_evidence" resourceId={id} onReady={setFile} onPendingChange={setWaiting} disabled={action.disabled} />
-        </fieldset>
-        <p className="biz-note">仅填写可信链接，外部网站不受平台文件权限控制。提交后不可修改。</p>
-        {waiting && <p className="biz-note">所选凭证尚未确认。请完成上传，或移除文件后仅使用录屏链接。</p>}
-        <button type="submit" className="biz-primary" disabled={action.disabled || waiting}>登记授课记录</button>
-        {warning && <p className="error-panel" role="alert">{warning}</p>}{action.feedback}
-      </form>
-    </TeachingDialog>}
+function LessonHistory({ task }: { task: Schema['B3Task'] }) {
+  const { session } = useWorkspace();
+  const [screenshot, setScreenshot] = useState('');
+  const progress = new Map(task.progress.map(p => [p.id, p]));
+  return <><div className="table-scroll teach-history"><table aria-label="授课记录">
+    <thead><tr><th>授课日期</th><th>本次课时</th><th>授课内容与进度</th><th>进度</th><th>本人费用</th><th>录屏、附件与截图</th></tr></thead>
+    <tbody>{task.lessons.map(l => {
+      const linked = progress.get(l.progressId);
+      const category = l.entryCategory ?? lessonKinds[l.category] ?? kindName(l.category);
+      const source = l.adminEntered ? '管理员代录' : l.teacherId === session.userId ? '本人登记' : '教师登记';
+      const quote = l.teacherId === session.userId ? l.quote : undefined;
+      return <tr key={l.id}>
+        <td><time dateTime={l.occurredOn} title={l.occurredOn}>{l.occurredOn.slice(5)}</time>
+          <details><summary>详情</summary><Facts rows={[[ '记录编号', l.id ], [ '授课日期', l.occurredOn ], [ '课程类别', category ], [ '登记来源', source ], [ '开始时间', l.startedAt ?? '未登记' ]]} /></details>
+        </td>
+        <td>{lessonUnits(l.units)} 课时<small>{l.minutes} 分钟</small></td>
+        <td><span>{linked?.description || linked?.serviceProgress || '未记录课程内容'}</span><small>{category} · {source}</small>
+          {linked?.serviceProgress && <small>学生可见：{linked.serviceProgress}</small>}
+          {l.remark && <small className="teacher-lesson-remark">内部备注：{l.remark}</small>}
+        </td>
+        <td>{linked ? `${linked.percent}%` : '—'}</td>
+        <td>{quote?.amount != null ? <>{quote.amount} {quote.currency}<small>单价 {quote.rate ?? '待核定'} / 课时</small></> : quote?.message ?? (l.teacherId === session.userId ? '待核定' : '—')}</td>
+        <td>{l.proofFileId && <DownloadFile id={l.proofFileId}>下载课程凭证</DownloadFile>}{l.proofUrl && <ExternalLink url={l.proofUrl}>查看录屏</ExternalLink>}
+          {l.attendanceFileId && <button type="button" className="text-action" aria-haspopup="dialog" onClick={() => setScreenshot(l.attendanceFileId!)}>查看参会时间截图</button>}
+          {!l.proofFileId && !l.proofUrl && !l.attendanceFileId && '—'}
+        </td>
+      </tr>;
+    })}</tbody>
+  </table></div>
+    {screenshot && <FilePreview item={{ fileId: screenshot, title: '参会时间截图' }} category="参会时间截图" onDismiss={() => setScreenshot('')} />}
   </>;
 }
 
-function LessonHistory({ task }: { task: Schema['B3Task'] }) {
-  const progress = new Map(task.progress.map(p => [p.id, p]));
-  return <div className="table-scroll teach-history"><table aria-label="授课记录">
-    <thead><tr><th>授课日期</th><th>本次课时</th><th>授课记录 / 完成到哪一步</th><th>进度</th><th>课程录屏</th></tr></thead>
-    <tbody>{task.lessons.map(l => {
-      const linked = progress.get(l.progressId);
-      const category = l.entryCategory ?? lessonKinds[l.category];
-      return <tr key={l.id}>
-        <td><time dateTime={l.occurredOn} title={l.occurredOn}>{l.occurredOn.slice(5)}</time>
-          <details><summary>详情</summary><Facts rows={[[ '记录编号', l.id ], [ '授课日期', l.occurredOn ], [ '课时类别', category ], [ '授课教师', l.teacherId ], [ '关联进度编号', l.progressId ], [ '开始时间', l.startedAt ?? '未登记' ], [ '结束时间', l.endedAt ?? '未登记' ]]} /></details>
-        </td>
-        <td>{l.units} 课时<small>{l.minutes} 分钟</small></td>
-        <td><span>{linked?.serviceProgress ?? '无可见进度'}</span><small>{category}{l.entryCategory && ' · 管理员代录'}</small></td>
-        <td>{linked ? `${linked.percent}%` : '—'}</td>
-        <td>{l.proofFileId && <DownloadFile id={l.proofFileId}>下载课程凭证</DownloadFile>}{l.proofUrl && <ExternalLink url={l.proofUrl}>查看录屏</ExternalLink>}{!l.proofFileId && !l.proofUrl && '—'}</td>
-      </tr>;
-    })}</tbody>
-  </table></div>;
-}
-
 export function LessonPanels({ task }: { task: Schema['B3Task'] }) {
-  const { session } = useWorkspace();
   const [all, setAll] = useState(false);
-  const ownProgress = task.progress.filter(p => p.teacherId === session.userId);
   return <section className="panel teacher-records">
     <div className="panel-heading">
       <h2>授课记录与完成进度</h2>
       {!!task.lessons.length && <button className="text-action" type="button" onClick={() => setAll(true)}>全部记录 →</button>}
     </div>
     {task.lessons.length ? <LessonHistory task={task} /> : <p className="biz-note">本任务尚无授课记录。</p>}
-    <NewLesson task={task} progress={ownProgress} />
+    <LessonRegistration task={task} label="新增记录" />
     {all && <TeachingDialog title={`授课记录 · 共 ${task.lessons.length} 次`} onDismiss={() => setAll(false)}><LessonHistory task={task} /></TeachingDialog>}
   </section>;
 }
@@ -229,10 +168,11 @@ export function Lessons() {
   const [id, setId] = useState('');
   const [kind, setKind] = useState('');
   return <div className="teacher-center">
-    <div className="page-heading"><PageTitle title="学生任务与授课记录">点击任务名称查看历史材料，进入学生任务登记授课进展。</PageTitle>
+    <div className="page-heading"><PageTitle title="学生任务与授课记录">直接登记本次授课，或点击任务名称查看历史记录与材料。</PageTitle>
       <PageLink to="/teaching/tasks">返回我的教学任务</PageLink>
     </div>
     <QueryState query={query}>{data => <>
+      <LessonRegistration assignments={data.assigned} />
       <AssignmentTable data={data} kind={kind} setKind={setKind} onInspect={setId} />
       {id && data.assigned.some(d => d.id === id) && <TaskPreview id={id} onDismiss={() => setId('')} />}
     </>}</QueryState>

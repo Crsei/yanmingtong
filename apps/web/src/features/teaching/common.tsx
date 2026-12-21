@@ -11,6 +11,7 @@ export const kindName = (kind: string) => kinds[kind] ?? kind;
 export const deliveryStage = (value: string) => value === 'open' ? '进行中' : value || '未填写';
 export const libraryKinds = { lecture: '讲座资料', skills: '技能课资料', text: '文本资料' };
 export const lessonKinds = { portfolio: '作品集', design_software: '设计软件', gpa: '绩点辅导', paper: '论文', patent: '专利', competition: '竞赛', other: '其他' };
+export const lessonCategories = ['作品集', '夏令营预推免', '论文', '专利', '竞赛', '绩点辅导', '试听课', '南网', '英语课', '其他', '设计软件'] as const;
 export const field = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
 export function safeUrl(value: string) {
   if (!/^https?:\/\//i.test(value)) return undefined;

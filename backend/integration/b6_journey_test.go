@@ -76,7 +76,7 @@ func TestB6Journey(t *testing.T) {
 	var plan acquisition.PlanView
 	var fi acquisition.FinanceIntake
 	var ai acquisition.AcademicIntake
-	var asset, proofFile, progress, lesson, weekly, ticket, claim, settlement string
+	var asset, proofFile, attendance, progress, lesson, weekly, ticket, claim, settlement string
 	// Each subtest consumes the preceding fact by ID. Never continue on incomplete steps.
 	step := func(name string, fn func(*testing.T)) {
 		t.Helper()
@@ -161,11 +161,17 @@ func TestB6Journey(t *testing.T) {
 	step("07_teacher_records_progress_lesson_and_evidence", func(t *testing.T) {
 		base := "/teaching/tasks/" + saved.Delivery
 		proofFile = journeyFile(t, teacher, "task_evidence", saved.Delivery)
-		p := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", base+"/progress", teaching.ProgressInput{Percent: 40, Description: "仅内部评语", ServiceProgress: "完成论文初稿"}, nil, 201))
-		progress = p.ID
-		l := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", base+"/lessons", teaching.LessonInput{ProgressID: p.ID, OccurredOn: week, StartedAt: week + "T10:00:00Z", EndedAt: week + "T11:30:00Z", Units: "1.5", Category: "paper", ProofFileID: proofFile}, nil, 201))
+		attendance = studyPhoto(t, teacher.browser, teacher.dept, "task_evidence", saved.Delivery)
+		percent := 40
+		l := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", base+"/lessons", teaching.LessonInput{
+			Percent: &percent, Content: "仅内部评语", Remark: "仅内部核算", ServiceProgress: "完成论文初稿", OccurredOn: week,
+			StartedAt: week + "T10:00:00Z", Minutes: 90, Category: "论文", ProofFileID: proofFile, AttendanceFileID: attendance}, nil, 201))
 		lesson = l.ID
 		task := decodeB1[teaching.Task](t, teacher.call(t, "GET", base, nil, nil, 200))
+		if len(task.Progress) != 1 || task.Progress[0].Percent != 40 {
+			t.Fatal("missing progress")
+		}
+		progress = task.Progress[0].ID
 		if len(task.Lessons) != 1 || task.Lessons[0].ID != lesson || task.Lessons[0].Minutes != 90 || task.Lessons[0].ProgressID != progress {
 			t.Fatal("lesson lost its progress or duration")
 		}
@@ -184,7 +190,10 @@ func TestB6Journey(t *testing.T) {
 		saved.Claim = claim
 		b4Amount(t, c.Amount, "120")
 		base := "/finance/claims/" + claim
+		fin.call(t, "GET", "/files/"+attendance+"/access", nil, nil, 404)
 		teacher.call(t, "POST", base+"/submit", finance.RevisionInput{Revision: 1}, nil, 200)
+		fin.call(t, "GET", "/files/"+attendance+"/access", nil, nil, 200)
+		outside.call(t, "GET", "/files/"+attendance+"/access", nil, nil, 404)
 		fin.call(t, "POST", base+"/reviews", finance.ReviewInput{Revision: 1, Decision: "reject", Reason: "核定课时待复核"}, nil, 200)
 		teacher.call(t, "POST", base+"/resubmit", finance.ResubmitInput{Revision: 1, Units: "1.25", Description: "老师核对后修订", EvidenceID: ev}, nil, 200)
 		fv := b4File(t, fin)

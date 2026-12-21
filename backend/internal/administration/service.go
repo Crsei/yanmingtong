@@ -75,26 +75,29 @@ type operation func(*Service, context.Context, pgx.Tx, json.RawMessage, string) 
 // Each command has its own input shape. Neither the operator identity nor a
 // system grant is a field in any command.
 var commands = map[string]operation{
-	"unit":       typed((*Service).unit),
-	"create":     typed((*Service).create),
-	"rename":     typed((*Service).rename),
-	"grant":      typed((*Service).grant),
-	"disable":    typed((*Service).disable),
-	"enable":     typed((*Service).enable),
-	"reset":      typed((*Service).reset),
-	"revoke":     typed((*Service).revoke),
-	"qualify":    typed((*Service).qualify),
-	"payee":      typed((*Service).payee),
-	"policy":     typed((*Service).policy),
-	"commission": typed((*Service).commission),
+	"unit":          typed((*Service).unit),
+	"create":        typed((*Service).create),
+	"rename":        typed((*Service).rename),
+	"grant":         typed((*Service).grant),
+	"disable":       typed((*Service).disable),
+	"enable":        typed((*Service).enable),
+	"reset":         typed((*Service).reset),
+	"revoke":        typed((*Service).revoke),
+	"qualify":       typed((*Service).qualify),
+	"advisorAccess": typed((*Service).advisorAccess),
+	"payee":         typed((*Service).payee),
+	"policy":        typed((*Service).policy),
+	"commission":    typed((*Service).commission),
 }
 
 // Direct entry is only available to an authenticated system administrator,
 // never to the local import desk with its operator-supplied display name.
 var systemOnly = map[string]operation{
-	"student":    typed((*Service).student),
-	"assignment": typed((*Service).assignment),
-	"lesson":     typed((*Service).lesson),
+	"student":          typed((*Service).student),
+	"studentProfile":   typed((*Service).studentProfile),
+	"assignment":       typed((*Service).assignment),
+	"lesson":           typed((*Service).lesson),
+	"lessonCorrection": typed((*Service).lessonCorrection),
 }
 
 func decode(r io.Reader, dst any) bool {

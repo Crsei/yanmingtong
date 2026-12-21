@@ -732,6 +732,25 @@ export interface paths {
         patch: operations["patchAcademicPlan"];
         trace?: never;
     };
+    "/academic/plans/{id}/lessons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /** @description Read teaching facts for this exact edu_plans.lead_id. Requires a live department/major binding and either academic, department director, or this plan's named advisor. Other plans and major-only advisors are excluded. Proof links follow existing file permissions; directors receive business fields only. */
+        get: operations["getAcademicPlanLessons"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/academic/plans/{id}/history": {
         parameters: {
             query?: never;
@@ -1015,6 +1034,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/advising/entry-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the current advisor binding's entry rights and permitted majors */
+        get: operations["getAdvisingEntryOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/advising/enrollments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register a new student assigned only to this authorized advisor binding */
+        post: operations["registerAdvisee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/advising/plans/{id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /** Read editable non-sensitive fields and qualified local teachers for an explicitly owned plan */
+        get: operations["getAdvisingPlanProfile"];
+        /** Update only this owned plan's non-sensitive profile without altering sales originals or assignment */
+        put: operations["updateAdvisingPlanProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/advising/plans/{id}/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a qualified teacher service to an owned plan; never reassign existing services */
+        post: operations["assignAdvisee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/advising/students": {
         parameters: {
             query?: never;
@@ -1191,6 +1283,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/teaching/tasks/{id}/lesson-quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按本人任务、业务日期及实际分钟预估费用，不生成申报 */
+        get: operations["getLessonQuote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/teaching/tasks/{id}/lessons": {
         parameters: {
             query?: never;
@@ -1297,6 +1406,56 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["sendPatentReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/finance/lesson-rate-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["b4LessonRateOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/finance/lesson-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["b4LessonRates"];
+        put?: never;
+        post: operations["b4ProposeLessonRate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/finance/lesson-rates/{id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["b4ReviewLessonRate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2620,6 +2779,11 @@ export interface components {
             advisorName?: string;
             /** Format: date-time */
             latestLesson?: string;
+            /**
+             * Format: date
+             * @description Actual lesson date, including lessons with no recorded clock time.
+             */
+            latestLessonOn?: string;
             latestFollowUp?: components["schemas"]["CivilDate"];
             contactResult?: string;
             feedback?: string;
@@ -2706,6 +2870,64 @@ export interface components {
             riskLevel: components["schemas"]["WeeklyRiskLevel"];
             risk: string;
         };
+        AdvisingMajor: {
+            code: string;
+            name: string;
+        };
+        AdvisingAccess: {
+            canRegister: boolean;
+            canAssign: boolean;
+            /** @description 整个部门授权的学管可先不指定专业 */
+            canOmitMajor: boolean;
+            majors: components["schemas"]["AdvisingMajor"][];
+        };
+        AdvisingEnrollmentInput: {
+            name: components["schemas"]["ShortText"];
+            code?: string;
+            major?: string;
+            classType?: string;
+            targetSchool?: string;
+            reason: components["schemas"]["ShortText"];
+        };
+        AdvisingAssignmentInput: {
+            teacherId: components["schemas"]["Id"];
+            /** @enum {string} */
+            kind: "paper" | "portfolio" | "competition" | "patent" | "writing" | "interview" | "other";
+            content: components["schemas"]["LongText"];
+            target?: string;
+            /** Format: date */
+            deadline?: string;
+            reason: components["schemas"]["ShortText"];
+        };
+        AdvisingProfileInput: {
+            /** Format: int64 */
+            version: number;
+            level: string;
+            targetSchool: string;
+            destination: string;
+            entryDate: string;
+            cohort: string;
+            classType: string;
+            reason: components["schemas"]["ShortText"];
+        };
+        AdvisingTeacher: {
+            id: components["schemas"]["Id"];
+            name: string;
+            kinds: string[];
+        };
+        AdvisingProfile: {
+            /** Format: int64 */
+            version: number;
+            level: string;
+            targetSchool: string;
+            destination: string;
+            entryDate: string;
+            cohort: string;
+            classType: string;
+            reason?: string;
+            canAssign: boolean;
+            teachers: components["schemas"]["AdvisingTeacher"][];
+        };
         B3ProgressInput: {
             percent: number;
             description: components["schemas"]["LongText"];
@@ -2720,18 +2942,32 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        B3LessonQuote: {
+            units: string;
+            minutesPerUnit?: number;
+            rate?: string;
+            amount?: string;
+            currency?: string;
+            version?: string;
+            message?: string;
+        };
+        /** @description 录屏链接与私有授课附件至少一项，且须单独上传参会截图。课时与单价由服务端核定。 */
         B3LessonInput: {
-            progressId: components["schemas"]["Id"];
             /** Format: date */
             occurredOn: string;
             /** Format: date-time */
-            startedAt: string;
-            /** Format: date-time */
-            endedAt: string;
-            units: string;
-            /** @enum {string} */
-            category: "portfolio" | "design_software" | "gpa" | "paper" | "patent" | "competition" | "other";
+            startedAt?: string;
+            minutes: number;
+            /** @description 原表课程中文类别，如作品集或论文 */
+            category: string;
+            content: string;
+            percent?: number;
+            /** @description 留空时向学生展示授课内容 */
+            serviceProgress?: string;
+            /** @description 内部备注，不向学生展示 */
+            remark?: string;
             proofFileId?: components["schemas"]["Id"];
+            attendanceFileId: components["schemas"]["Id"];
             /** Format: uri */
             proofUrl?: string;
         };
@@ -2749,11 +2985,40 @@ export interface components {
             units: string;
             /** @enum {string} */
             category: "portfolio" | "design_software" | "gpa" | "paper" | "patent" | "competition" | "other";
-            /** @description 管理员代录的原始课程类别 */
+            /** @description 原始课程类别 */
             entryCategory?: string;
+            adminEntered?: boolean;
+            quote?: components["schemas"]["B3LessonQuote"];
+            remark?: string;
+            attendanceFileId?: components["schemas"]["Id"];
             proofFileId?: components["schemas"]["Id"];
             /** Format: uri */
             proofUrl?: string;
+        };
+        B3LessonHistory: {
+            id: components["schemas"]["Id"];
+            deliveryId: components["schemas"]["Id"];
+            teacherName: string;
+            category: string;
+            /** @description Original recorded course category */
+            entryCategory?: string;
+            /** Format: date */
+            occurredOn: string;
+            /** Format: date-time */
+            startedAt?: string;
+            /** Format: date-time */
+            endedAt?: string;
+            minutes: number;
+            units: string;
+            /** @description 授课内容或当前身份允许的公开摘录，不含教师备注。 */
+            content: string;
+            proofFileId?: components["schemas"]["Id"];
+            /** Format: uri */
+            proofUrl?: string;
+        };
+        B3LessonHistoryPage: {
+            items: components["schemas"]["B3LessonHistory"][];
+            nextCursor?: components["schemas"]["Id"];
         };
         B3MaterialInput: {
             title: components["schemas"]["ShortText"];
@@ -3076,6 +3341,74 @@ export interface components {
             bookId?: components["schemas"]["Id"];
             originalClaimId?: components["schemas"]["Id"];
         };
+        B4LessonQuote: {
+            rate?: string;
+            amount?: string;
+            currency?: string;
+            version?: string;
+            units: string;
+            minutesPerUnit?: number;
+            message?: string;
+        };
+        B4LessonRateInput: {
+            teacherId: components["schemas"]["Id"];
+            policyId: components["schemas"]["Id"];
+            version: string;
+            validFrom: components["schemas"]["CivilDate"];
+            validUntil: components["schemas"]["CivilDate"];
+            rate: string;
+            approvalRef: string;
+        };
+        B4LessonRateReviewInput: {
+            /** @enum {string} */
+            decision: "approve" | "reject";
+            reason: string;
+        };
+        B4LessonRate: {
+            id: components["schemas"]["Id"];
+            teacherId: components["schemas"]["Id"];
+            teacherName: string;
+            policyId: components["schemas"]["Id"];
+            policyVersion: string;
+            category: string;
+            currency: string;
+            minutesPerUnit: number;
+            version: string;
+            validFrom: components["schemas"]["CivilDate"];
+            validUntil: components["schemas"]["CivilDate"];
+            rate: string;
+            approvalRef: string;
+            creatorId: components["schemas"]["Id"];
+            createdAt: string;
+            /** @enum {string} */
+            state: "pending" | "approve" | "reject";
+            canReview: boolean;
+            reviewerId?: components["schemas"]["Id"];
+            reviewedAt?: string;
+            reason?: string;
+        };
+        B4LessonRates: {
+            items: components["schemas"]["B4LessonRate"][];
+        };
+        B4LessonRatePolicy: {
+            id: components["schemas"]["Id"];
+            category: string;
+            version: string;
+            approvalRef: string;
+            validFrom: components["schemas"]["CivilDate"];
+            validUntil: components["schemas"]["CivilDate"];
+            currency: string;
+            rate: string;
+            minutesPerUnit: number;
+        };
+        B4LessonRateTeacher: {
+            id: components["schemas"]["Id"];
+            name: string;
+        };
+        B4LessonRateOptions: {
+            teachers: components["schemas"]["B4LessonRateTeacher"][];
+            policies: components["schemas"]["B4LessonRatePolicy"][];
+        };
         B4Lesson: {
             teacherId: components["schemas"]["Id"];
             studentId: components["schemas"]["Id"];
@@ -3091,6 +3424,11 @@ export interface components {
             content: string;
             proofFileId?: components["schemas"]["Id"];
             proofUrl?: string;
+            entryCategory?: string;
+            teacherNote?: string;
+            attendanceFileId?: components["schemas"]["Id"];
+            minutesPerUnit?: number;
+            quote?: components["schemas"]["B4LessonQuote"];
         };
         B4Review: {
             revision: components["schemas"]["Version"];
@@ -4753,7 +5091,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "payee" | "policy" | "commission" | "student" | "assignment" | "lesson";
+                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection";
             };
             cookie?: never;
         };
@@ -5994,6 +6332,37 @@ export interface operations {
             default: components["responses"]["Unexpected"];
         };
     };
+    getAcademicPlanLessons: {
+        parameters: {
+            query?: {
+                /** @description Exclusive lesson ID from nextCursor, ordered by lesson date then creation time and ID descending. A cursor outside this plan returns an empty page. */
+                cursor?: components["schemas"]["Id"];
+                limit?: components["parameters"]["PageLimit"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized lesson history page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B3LessonHistoryPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
     getAcademicPlanHistory: {
         parameters: {
             query?: never;
@@ -6547,6 +6916,148 @@ export interface operations {
             default: components["responses"]["Unexpected"];
         };
     };
+    getAdvisingEntryOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Exact binding access */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisingAccess"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    registerAdvisee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvisingEnrollmentInput"];
+            };
+        };
+        responses: {
+            /** @description Student and academic intake registered atomically */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    getAdvisingPlanProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owned plan entry options */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisingProfile"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    updateAdvisingPlanProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvisingProfileInput"];
+            };
+        };
+        responses: {
+            /** @description Profile version and audit saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    assignAdvisee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvisingAssignmentInput"];
+            };
+        };
+        responses: {
+            /** @description New delivery and teacher notification saved atomically */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
     listAdvisees: {
         parameters: {
             query?: never;
@@ -6890,6 +7401,37 @@ export interface operations {
             default: components["responses"]["Unexpected"];
         };
     };
+    getLessonQuote: {
+        parameters: {
+            query: {
+                occurredOn: string;
+                category: string;
+                minutes: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅使用已批准的课时标准；资料不齐时返回时长和说明，不猜测费率。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B3LessonQuote"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
     recordTeachingLesson: {
         parameters: {
             query?: never;
@@ -7096,6 +7638,117 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["B3Count"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    b4LessonRateOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current department approved lesson policies and eligible teacher payees. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B4LessonRateOptions"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    b4LessonRates: {
+        parameters: {
+            query?: {
+                cursor?: components["schemas"]["Id"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Immutable personal lesson rate proposals and independent decisions in the active department. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B4LessonRates"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    b4ProposeLessonRate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["B4LessonRateInput"];
+            };
+        };
+        responses: {
+            /** @description Pending proposal; no rate takes effect until independent approval. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B4LessonRate"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    b4ReviewLessonRate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["B4LessonRateReviewInput"];
+            };
+        };
+        responses: {
+            /** @description Immutable decision. Overlapping approved dates or incompatible existing claims cause a conflict, never repricing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B4LessonRate"];
                 };
             };
             401: components["responses"]["Unauthenticated"];
