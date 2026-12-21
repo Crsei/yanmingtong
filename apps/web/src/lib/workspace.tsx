@@ -13,7 +13,7 @@ export function useWorkspace() {
 
 // Mounted with a fresh React key for every rotated session. Old async reads
 // therefore cannot populate a replacement identity's cache, even on the same URL.
-export function WorkspaceProvider({ session, children }: { session: Session; children: ReactNode }) {
+export function WorkspaceProvider({ session, children, watchNotifications = true }: { session: Session; children: ReactNode; watchNotifications?: boolean }) {
   const [api] = useState(() => scopedApi(session));
   const [queries] = useState(() => {
     const client = new QueryClient({ defaultOptions: {
@@ -24,10 +24,15 @@ export function WorkspaceProvider({ session, children }: { session: Session; chi
     return client;
   });
   useEffect(() => {
+    if (!watchNotifications) return;
     const events = watchInbox(() => { void queries.invalidateQueries({ queryKey: ['inbox'] }); });
     // A rejected stream (e.g. an expired cookie) can close without a final event.
     events.onerror = () => { if (events.readyState === EventSource.CLOSED) void refreshSession(); };
-    return () => { events.close(); void queries.cancelQueries(); queries.clear(); };
+    return () => events.close();
+  }, [queries, watchNotifications]);
+  useEffect(() => () => {
+    void queries.cancelQueries();
+    queries.clear();
   }, [queries]);
   return <Scope.Provider value={{ api, session }}><QueryClientProvider client={queries}>{children}</QueryClientProvider></Scope.Provider>;
 }

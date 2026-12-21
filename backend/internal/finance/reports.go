@@ -28,7 +28,14 @@ const frame = `WITH input AS(
  SELECT p.* FROM edu_plan_scope p,f WHERE f.since IS NULL AND p.department_id=f.dept
  UNION ALL
  SELECT p.*,b.user_id advisor_id FROM f
- JOIN acq_contracts c ON c.department_id=f.dept AND c.signed_on<f.until
+ JOIN LATERAL (
+  SELECT c.lead_id FROM acq_contracts c WHERE c.department_id=f.dept AND c.signed_on<f.until
+  UNION ALL
+  -- A recorded lesson is evidence of service even when entered after month-end.
+  SELECT a.lead_id FROM acq_plans a JOIN acq_students s ON s.id=a.direct_student_id
+  WHERE a.department_id=f.dept AND a.direct_student_id IS NOT NULL AND (s.created_at<f.cutoff OR EXISTS(
+   SELECT FROM edu_services d JOIN edu_lesson_facts l ON l.delivery_id=d.id
+   WHERE d.lead_id=a.lead_id AND l.student_id=s.id AND l.occurred_on<f.until))) c ON true
  CROSS JOIN LATERAL(
   SELECT r.snapshot FROM edu_revisions r WHERE r.resource='plan' AND r.id=c.lead_id
    AND (r.version=1 OR r.created_at<f.cutoff) ORDER BY r.version DESC LIMIT 1) r
@@ -42,11 +49,13 @@ const frame = `WITH input AS(
  SELECT d.id,d.lead_id,p.student_id,p.department_id,b.user_id teacher_id,d.deadline,d.status
  FROM f JOIN plan_scope p ON p.department_id=f.dept
  JOIN edu_services identity ON identity.lead_id=p.lead_id
- JOIN acq_contracts c ON c.lead_id=p.lead_id
+ LEFT JOIN acq_contracts c ON c.lead_id=p.lead_id
  JOIN edu_revisions initial_plan ON initial_plan.resource='plan' AND initial_plan.id=p.lead_id AND initial_plan.version=1
  CROSS JOIN LATERAL(
   SELECT r.snapshot FROM edu_revisions r WHERE r.resource='service' AND r.id=identity.id
-   AND (r.created_at<f.cutoff OR (r.version=1 AND r.created_at=initial_plan.created_at AND c.signed_on<f.until))
+   AND (r.created_at<f.cutoff OR (r.version=1 AND (
+    (r.created_at=initial_plan.created_at AND c.signed_on<f.until)
+    OR (c.id IS NULL AND EXISTS(SELECT FROM edu_lesson_facts l WHERE l.delivery_id=identity.id AND l.occurred_on<f.until)))))
   ORDER BY r.version DESC LIMIT 1) r
  CROSS JOIN LATERAL jsonb_populate_record(NULL::edu_services,r.snapshot) d
  LEFT JOIN role_bindings b ON b.id=d.teacher_binding_id AND b.role='teacher' AND b.department_id=p.department_id

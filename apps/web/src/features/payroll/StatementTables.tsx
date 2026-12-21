@@ -154,7 +154,7 @@ export function ReviewRows({rows,items,lessonsOnly}:{rows:Claim[];items:Claim[];
           <th scope="row"><PageLink to={claimPath(false,c.id)}>{lessonsOnly ? <time dateTime={c.occurredOn} title={c.occurredOn}>{String(index+1).padStart(2,'0')} · {c.occurredOn.slice(5)}</time> : c.occurredOn}</PageLink>{!lessonsOnly && <small className="money-note">第 {c.revision} 版</small>}</th>
           <td className="money-copy" title={c.payeeId}>{l?`${studentLabel(c)} / ${payeeLabel(c)}`:payeeLabel(c)}</td>
           <td className="money-copy">{c.description}<small className="money-note">{!lessonsOnly && `${kindName(c.kind)} · `}{categoryName(c.category)}</small></td>
-          {lessonsOnly ? <><td>{l ? <span title={`${l.startedAt} — ${l.endedAt}`}>{timeSpan(l)}</span> : '—'}</td><td>{l?.minutes??'—'}</td><td>{unitsText(c.units)}</td><td>{c.unitRate}</td></> : <td>{directionName(c.direction)}</td>}
+          {lessonsOnly ? <><td>{l ? <span title={l.startedAt && l.endedAt ? `${l.startedAt} — ${l.endedAt}` : undefined}>{timeSpan(l)}</span> : '—'}</td><td>{l?.minutes??'—'}</td><td>{unitsText(c.units)}</td><td>{c.unitRate}</td></> : <td>{directionName(c.direction)}</td>}
           <td>{amountText(c.currency,c.amount)}{lessonsOnly && c.direction==='in' && '（退回）'}</td>
           <td><Status state={c.state}>{stateName(c.state)}</Status>{approved(c) && <small className="money-note">{c.settlementId?'已核验 · 已归集':'待归集'}</small>}</td>
           <td>{lessonsOnly ? <button type="button" className="biz-primary" aria-haspopup="dialog" onClick={()=>select(c.id)}>详情确认</button> : <PageLink className={c.canReview?'money-link':undefined} to={claimPath(false,c.id)}>查看核验详情</PageLink>}</td>

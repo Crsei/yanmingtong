@@ -207,9 +207,9 @@ paths:
   /system/admin/{section}:
     get:
       operationId: readAdministration
-      summary: 超级管理员查看部门、员工、规则或审计日志
+      summary: 超级管理员查看部门、员工、学生、授课、规则或审计日志
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [units, people, rules, audit], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [units, people, rules, audit, entryStaff, students, lessons], x-go-type: string } }
         - { in: query, name: q, schema: { type: string, maxLength: 512 } }
         - { in: query, name: department, schema: { type: string, maxLength: 48 } }
         - { in: query, name: role, schema: { type: string, maxLength: 32 } }
@@ -233,11 +233,11 @@ paths:
         default: *Unexpected
     post:
       operationId: executeAdministration
-      summary: 按操作类型严格校验并保存部门、员工、授权或业务规则变更
-      description: 经办人取自当前会话。data 使用本机管理工作台相同的分操作字段与并发版本检查。
+      summary: 管理组织、员工、授权和业务规则，直接建档、派师或登记授课
+      description: 经办人取自当前会话。data 按操作严格校验。学生建档、派师和授课只开放给实际登录的超级管理员，不代签合同或自动支付课时费。
       security: *writeAuth
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, payee, policy, commission], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, payee, policy, commission, student, assignment, lesson], x-go-type: string } }
       requestBody:
         required: true
         content:
@@ -3402,7 +3402,7 @@ components:
       additionalProperties: false
       x-go-type: teaching.Lesson
       x-go-type-import: { path: yanmingtong/backend/internal/teaching, name: teaching }
-      required: [id, progressId, teacherId, occurredOn, startedAt, endedAt, minutes, units, category]
+      required: [id, progressId, teacherId, occurredOn, minutes, units, category]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         progressId: { $ref: '#/components/schemas/Id' }
@@ -3413,6 +3413,7 @@ components:
         minutes: { type: integer, minimum: 0 }
         units: { type: string, pattern: '^[0-9]{1,4}(\.[0-9]{1,4})?$' }
         category: { type: string, enum: [portfolio, design_software, gpa, paper, patent, competition, other] }
+        entryCategory: { type: string, description: 管理员代录的原始课程类别 }
         proofFileId: { $ref: '#/components/schemas/Id' }
         proofUrl: { type: string, format: uri, maxLength: 2048, pattern: '^https?://' }
     B3MaterialInput:
@@ -3907,7 +3908,7 @@ components:
       additionalProperties: false
       x-go-type: finance.Lesson
       x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
-      required: [teacherId, studentId, deliveryId, startedAt, endedAt, minutes, recordedUnits, progressId, progress, content]
+      required: [teacherId, studentId, deliveryId, minutes, recordedUnits, progressId, progress, content]
       properties:
         teacherId: { $ref: '#/components/schemas/Id' }
         studentId: { $ref: '#/components/schemas/Id' }
@@ -5064,13 +5065,13 @@ components:
           properties: { purpose: { enum: [contract_original] } }
           not: { required: [resourceId] }
         - required: [purpose, resourceId]
-          properties: { purpose: { enum: [task_evidence, student_material, finance_evidence, library_material, promotion_image, announcement] } }
+          properties: { purpose: { enum: [task_evidence, student_material, finance_evidence, library_material, promotion_image, announcement, lesson_evidence] } }
           not: { required: [leadId] }
       properties:
         purpose:
           type: string
-          enum: [department_material, contract_original, task_evidence, student_material, finance_evidence, library_material, promotion_image, announcement]
-          x-enum-varnames: [DepartmentMaterial, ContractOriginal, TaskEvidence, StudentMaterial, FinanceEvidence, LibraryMaterial, PromotionImage, AnnouncementPurpose]
+          enum: [department_material, contract_original, task_evidence, student_material, finance_evidence, library_material, promotion_image, announcement, lesson_evidence]
+          x-enum-varnames: [DepartmentMaterial, ContractOriginal, TaskEvidence, StudentMaterial, FinanceEvidence, LibraryMaterial, PromotionImage, AnnouncementPurpose, LessonEvidence]
         resourceId: { $ref: '#/components/schemas/Id' }
         leadId: { $ref: '#/components/schemas/Id' }
         departmentId: { $ref: '#/components/schemas/Id' }
@@ -5524,7 +5525,6 @@ components:
       additionalProperties: false
       x-go-type: acquisition.Staff
       x-go-type-import: *acquisitionPackage
-      required: [salesId]
       properties:
         salesId: { $ref: '#/components/schemas/Id' }
         teacherId: { $ref: '#/components/schemas/Id' }
@@ -5537,6 +5537,7 @@ components:
       description: Academic handoff. Financial facts and original file references are never included.
       required: [id, studentId, customerName, serviceProfile, deliveryItems, assignedStaff]
       properties:
+        direct: { type: boolean, description: 直接建档而非销售签约 }
         id: { $ref: '#/components/schemas/Id' }
         studentId: { $ref: '#/components/schemas/Id' }
         customerName: { $ref: '#/components/schemas/ShortText' }

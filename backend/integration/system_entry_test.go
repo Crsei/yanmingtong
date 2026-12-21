@@ -1,0 +1,244 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"image"
+	"image/png"
+	"net/http"
+	"os"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"yanmingtong/backend/internal/acquisition"
+	"yanmingtong/backend/internal/identity"
+	"yanmingtong/backend/internal/teaching"
+)
+
+func TestB0SystemEntry(t *testing.T) {
+	const admin = "/system/admin/"
+	type fields = map[string]any
+	ctx := t.Context()
+	db := pilotDatabase(t)
+	pool, err := pgxpool.New(ctx, os.Getenv("B0_TEST_DATABASE_URL"))
+	must(t, err)
+	t.Cleanup(pool.Close)
+	auth := identity.New(pool)
+	code, err := auth.IssueBootstrap(ctx)
+	must(t, err)
+	first, password := nonce(t), nonce(t)
+	owner := account{Identifier: "ENTRY-ADMIN"}
+	must(t, auth.Bootstrap(ctx, identity.BootstrapInput{Code: code, Identifier: owner.Identifier, Name: "建档管理员", Department: "ADMIN", DepartmentName: "管理部", Password: first}))
+	must(t, db.QueryRow(ctx, `SELECT user_id FROM role_bindings`).Scan(&owner.UserID))
+	g := endpoint(t)
+	b := newBrowser(t, g)
+	b.login(t, owner, first, "")
+	b.call(t, "POST", "/me/password", fields{"oldPassword": first, "newPassword": password}, nil, 204)
+	b.login(t, owner, password, "")
+	body := func(data fields) fields { return fields{"reason": "核对教务台账", "data": data} }
+	write := func(action string, data fields, status int) {
+		t.Helper()
+		b.call(t, "POST", admin+action, body(data), nil, status)
+	}
+	get := func(path string) reply { t.Helper(); return b.call(t, "GET", admin+path, nil, nil, 200) }
+	write("unit", fields{"code": "DESIGN", "name": "设计部"}, 204)
+	write("unit", fields{"code": "DESIGN", "name": "重名部门"}, 409)
+	write("unit", fields{"code": "STUDY", "name": "艺术", "parent": "DESIGN"}, 204)
+	teacherPassword := nonce(t)
+	teacher := fields{"name": "教师甲", "identifier": "TEACHER-A", "password": teacherPassword, "department": "DESIGN", "role": "teacher", "title": "论文指导", "major": "STUDY"}
+	teacher["qualifications"] = []string{"paper", "invalid"}
+	write("create", teacher, 422)
+	teacher["qualifications"] = []string{"paper", "paper"}
+	write("create", teacher, 422)
+	teacher["qualifications"] = []string{"paper"}
+	write("create", teacher, 204)
+	staff := decodeB1[[]struct {
+		ID       string
+		Bindings []struct{ ID, Title string }
+	}](t, get("people?q=TEACHER-A"))
+	if len(staff) != 1 || len(staff[0].Bindings) != 1 || staff[0].Bindings[0].Title != "论文指导" {
+		t.Fatal("account, title and qualification must commit atomically")
+	}
+	binding := staff[0].Bindings[0].ID
+	second := provision(t, g, "DESIGN", "teacher")
+	advisor := provision(t, g, "DESIGN", "advisor")
+	acad := provision(t, g, "DESIGN", "academic")
+	director := provision(t, g, "DESIGN", "director")
+	sales := provision(t, g, "SALES", "sales")
+	blog := provision(t, g, "SALES", "blogger")
+	outside := provision(t, g, "SALES", "advisor")
+	for _, kind := range []string{"portfolio", "paper", "other"} {
+		_, err = db.Exec(ctx, `CALL edu_set_teacher_eligibility($1,$2,true,'teaching approval')`, second.grant, kind)
+		must(t, err)
+	}
+	staffRows := decodeB1[[]struct {
+		ID, Role       string
+		Qualifications []string
+	}](t, get("entryStaff?department=DESIGN"))
+	if len(staffRows) != 5 {
+		t.Fatal("expected two teachers, local advisor and sales/marketing across departments")
+	}
+	for _, r := range staffRows {
+		if r.ID == outside.grant || r.ID == binding && (len(r.Qualifications) != 1 || r.Qualifications[0] != "paper") {
+			t.Fatal("stale or out-of-scope staff choice")
+		}
+	}
+	student := fields{"department": "DESIGN", "name": "学生一", "advisorId": outside.grant, "major": "STUDY", "salesId": sales.grant, "bloggerId": blog.grant}
+	write("student", student, 422)
+	student["advisorId"] = advisor.grant
+	b.call(t, "POST", admin+"student", body(student), map[string]string{"X-CSRF-Token": ""}, 403)
+	director.call(t, "POST", admin+"student", body(student), nil, 403)
+	write("student", student, 204)
+	write("student", student, 409)
+	write("student", fields{"department": "DESIGN", "major": "STUDY", "name": "学生二", "code": "D-02", "bloggerId": blog.grant}, 204)
+	write("student", fields{"department": "DESIGN", "name": "同号学生", "code": "d-02"}, 409)
+	type enrollment struct {
+		ID, Code, Name, SalesID, BloggerID string
+		Plans                              []struct {
+			ID, AdvisorID string
+			Deliveries    []struct{ ID, TeacherID string }
+		}
+	}
+	studentBy := func(q string) enrollment {
+		t.Helper()
+		rows := decodeB1[[]enrollment](t, get("students?department=DESIGN&q="+q))
+		if len(rows) != 1 || len(rows[0].Plans) != 1 || rows[0].Code == "" {
+			t.Fatal("expected one registered student with a stable number and plan")
+		}
+		return rows[0]
+	}
+	one, two := studentBy("学生一"), studentBy("d-02")
+	if one.SalesID != sales.grant || one.BloggerID != blog.grant || one.Plans[0].AdvisorID != advisor.grant || two.SalesID != "" || two.BloggerID != blog.grant {
+		t.Fatal("wrong or fabricated cross-department affiliation")
+	}
+	for _, v := range []string{"students", "entryStaff", "lessons"} {
+		director.call(t, "GET", admin+v+"?department=DESIGN", nil, nil, 403)
+	}
+	sales.call(t, "GET", "/students/"+one.ID+"/profile", nil, nil, 404)
+	director.call(t, "GET", "/students/"+one.ID+"/overview", nil, nil, 200)
+	roster := decodeB1[teaching.Roster](t, advisor.call(t, "GET", "/advising/students", nil, nil, 200))
+	if len(roster.Items) != 2 {
+		t.Fatal("advisor missing unsigned advisees")
+	}
+	intakes := pageB1[acquisition.AcademicIntake](t, acad, "/academic/intakes")
+	if len(intakes.Items) != 2 || !intakes.Items[0].Direct || !intakes.Items[1].Direct {
+		t.Fatal("unsigned students missing from academic handoff")
+	}
+	assignment := fields{"department": "DESIGN", "studentId": one.ID, "planId": one.Plans[0].ID, "teacherId": binding, "kind": "portfolio", "content": "专项辅导"}
+	write("assignment", assignment, 422)
+	assignment["kind"] = "paper"
+	write("assignment", assignment, 204)
+	write("assignment", assignment, 409)
+	one = studentBy(one.Code)
+	if len(one.Plans[0].Deliveries) != 1 || one.Plans[0].Deliveries[0].TeacherID != binding {
+		t.Fatal("missing assignment before first teacher login")
+	}
+	delivery := one.Plans[0].Deliveries[0].ID
+	var screenshot bytes.Buffer
+	must(t, png.Encode(&screenshot, image.NewGray(image.Rect(0, 0, 3, 2))))
+	hash := sha256.Sum256(screenshot.Bytes())
+	picture := fields{"departmentId": second.dept, "purpose": "lesson_evidence", "resourceId": one.ID, "filename": "time.png", "contentType": "image/png", "sha256": hex.EncodeToString(hash[:]), "size": screenshot.Len()}
+	director.call(t, "POST", "/uploads", picture, idKey(nonce(t)), 404)
+	picture["departmentId"] = sales.dept
+	b.call(t, "POST", "/uploads", picture, idKey(nonce(t)), 404)
+	picture["departmentId"] = second.dept
+	upload := func(student string) string {
+		t.Helper()
+		picture["resourceId"] = student
+		ticket := decodeB1[originalTicket](t, b.call(t, "POST", "/uploads", picture, idKey(nonce(t)), 201))
+		req, err := http.NewRequestWithContext(ctx, "PUT", ticket.URL, bytes.NewReader(screenshot.Bytes()))
+		must(t, err)
+		for k, v := range ticket.Headers {
+			req.Header.Set(k, v)
+		}
+		res, err := http.DefaultClient.Do(req)
+		must(t, err)
+		res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("upload: %d", res.StatusCode)
+		}
+		b.call(t, "POST", "/uploads/"+ticket.ID+"/complete", nil, nil, 200)
+		return ticket.ID
+	}
+	proof := docInput(second.dept, "")
+	delete(proof, "leadId")
+	proof["purpose"], proof["resourceId"] = "lesson_evidence", one.ID
+	pdf := decodeB1[originalTicket](t, b.call(t, "POST", "/uploads", proof, idKey(nonce(t)), 201))
+	pdf.finish(t, member{browser: b})
+	firstClass := fields{"department": "DESIGN", "studentId": one.ID, "planId": one.Plans[0].ID, "deliveryId": delivery,
+		"teacherId": binding, "category": "论文", "content": "论文基础课", "occurredOn": "2026-11-03", "minutes": 47, "hourlyRate": "200"}
+	write("lesson", firstClass, 422)
+	firstClass["proofUrl"], firstClass["attendanceFileId"] = "https://example.invalid/record", pdf.ID
+	write("lesson", firstClass, 422)
+	otherImage := upload(two.ID)
+	firstClass["attendanceFileId"] = otherImage
+	write("lesson", firstClass, 422)
+	image := upload(one.ID)
+	firstClass["attendanceFileId"], firstClass["proofFileId"], firstClass["fee"] = image, pdf.ID, "156.00"
+	write("lesson", firstClass, 422)
+	firstClass["fee"] = "156.67"
+	write("lesson", firstClass, 204)
+	write("lesson", firstClass, 409)
+	for _, c := range []struct {
+		student                    enrollment
+		teacher, category, day     string
+		minutes                    int
+		attendance, start, content string
+	}{
+		{two, binding, "论文", "2026-11-04", 59, otherImage, "2026-11-04T20:56:00+08:00", "论文课"},
+		{one, second.grant, "作品集", "2026-11-01", 41, upload(one.ID), "", "作品集辅导"},
+		{two, second.grant, "论文", "2026-11-04", 62, upload(two.ID), "", "论文修改"},
+	} {
+		write("lesson", fields{"department": "DESIGN", "studentId": c.student.ID, "planId": c.student.Plans[0].ID,
+			"teacherId": c.teacher, "occurredOn": c.day, "startedAt": c.start, "minutes": c.minutes, "category": c.category,
+			"content": c.content, "hourlyRate": "200.00", "proofUrl": "https://example.invalid/recording", "attendanceFileId": c.attendance}, 204)
+	}
+	rows := decodeB1[[]struct {
+		Minutes                        int
+		Units, Fee, StartedAt, EndedAt string
+	}](t, get("lessons?department=DESIGN"))
+	want := map[int]string{47: "0.78/156.67", 59: "0.98/196.67", 41: "0.68/136.67", 62: "1.03/206.67"}
+	for _, row := range rows {
+		if want[row.Minutes] != row.Units+"/"+row.Fee || (row.StartedAt != "" || row.EndedAt != "") != (row.Minutes == 59) {
+			t.Fatalf("unexpected duration or money: %+v", row)
+		}
+		delete(want, row.Minutes)
+	}
+	if len(want) != 0 || len(studentBy(one.Code).Plans[0].Deliveries) != 2 {
+		t.Fatal("missing courses or multiple-teacher assignment")
+	}
+	firstTeacher := newBrowser(t, g)
+	acc := account{Identifier: "TEACHER-A", UserID: staff[0].ID}
+	firstTeacher.login(t, acc, teacherPassword, "")
+	p := nonce(t)
+	firstTeacher.call(t, "POST", "/me/password", fields{"oldPassword": teacherPassword, "newPassword": p}, nil, 204)
+	firstTeacher.login(t, acc, p, "")
+	task := decodeB1[teaching.Task](t, firstTeacher.call(t, "GET", "/teaching/tasks/"+delivery, nil, nil, 200))
+	if len(task.Lessons) != 1 || len(task.Progress) != 1 || task.Lessons[0].StartedAt != "" || task.Lessons[0].Units != "0.78" || task.Lessons[0].ProofFileID != pdf.ID {
+		t.Fatal("native teaching view lost correct date-only lesson or exposed a rolled-back submission")
+	}
+	file := func(id string) string { return "/files/" + id + "/access" }
+	firstTeacher.call(t, "GET", file(pdf.ID), nil, nil, 200)
+	firstTeacher.call(t, "GET", file(image), nil, nil, 404)
+	second.call(t, "GET", file(pdf.ID), nil, nil, 404)
+	if !bytes.Equal(b.call(t, "GET", file(image), nil, nil, 200).data, screenshot.Bytes()) {
+		t.Fatal("authorized screenshot did not round trip")
+	}
+	_, err = db.Exec(ctx, `CALL edu_set_teacher_eligibility($1,'paper',false,'teaching transfer')`, binding)
+	must(t, err)
+	firstTeacher.call(t, "GET", file(pdf.ID), nil, nil, 404)
+	delete(firstClass, "proofFileId")
+	firstClass["attendanceFileId"], firstClass["occurredOn"] = upload(one.ID), "2026-11-05"
+	write("lesson", firstClass, 422)
+	var correct bool
+	must(t, db.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM acq_contracts) AND NOT EXISTS(SELECT FROM acq_leads)
+		AND NOT EXISTS(SELECT FROM fin_claims) AND NOT EXISTS(SELECT FROM acq_finance_intakes)
+		AND (SELECT count(*)=4 FROM audit_log WHERE actor_id=$1 AND action='system.lesson')
+		AND (SELECT count(*)=1 FROM edu_lesson_facts WHERE ended_at-started_at=interval '59 minutes')`, owner.UserID).Scan(&correct))
+	if !correct {
+		t.Fatal("direct entry created fake business facts, wrong times or unaudited changes")
+	}
+}

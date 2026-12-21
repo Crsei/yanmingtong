@@ -100,7 +100,8 @@ func (s *Service) Sign(ctx context.Context, a core.Actor, id string, input SignI
 		} else {
 			// Names are candidate hints, not identity or authority. A sales user
 			// explicitly confirms a stable ID and records why it is the right one.
-			err = tx.QueryRow(ctx, `SELECT id::text FROM acq_students WHERE id=$1 AND department_id=$2 AND sales_id=$3 FOR KEY SHARE`, input.StudentID, a.DepartmentID, a.UserID).Scan(&result.StudentID)
+			err = tx.QueryRow(ctx, `SELECT id::text FROM acq_students WHERE id=$1 AND department_id=$2 AND sales_id=$3
+				AND (sales_binding_id IS NULL OR sales_binding_id=$4) FOR KEY SHARE`, input.StudentID, a.DepartmentID, a.UserID, a.BindingID).Scan(&result.StudentID)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return SignResult{}, notFound()
 			}

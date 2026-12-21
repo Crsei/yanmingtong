@@ -79,7 +79,7 @@ export S3_ENDPOINT S3_PUBLIC_ENDPOINT="$S3_ENDPOINT" S3_ACCESS_KEY="$MINIO_ROOT_
 # Keep B0's original private test endpoint for its existing direct SDK fixture.
 port=$(node -e "const s=require('node:net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")
 export WEB_ORIGIN="https://127.0.0.1:$port" WEB_TLS_CERT="$scratch/localhost.crt" WEB_TLS_KEY="$scratch/localhost.key"
-if [[ $mode == portal* ]]; then
+if [[ $mode == portal* || $mode == admin* ]]; then
   unset B5_STRIPE_MODE B5_STRIPE_SECRET_KEY B5_STRIPE_PUBLISHABLE_KEY B5_STRIPE_WEBHOOK_SECRET B5_SOURCE_HOSTS B5_AI_URL B5_AI_MODEL B5_AI_TOKEN
   export S3_PUBLIC_ENDPOINT="127.0.0.1:$port" S3_PUBLIC_TLS=true S3_BUCKET=ymt-private
 fi

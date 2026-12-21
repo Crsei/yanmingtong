@@ -84,12 +84,13 @@ function LessonHistory({ task }: { task: Schema['B3Task'] }) {
     <thead><tr><th>授课日期</th><th>本次课时</th><th>授课记录 / 完成到哪一步</th><th>进度</th><th>课程录屏</th></tr></thead>
     <tbody>{task.lessons.map(l => {
       const linked = progress.get(l.progressId);
+      const category = l.entryCategory ?? lessonKinds[l.category];
       return <tr key={l.id}>
         <td><time dateTime={l.occurredOn} title={l.occurredOn}>{l.occurredOn.slice(5)}</time>
-          <details><summary>详情</summary><Facts rows={[[ '记录编号', l.id ], [ '授课日期', l.occurredOn ], [ '课时类别', lessonKinds[l.category] ], [ '授课教师', l.teacherId ], [ '关联进度编号', l.progressId ], [ '开始时间', l.startedAt ], [ '结束时间', l.endedAt ]]} /></details>
+          <details><summary>详情</summary><Facts rows={[[ '记录编号', l.id ], [ '授课日期', l.occurredOn ], [ '课时类别', category ], [ '授课教师', l.teacherId ], [ '关联进度编号', l.progressId ], [ '开始时间', l.startedAt ?? '未登记' ], [ '结束时间', l.endedAt ?? '未登记' ]]} /></details>
         </td>
         <td>{l.units} 课时<small>{l.minutes} 分钟</small></td>
-        <td><span>{linked?.serviceProgress ?? '无可见进度'}</span><small>{lessonKinds[l.category]}</small></td>
+        <td><span>{linked?.serviceProgress ?? '无可见进度'}</span><small>{category}{l.entryCategory && ' · 管理员代录'}</small></td>
         <td>{linked ? `${linked.percent}%` : '—'}</td>
         <td>{l.proofFileId && <DownloadFile id={l.proofFileId}>下载课程凭证</DownloadFile>}{l.proofUrl && <ExternalLink url={l.proofUrl}>查看录屏</ExternalLink>}{!l.proofFileId && !l.proofUrl && '—'}</td>
       </tr>;

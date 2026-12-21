@@ -61,17 +61,18 @@ type LessonInput struct {
 }
 
 type Lesson struct {
-	ID          string `json:"id"`
-	ProgressID  string `json:"progressId"`
-	TeacherID   string `json:"teacherId"`
-	OccurredOn  string `json:"occurredOn"`
-	StartedAt   string `json:"startedAt"`
-	EndedAt     string `json:"endedAt"`
-	Minutes     int    `json:"minutes"`
-	Units       string `json:"units"`
-	Category    string `json:"category"`
-	ProofFileID string `json:"proofFileId,omitempty"`
-	ProofURL    string `json:"proofUrl,omitempty"`
+	ID            string `json:"id"`
+	ProgressID    string `json:"progressId"`
+	TeacherID     string `json:"teacherId"`
+	OccurredOn    string `json:"occurredOn"`
+	StartedAt     string `json:"startedAt,omitempty"`
+	EndedAt       string `json:"endedAt,omitempty"`
+	EntryCategory string `json:"entryCategory,omitempty"`
+	Minutes       int    `json:"minutes"`
+	Units         string `json:"units"`
+	Category      string `json:"category"`
+	ProofFileID   string `json:"proofFileId,omitempty"`
+	ProofURL      string `json:"proofUrl,omitempty"`
 }
 
 type MaterialInput struct {

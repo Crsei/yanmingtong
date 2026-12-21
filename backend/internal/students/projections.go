@@ -19,16 +19,17 @@ var self = []string{"student"}
 // A separate roles check selects the endpoint. This relation restricts the
 // student and, for sales and advisors, the exact live scope within that role.
 const studentWhere = ` FROM acq_students s WHERE s.department_id=$2 AND (($1::text='' AND $3::text='student') OR s.id=nullif($1::text,'')::uuid)
- AND CASE $3::text WHEN 'sales' THEN s.sales_id=$4::uuid WHEN 'advisor' THEN edu_can_advise($5,s.id,true)
+ AND CASE $3::text WHEN 'sales' THEN s.sales_id=$4::uuid AND (s.sales_binding_id IS NULL OR s.sales_binding_id=$5) WHEN 'advisor' THEN edu_can_advise($5,s.id,true)
  WHEN 'student' THEN EXISTS(SELECT 1 FROM edu_student_accounts a WHERE a.student_id=s.id AND a.department_id=s.department_id AND a.user_id=$4)
  ELSE $3 IN ('academic','director','finance') END`
 const scoped = `WITH student AS (SELECT s.id,s.customer_name` + studentWhere + `), tasks AS (
  SELECT d.* FROM edu_delivery_scope d JOIN student s ON s.id=d.student_id WHERE $3<>'advisor' OR d.advisor_binding_id=$5)
  SELECT `
 const profile = `jsonb_build_object('id',s.id,'name',s.customer_name,'school',(SELECT school FROM stu_education WHERE student_id=s.id),
- 'grade',(SELECT grade FROM stu_education WHERE student_id=s.id),'major',(SELECT major FROM stu_education WHERE student_id=s.id),'programs',COALESCE((SELECT jsonb_agg(jsonb_build_object('leadId',l.id,'schoolMajor',l.school_major,'source',l.source,'classType',p.class_type,'cohort',p.cohort,
- 'targetSchool',CASE WHEN $3='director' THEN p.target_school END,'serviceStatus',CASE WHEN $3='director' THEN p.service_status END) ORDER BY l.id)
- FROM edu_plans p JOIN acq_leads l ON l.id=p.lead_id AND l.department_id=p.department_id WHERE p.student_id=s.id AND p.department_id=$2 AND ($3<>'advisor' OR p.advisor_binding_id=$5)),'[]'))`
+ 'grade',(SELECT grade FROM stu_education WHERE student_id=s.id),'major',(SELECT major FROM stu_education WHERE student_id=s.id),'programs',COALESCE((SELECT jsonb_agg(jsonb_build_object('leadId',p.lead_id,'schoolMajor',coalesce(l.school_major,m.name,''),'source',coalesce(l.source,''),'classType',p.class_type,'cohort',p.cohort,
+ 'targetSchool',CASE WHEN $3='director' THEN p.target_school END,'serviceStatus',CASE WHEN $3='director' THEN p.service_status END) ORDER BY p.lead_id)
+ FROM edu_plans p LEFT JOIN acq_leads l ON l.id=p.lead_id AND l.department_id=p.department_id LEFT JOIN majors m ON m.id=p.major_id
+ WHERE p.student_id=s.id AND p.department_id=$2 AND ($3<>'advisor' OR p.advisor_binding_id=$5)),'[]'))`
 const taskList = `COALESCE((SELECT jsonb_agg(jsonb_build_object('id',d.id,'kind',d.kind,'content',d.content,'target',d.target,'status',d.status,'completed',d.completed,'deadline',d.deadline,'teacherId',d.teacher_id,'advisorId',d.advisor_id,'version',d.version) ORDER BY d.deadline NULLS LAST,d.id) FROM tasks d),'[]')`
 const progressList = `COALESCE((SELECT jsonb_agg(jsonb_build_object('id',p.id,'deliveryId',p.delivery_id,'percent',p.percent,'description',CASE WHEN $3='student' THEN p.service_progress ELSE p.description END,'createdAt',p.created_at) ORDER BY p.created_at,p.id) FROM edu_progress_facts p JOIN tasks d ON d.id=p.delivery_id),'[]')`
 const caseList = `COALESCE((SELECT jsonb_agg(jsonb_build_object('deliveryId',c.delivery_id,'kind',c.kind,'detail',jsonb_build_object('status',c.detail->'status','percent',c.detail->'percent','resultUrl',c.detail->'resultUrl','attribution',c.detail->'attribution')) ORDER BY c.delivery_id) FROM edu_student_outcomes c JOIN tasks d ON d.id=c.delivery_id WHERE c.student_id=s.id),'[]')`

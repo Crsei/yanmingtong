@@ -100,6 +100,128 @@ async function previewWorkspaces(page: Page) {
   expect(writes).toEqual([]);
 }
 
+async function directEntry(page: Page) {
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const dialog = (name: string) => page.getByRole('dialog', { name, exact: true });
+  const save = async (title: string, action: string) => {
+    const modal = dialog(title);
+    await expect(modal.getByLabel('经办人')).toHaveValue('首位管理员');
+    await modal.getByLabel('审批依据 / 变更原因').fill('按已核对的业务资料登记');
+    const result = page.waitForResponse(r => r.url().endsWith('/system/admin/' + action) && r.request().method() === 'POST');
+    await modal.getByRole('button', { name: '确认提交' }).click();
+    expect((await result).status()).toBe(204);
+    await expect(modal).toHaveCount(0);
+  };
+  const employee = dialog('新增员工');
+  const dept = employee.getByRole('combobox', { name: '所属部门', exact: true });
+  await button('员工与权限').click();
+  for (const [name, identifier, scope, role] of [
+    ['测试教师', 'T-1', 'DESIGN', 'teacher'], ['测试学管', 'A-1', 'DESIGN', 'advisor'],
+    ['测试销售', 'S-1', 'SALES', 'sales'], ['测试博主', 'B-1', 'SALES', 'blogger'],
+  ] as const) {
+    await button('新增员工').click();
+    await employee.getByLabel('姓名', { exact: true }).fill(name);
+    await employee.getByLabel('登录标识').fill(identifier);
+    await employee.getByRole('combobox', { name: '岗位', exact: true }).selectOption(role);
+    const pw = randomUUID();
+    await secret(page, '临时密码', pw);
+    await secret(page, '再次输入临时密码', pw);
+    if (role === 'teacher') {
+      await expect(dept.locator('option')).toHaveText(['请选择部门', '总部 · ADMIN']);
+      await employee.getByLabel('公司职务（可选）').fill('论文指导');
+      await employee.getByLabel('论文', { exact: true }).check();
+      await employee.getByLabel('作品集', { exact: true }).check();
+      await employee.getByRole('button', { name: '新建部门' }).click();
+      await dialog('新建部门').getByRole('button', { name: '取消' }).click();
+      await expect(dept).toHaveValue('');
+    }
+    if (role === 'teacher' || role === 'sales') {
+      await employee.getByRole('button', { name: '新建部门' }).click();
+      const unit = dialog('新建部门');
+      await unit.getByLabel('部门编码').fill(scope.toLowerCase());
+      await unit.getByLabel('部门名称').fill(role === 'teacher' ? '设计部' : '销售部');
+      await save('新建部门', 'unit');
+      await expect(dept).toHaveValue(scope);
+      await expect(employee.getByLabel('姓名', { exact: true })).toHaveValue(name);
+      expect(await employee.getByLabel('临时密码', { exact: true }).inputValue() === pw).toBe(true);
+    } else await dept.selectOption(scope);
+    if (role === 'teacher') {
+      await employee.getByRole('button', { name: '新增专业' }).click();
+      await dialog('新建专业').getByLabel('专业编码').fill('ART');
+      await dialog('新建专业').getByLabel('专业名称').fill('设计艺术');
+      await save('新建专业', 'unit');
+      await expect(employee.getByLabel('授权范围')).toHaveValue('ART');
+      await expect(employee.getByLabel('论文', { exact: true })).toBeChecked();
+    }
+    await save('新增员工', 'create');
+    const person = page.locator('.admin-person > summary').filter({ hasText: name });
+    await expect(person).toBeVisible();
+    if (role === 'teacher') {
+      await expect(person).toContainText('论文指导');
+      await person.click();
+      await expect(button('论文 · 已授予')).toBeVisible();
+      await portalPhoto(page, 'staff-qualifications');
+    }
+  }
+  await button('学生与授课').click();
+  const scope = page.getByLabel('业务部门');
+  await scope.selectOption('DESIGN');
+  await expect(page.getByText('暂无学生档案', { exact: true })).toBeVisible();
+  await button('添加学生').click();
+  const student = dialog('添加学生');
+  await student.getByLabel('学生姓名').fill('测试学员');
+  await student.getByLabel('学号').fill('D-01');
+  await student.getByRole('combobox', { name: '专业', exact: true }).selectOption('ART');
+  for (const who of ['学管', '销售', '博主']) await student.getByRole('combobox', { name: who, exact: true }).selectOption({ index: 1 });
+  await portalPhoto(page, 'add-student');
+  await save('添加学生', 'student');
+  const row = page.getByRole('article', { name: /测试学员/ });
+  for (const name of ['测试学管', '测试博主', '测试销售']) await expect(row).toContainText(name);
+  await row.getByRole('button', { name: '指派教师' }).click();
+  const assign = dialog('指派教师');
+  await assign.getByLabel('授课教师').selectOption({ index: 1 });
+  await assign.getByLabel('交付类别').selectOption('paper');
+  await assign.getByLabel('交付内容').fill('论文辅导');
+  await save('指派教师', 'assignment');
+  await expect(row).toContainText('测试教师');
+  await portalPhoto(page, 'student-roster');
+  await row.getByRole('button', { name: '登记授课' }).click();
+  const lesson = dialog('登记授课');
+  await lesson.getByLabel('授课教师').selectOption({ index: 1 });
+  await lesson.getByLabel('课时类别').selectOption('论文');
+  await lesson.getByLabel('关联交付任务').selectOption({ index: 1 });
+  await lesson.getByLabel('授课内容').fill('论文基础课');
+  await lesson.getByLabel('授课日期').fill('2026-11-03');
+  await lesson.getByLabel('授课时长（分钟）').fill('47');
+  await lesson.getByLabel('时薪（元）').fill('200');
+  await expect(lesson).toContainText('0.78 课时');
+  await expect(lesson).toContainText('¥156.67');
+  await lesson.getByLabel('录屏链接').fill('https://example.invalid/test-lesson');
+  await expect(lesson.getByRole('button', { name: '确认提交' })).toBeDisabled();
+  await portalPhoto(page, 'lesson-form');
+  const image = await lesson.getByText('0.78 课时').screenshot();
+  await lesson.getByLabel('参会时间截图').setInputFiles({ name: 'attendance.png', mimeType: 'image/png', buffer: image });
+  await expect(lesson.getByText('已确认：attendance.png')).toBeVisible();
+  await save('登记授课', 'lesson');
+  await expect(row).toContainText('0.78 课时 · 47 分钟');
+  await expect(row).toContainText('课时费 ¥156.67');
+  const download = page.waitForEvent('download');
+  await row.getByRole('link', { name: '下载参会时间截图' }).click();
+  expect((await download).suggestedFilename()).toBe('attendance.png');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(row).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await portalPhoto(page, 'lesson-narrow');
+  await scope.selectOption('SALES');
+  await expect(page.getByText('暂无学生档案', { exact: true })).toBeVisible();
+  await scope.selectOption('DESIGN');
+  await expect(row).toContainText('论文辅导');
+  await button('授课明细').click();
+  await expect(row).toContainText('¥156.67');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await portalPhoto(page, 'lesson-history');
+}
+
 // The launcher issues a real code on a disposable PTY. Never capture a filled secret field.
 test('@portal-admin 空库初始化、分部建号、密码重置、规则发布和普通负责人隔离', async ({ page }) => {
   test.setTimeout(100_000);
@@ -157,7 +279,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await secret(page, '一次性初始化码', (code.startsWith('A') ? 'B' : 'A') + code.slice(1));
   await field('管理员姓名').fill('首位管理员');
   await field('登录账号').fill('HQ-ADMIN');
-  await field('部门代码').fill('HQ');
+  await field('部门代码').fill('ADMIN');
   await field('部门名称').fill('总部');
   await secret(page, '临时密码', initial);
   await secret(page, '确认临时密码', initial);
@@ -182,11 +304,12 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await signIn('HQ-ADMIN', personal);
   await expect(page).toHaveURL(url => url.pathname === '/system');
   await expect(heading('系统管理')).toBeVisible();
-  await expect(department).toHaveValue('HQ');
+  await expect(department).toHaveValue('ADMIN');
   await expect(page.getByText(/尚未发布。请在/)).toBeVisible();
   await portalPhoto(page, 'admin-overview');
   await link('修改密码').click();
   await link('取消，返回系统管理').click();
+  await test.step('仅有 ADMIN 时在员工表单建部门，跨部门建档、关联教师和上传授课证明', () => directEntry(page));
   await button('部门与专业').click();
   await button('新建部门').click();
   await dialog.getByLabel('部门编码').fill('BRANCH');

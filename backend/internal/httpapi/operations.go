@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"yanmingtong/backend/internal/files"
 	"yanmingtong/backend/internal/identity"
 )
@@ -68,6 +69,18 @@ func (s *server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 	return GetMe200JSONResponse(sessionView(state(ctx).session)), nil
 }
 
+// Only the lesson evidence workflow may use this capability. Revalidate the
+// actual login inside its storage transaction, not just the displayed role.
+func (s *server) fileContext(ctx context.Context) context.Context {
+	session := state(ctx).session
+	if !session.SystemAdmin || session.PreviewAdminID != "" {
+		return ctx
+	}
+	return files.WithSystemAuthorization(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return s.auth.AuthorizeSystem(ctx, tx, session)
+	})
+}
+
 func (s *server) StartUpload(ctx context.Context, req StartUploadRequestObject) (StartUploadResponseObject, error) {
 	b := req.Body
 	if len(req.Params.IdempotencyKey) == 0 || len(req.Params.IdempotencyKey) > 128 {
@@ -82,7 +95,7 @@ func (s *server) StartUpload(ctx context.Context, req StartUploadRequestObject) 
 		}
 		u, err = s.files.StartContract(ctx, a, *b.LeadId, b.DepartmentId, b.Filename, string(b.ContentType), b.Sha256, b.Size, req.Params.IdempotencyKey)
 	} else if b.ResourceId != nil && b.Purpose != nil {
-		u, err = s.files.StartWorkflow(ctx, a, string(*b.Purpose), *b.ResourceId, b.DepartmentId, b.Filename, string(b.ContentType), b.Sha256, b.Size, req.Params.IdempotencyKey)
+		u, err = s.files.StartWorkflow(s.fileContext(ctx), a, string(*b.Purpose), *b.ResourceId, b.DepartmentId, b.Filename, string(b.ContentType), b.Sha256, b.Size, req.Params.IdempotencyKey)
 	} else {
 		u, err = s.files.Start(ctx, a, b.DepartmentId, b.Filename, string(b.ContentType), b.Sha256, b.Size, req.Params.IdempotencyKey)
 	}
@@ -93,7 +106,7 @@ func (s *server) StartUpload(ctx context.Context, req StartUploadRequestObject) 
 }
 
 func (s *server) CompleteUpload(ctx context.Context, req CompleteUploadRequestObject) (CompleteUploadResponseObject, error) {
-	f, err := s.files.Complete(ctx, state(ctx).session.Actor, req.Id.String())
+	f, err := s.files.Complete(s.fileContext(ctx), state(ctx).session.Actor, req.Id.String())
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +114,7 @@ func (s *server) CompleteUpload(ctx context.Context, req CompleteUploadRequestOb
 }
 
 func (s *server) AccessFile(ctx context.Context, req AccessFileRequestObject) (AccessFileResponseObject, error) {
-	f, body, err := s.files.Open(ctx, state(ctx).session.Actor, req.Id.String())
+	f, body, err := s.files.Open(s.fileContext(ctx), state(ctx).session.Actor, req.Id.String())
 	if err != nil {
 		return nil, err
 	}

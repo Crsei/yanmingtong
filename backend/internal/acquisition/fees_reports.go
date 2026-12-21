@@ -40,7 +40,7 @@ func (s *Service) StudentFees(ctx context.Context, a core.Actor, id, currency st
 			FROM scoped GROUP BY GROUPING SETS ((report_group),())
 		), page AS (SELECT `+feeColumns+` FROM scoped s WHERE s.id>$5::uuid ORDER BY s.id LIMIT $6)
 		SELECT (SELECT jsonb_agg(totals) FROM totals),(SELECT coalesce(jsonb_agg(page ORDER BY page.id),'[]'::jsonb) FROM page)
-		FROM acq_students WHERE id=$1 AND department_id=$2 AND sales_id=$4`, id, a.DepartmentID, currency, a.UserID, cursor, limit+1).Scan(&totals, &items)
+		FROM acq_students WHERE id=$1 AND department_id=$2 AND sales_id=$4 AND (sales_binding_id IS NULL OR sales_binding_id=$7)`, id, a.DepartmentID, currency, a.UserID, cursor, limit+1, a.BindingID).Scan(&totals, &items)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return out, notFound()
 		}

@@ -24,6 +24,7 @@ export function studentLabel(c: Claim | Source) {
 }
 
 export function timeSpan(l: NonNullable<Claim['lesson']>) {
+  if (!l.startedAt || !l.endedAt) return '未登记起止时间';
   const nextDay = l.startedAt.slice(0,10)!==l.endedAt.slice(0,10);
   return `${l.startedAt.slice(11,16)}—${nextDay?`${l.endedAt.slice(5,10)} `:''}${l.endedAt.slice(11,16)}`;
 }

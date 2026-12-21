@@ -6,13 +6,16 @@ import baseStyles from '../../../../../backend/cmd/import-data/web/style.css?inl
 import formStyles from '../../../../../backend/cmd/import-data/web/admin.css?inline';
 import { ApiFailure, explain, type Problem } from '../../lib/api';
 import { logout, refreshSession } from '../../lib/session';
+import { WorkspaceProvider } from '../../lib/workspace';
+import DirectEntry from './DirectEntry';
 import { Failure } from '../../ui/Feedback';
 import SystemHeader from './SystemHeader';
 import SystemOverview from './SystemOverview';
 import styles from './SystemAdmin.module.css';
 
 const sections = [
-  ['overview', '部门概览'], ['people', '员工与权限'], ['units', '部门与专业'], ['rules', '业务规则'], ['audit', '操作日志'],
+  ['overview', '部门概览'], ['people', '员工与权限'], ['units', '部门与专业'],
+  ['entry', '学生与授课'], ['rules', '业务规则'], ['audit', '操作日志'],
 ] as const;
 
 function adminRequest(csrfToken: string, signal: AbortSignal) {
@@ -58,8 +61,20 @@ function ManagementForms({ section, session }: { section: AdminSection; session:
   return <div ref={host} />;
 }
 
+function Registration({ session }: { session: Session }) {
+  const [request, setRequest] = useState<ReturnType<typeof adminRequest>>();
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    setRequest(() => adminRequest(session.csrfToken, controller.signal));
+    return () => controller.abort();
+  }, [session.csrfToken]);
+  return <WorkspaceProvider session={session} watchNotifications={false}>
+    {request && <DirectEntry request={request} />}
+  </WorkspaceProvider>;
+}
+
 export default function SystemAdmin({ session }: { session: Session }) {
-  const [section, setSection] = useState<AdminSection | 'overview'>('overview');
+  const [section, setSection] = useState<typeof sections[number][0]>('overview');
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<unknown>();
   async function leave() {
@@ -80,7 +95,9 @@ export default function SystemAdmin({ session }: { session: Session }) {
       <nav className={styles.sections} aria-label="系统管理">
         {sections.map(([key, label]) => <button key={key} type="button" aria-pressed={section === key} onClick={() => setSection(key)}>{label}</button>)}
       </nav>
-      {section === 'overview' ? <SystemOverview session={session} /> : <ManagementForms section={section} session={session} />}
+      {section === 'overview' ? <SystemOverview session={session} />
+        : section === 'entry' ? <Registration session={session} key={session.csrfToken} />
+        : <ManagementForms section={section} session={session} />}
     </main>
   </div>;
 }

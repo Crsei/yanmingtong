@@ -3,6 +3,7 @@ package administration
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,8 +53,9 @@ func (s *Service) unit(ctx context.Context, tx pgx.Tx, in unitInput, reason stri
 }
 
 type position struct {
-	Department, Major, Role string
-	Until                   *time.Time
+	Department, Major, Role, Title string
+	Qualifications                 []string
+	Until                          *time.Time
 }
 
 func (p position) grant(ctx context.Context, tx pgx.Tx) (identity.GrantSpec, error) {
@@ -70,6 +72,12 @@ func (p position) grant(ctx context.Context, tx pgx.Tx) (identity.GrantSpec, err
 	default:
 		return g, rejected("请选择员工岗位；学生账号须通过学生登录核验。")
 	}
+	if p.Title != "" && !validText(p.Title, 80) {
+		return g, rejected("公司职务须在 80 个字符以内。")
+	}
+	if len(p.Qualifications) != 0 && p.Role != "teacher" {
+		return g, rejected("只有课任老师可以授予授课资格。")
+	}
 	// Do not let Provision/Grant implicitly create a misspelled department.
 	err := tx.QueryRow(ctx, `SELECT name FROM departments WHERE code=$1 FOR UPDATE`, p.Department).Scan(&g.DepartmentName)
 	if err == nil && p.Major != "" {
@@ -77,8 +85,31 @@ func (p position) grant(ctx context.Context, tx pgx.Tx) (identity.GrantSpec, err
 	}
 	return g, err
 }
+
+// Provision and grant use the outer transaction, so invalid qualifications
+// roll back the account, binding, title and all audit records together.
+func (p position) configure(ctx context.Context, tx pgx.Tx, binding, reason string) error {
+	if p.Title != "" {
+		if _, err := tx.Exec(ctx, `UPDATE role_bindings SET title=$2 WHERE id=$1`, binding, strings.TrimSpace(p.Title)); err != nil {
+			return err
+		}
+	}
+	for i, kind := range p.Qualifications {
+		if slices.Contains(p.Qualifications[:i], kind) {
+			return rejected("授课资格不能重复。")
+		}
+		if _, err := tx.Exec(ctx, `CALL edu_set_teacher_eligibility($1::uuid,$2::text,true,$3::text)`, binding, kind, reason); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (p position) scope() string {
 	s := p.Department + " · " + p.Role
+	if p.Title != "" {
+		s += " · " + strings.TrimSpace(p.Title)
+	}
 	if p.Major != "" {
 		s += " · " + p.Major
 	}
@@ -101,8 +132,11 @@ func (s *Service) create(ctx context.Context, tx pgx.Tx, in newAccount, reason s
 	if err = summarize(ctx, tx, in.Name+" · "+in.scope()); err != nil {
 		return err
 	}
-	_, err = s.auth.ProvisionTemporary(ctx, []identity.AccountSpec{{DisplayName: in.Name, Identifiers: []string{in.Identifier}, Password: in.Password, Grants: []identity.GrantSpec{g}}}, reason)
-	return err
+	accounts, err := s.auth.ProvisionTemporary(ctx, []identity.AccountSpec{{DisplayName: in.Name, Identifiers: []string{in.Identifier}, Password: in.Password, Grants: []identity.GrantSpec{g}}}, reason)
+	if err != nil {
+		return err
+	}
+	return in.configure(ctx, tx, accounts[0].Bindings[0].BindingID, reason)
 }
 
 type target struct {
@@ -216,8 +250,11 @@ func (s *Service) grant(ctx context.Context, tx pgx.Tx, in grantInput, reason st
 	if err = summarize(ctx, tx, in.name+" · "+in.scope()); err != nil {
 		return err
 	}
-	_, _, err = s.auth.Grant(ctx, in.login, g, reason)
-	return err
+	_, grant, err := s.auth.Grant(ctx, in.login, g, reason)
+	if err != nil {
+		return err
+	}
+	return in.configure(ctx, tx, grant.BindingID, reason)
 }
 
 type bindingInput struct {

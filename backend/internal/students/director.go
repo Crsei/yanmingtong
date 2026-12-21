@@ -33,14 +33,15 @@ func ListDirectorStudents(ctx context.Context, s *domain.Store, a core.Actor, q,
 		// neither duplicate a student nor push another student off the page.
 		rows, err := tx.Query(ctx, `WITH page AS (
  SELECT id,customer_name FROM acq_students WHERE department_id=$1
- AND ($2::text='' OR strpos(lower(customer_name),lower($2))>0 OR strpos(id::text,lower($2))>0)
+ AND ($2::text='' OR strpos(lower(customer_name),lower($2))>0 OR strpos(id::text,lower($2))>0 OR strpos(lower(student_code),lower($2))>0)
  AND ($3::text='' OR id>nullif($3,'')::uuid) ORDER BY id LIMIT $4)
  SELECT s.id,s.customer_name,
- coalesce(string_agg(DISTINCT nullif(l.school_major,''),'、' ORDER BY nullif(l.school_major,'')),''),
+ coalesce(string_agg(DISTINCT nullif(coalesce(l.school_major,m.name),''),'、' ORDER BY nullif(coalesce(l.school_major,m.name),'')),''),
  coalesce(string_agg(DISTINCT nullif(p.class_type,''),'、' ORDER BY nullif(p.class_type,'')),''),
  coalesce(string_agg(DISTINCT nullif(p.target_school,''),'、' ORDER BY nullif(p.target_school,'')),'')
  FROM page s LEFT JOIN edu_plans p ON p.student_id=s.id AND p.department_id=$1
  LEFT JOIN acq_leads l ON l.id=p.lead_id AND l.department_id=$1
+ LEFT JOIN majors m ON m.id=p.major_id
  GROUP BY s.id,s.customer_name ORDER BY s.id`, a.DepartmentID, strings.TrimSpace(q), after, limit+1)
 		if err != nil {
 			return DirectorPage{}, err
@@ -155,7 +156,7 @@ const overviewView = `jsonb_build_object(
  'description',p.service_progress,'createdAt',p.created_at) ORDER BY p.created_at,p.id)
  FROM edu_progress_facts p JOIN tasks d ON d.id=p.delivery_id WHERE d.department_id=$2),'[]'),
  'lessons',coalesce((SELECT jsonb_agg(jsonb_build_object('id',l.id,'deliveryId',l.delivery_id,'teacherName',u.display_name,
- 'occurredOn',l.occurred_on,'minutes',l.minutes,'units',l.units::text) ORDER BY l.ended_at DESC,l.id DESC)
+ 'occurredOn',l.occurred_on,'minutes',l.minutes,'units',l.units::text) ORDER BY l.occurred_on DESC,l.ended_at DESC NULLS LAST,l.id DESC)
  FROM edu_lesson_facts l JOIN tasks d ON d.id=l.delivery_id JOIN users u ON u.id=l.teacher_id WHERE l.student_id=s.id AND d.department_id=$2),'[]'),
  'weekly',coalesce((SELECT jsonb_agg(jsonb_build_object('id',w.id,'occurredOn',w.occurred_on,'contactResult',w.contact_result,
  'output',w.output,'feedback',w.feedback,'teacherProgress',w.teacher_progress) ORDER BY w.occurred_on DESC,w.created_at DESC,w.id DESC)

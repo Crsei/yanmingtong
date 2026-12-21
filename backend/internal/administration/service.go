@@ -53,6 +53,9 @@ func (s *Service) Execute(ctx context.Context, session identity.Session, command
 		}
 		apply, ok := commands[command]
 		if !ok {
+			apply, ok = systemOnly[command]
+		}
+		if !ok {
 			return core.Fail(http.StatusNotFound, "not_found", "没有此管理操作。")
 		}
 		reason = strings.TrimSpace(reason)
@@ -84,6 +87,14 @@ var commands = map[string]operation{
 	"payee":      typed((*Service).payee),
 	"policy":     typed((*Service).policy),
 	"commission": typed((*Service).commission),
+}
+
+// Direct entry is only available to an authenticated system administrator,
+// never to the local import desk with its operator-supplied display name.
+var systemOnly = map[string]operation{
+	"student":    typed((*Service).student),
+	"assignment": typed((*Service).assignment),
+	"lesson":     typed((*Service).lesson),
 }
 
 func decode(r io.Reader, dst any) bool {

@@ -16,6 +16,15 @@
 .admin-dialog label { min-width:0 }
 .admin-dialog::backdrop { background:#14234378 }
 .admin-dialog .columns { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.admin-choice { display:flex; align-items:end; gap:8px; min-width:0 }
+.admin-choice label { flex:1 }
+.admin-choice button { padding:8px 0; border:0; color:var(--primary); flex:none }
+.admin-qualifications,.admin-created { grid-column:1/-1 }
+.admin-created { color:#15674d }
+.admin-created:empty { display:none }
+.admin-qualifications legend { font-size:13px; color:var(--body); margin-bottom:6px }
+.admin-qualifications label { display:inline-flex; align-items:center; gap:5px; cursor:pointer }
+#admin .admin-qualifications input { margin:0; width:16px; min-height:16px; accent-color:var(--primary) }
 .admin-dialog label button { margin-top:6px }
 .admin-dialog .admin-approval { padding-top:14px; border-top:1px solid var(--line) }
 .admin-footer { margin-top:18px; justify-content:flex-end }

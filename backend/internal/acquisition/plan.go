@@ -9,14 +9,14 @@ import (
 
 // Sales drafts remain the immutable signing input. After handoff both callers
 // read the current education plan; nullable fields can be explicitly cleared.
-const planProjection = `SELECT p.lead_id::text,l.version,p.level,p.target_school,p.destination,coalesce(p.entry_date::text,''),
+const planProjection = `SELECT p.lead_id::text,coalesce(l.version,p.version),p.level,p.target_school,p.destination,coalesce(p.entry_date::text,''),
  p.cohort,p.class_type,coalesce(p.major_id::text,''),coalesce(p.advisor_id::text,''),p.service_status,
  coalesce((SELECT jsonb_agg(jsonb_build_object('id',d.id,'content',coalesce(e.content,d.content),'target',coalesce(e.target,d.target),
    'deadline',coalesce((CASE WHEN e.id IS NULL THEN d.deadline ELSE e.deadline END)::text,''),'status',coalesce(e.status,d.status),'notes',coalesce(e.notes,d.notes)) ORDER BY d.position)
    FROM acq_deliveries d LEFT JOIN edu_services e ON e.id=d.id WHERE d.lead_id=p.lead_id),'[]'::jsonb)
- FROM (SELECT lead_id,level,target_school,destination,entry_date,cohort,class_type,major_id,advisor_id,service_status FROM edu_plan_scope
- UNION ALL SELECT a.lead_id,a.level,a.target_school,a.destination,a.entry_date,a.cohort,a.class_type,a.major_id,a.advisor_id,a.service_status FROM acq_plans a
- WHERE NOT EXISTS(SELECT FROM edu_plans p WHERE p.lead_id=a.lead_id)) p JOIN acq_leads l ON p.lead_id=l.id`
+ FROM (SELECT lead_id,level,target_school,destination,entry_date,cohort,class_type,major_id,advisor_id,service_status,version FROM edu_plan_scope
+ UNION ALL SELECT a.lead_id,a.level,a.target_school,a.destination,a.entry_date,a.cohort,a.class_type,a.major_id,a.advisor_id,a.service_status,NULL::bigint FROM acq_plans a
+ WHERE NOT EXISTS(SELECT FROM edu_plans p WHERE p.lead_id=a.lead_id)) p LEFT JOIN acq_leads l ON p.lead_id=l.id`
 
 func scanPlan(row pgx.Row) (string, PlanView, error) {
 	var id string

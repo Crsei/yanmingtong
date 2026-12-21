@@ -212,7 +212,7 @@ func (s *server) guard(next http.Handler) http.Handler {
 						r = r.WithContext(sess.PreviewContext(r.Context()))
 					}
 				} else if sess.PreviewAdminID != "" && !login && path != "/sessions/current" &&
-					(!s.local || (write && path != "/sessions/preview")) {
+					(!s.local || path == "/files/{id}/access" || (write && path != "/sessions/preview")) {
 					writeError(w, r, core.Fail(403, "preview_read_only", "全局预览仅供查看，请使用对应角色的独立账号办理业务。"))
 					return
 				}

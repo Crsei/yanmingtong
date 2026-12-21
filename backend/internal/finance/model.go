@@ -118,8 +118,8 @@ type Lesson struct {
 	TeacherName   string `json:"teacherName,omitempty"`
 	StudentName   string `json:"studentName,omitempty"`
 	DeliveryID    string `json:"deliveryId"`
-	StartedAt     string `json:"startedAt"`
-	EndedAt       string `json:"endedAt"`
+	StartedAt     string `json:"startedAt,omitempty"`
+	EndedAt       string `json:"endedAt,omitempty"`
 	Minutes       int    `json:"minutes"`
 	RecordedUnits string `json:"recordedUnits"`
 	ProgressID    string `json:"progressId"`

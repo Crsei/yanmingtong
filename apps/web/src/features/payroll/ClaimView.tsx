@@ -30,7 +30,7 @@ export function LessonFacts({claim}: {claim: Claim | Source}) {
   const l = claim.lesson;
   if (!l) return null;
   return <div className="biz-card"><strong>授课记录 · {categoryName(claim.category)}</strong><dl className="biz-facts">
-    <dt>授课时段</dt><dd title={`${l.startedAt} 至 ${l.endedAt}`}>{l.startedAt.slice(0,10)} · {timeSpan(l)}</dd><dt>实际时长</dt><dd>{l.minutes} 分钟</dd><dt>原始课时</dt><dd>{l.recordedUnits}</dd>
+    <dt>授课时段</dt><dd title={l.startedAt && l.endedAt ? `${l.startedAt} 至 ${l.endedAt}` : undefined}>{claim.occurredOn} · {timeSpan(l)}</dd><dt>实际时长</dt><dd>{l.minutes} 分钟</dd><dt>原始课时</dt><dd>{l.recordedUnits}</dd>
     {'unitRate' in claim && <><dt>申报课时 × 批准单价</dt><dd>{claim.units} × {claim.unitRate} {claim.currency}</dd></>}<dt>教学进度</dt><dd>{l.progress}% · {l.content}</dd>
     <dt>交付 / 进度记录</dt><dd>{l.deliveryId} / {l.progressId}</dd><dt>老师 / 学员</dt><dd>{l.teacherName || `老师编号 ${l.teacherId.slice(0,8)}`} / {studentLabel(claim)}</dd>
     <dt>授课证明</dt><dd>{'revision' in claim && claim.state !== 'draft' ? <>{l.proofFileId && <DownloadFile id={l.proofFileId}>下载授课文件</DownloadFile>} {l.proofUrl && <ProofLink url={l.proofUrl}/>} {!l.proofFileId && !l.proofUrl && '未附授课证明'}</> : '提交申报后，在有权查看的核验详情中核对证明。'}</dd>
@@ -118,7 +118,7 @@ export function ReviewForm({claim:c, close}: {claim: Claim; close?:()=>void}) {
     {l && <div className="page-heading pay-parties"><strong>{studentLabel(c)} / {payeeLabel(c)}</strong><span>第 {c.revision} 版</span></div>}
     <dl className="pay-facts">
       <dt>核算内容</dt><dd>{c.description} · {categoryName(c.category)}</dd>
-      {l && <><dt>授课时间</dt><dd title={`${l.startedAt} 至 ${l.endedAt}`}>{timeSpan(l)} · {l.minutes} 分钟</dd>
+      {l && <><dt>授课时间</dt><dd title={l.startedAt && l.endedAt ? `${l.startedAt} 至 ${l.endedAt}` : undefined}>{timeSpan(l)} · {l.minutes} 分钟</dd>
         <dt>时长确认</dt><dd>原始 {unitsText(l.recordedUnits)} 课时 · 申报 {unitsText(c.units)} 课时</dd>
         <dt>核算依据</dt><dd>{unitsText(c.units)} 课时 × {amountText(c.currency,c.unitRate)}<strong className="pay-balance">{amountText(c.currency,c.amount)}</strong></dd></>}
       {!l && <><dt>申请金额</dt><dd>{amountText(c.currency,c.amount)}</dd></>}

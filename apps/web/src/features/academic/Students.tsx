@@ -27,7 +27,7 @@ export function Students() {
   const term = search.trim().toLowerCase();
   const active = intakeKeys.some(key => selected[key]);
   return <>
-    <div className="page-heading"><PageTitle title="入学规划" eyebrow="新生交接">销售签约交接 · 按学生履约计划调整服务与分配</PageTitle>
+    <div className="page-heading"><PageTitle title="入学规划" eyebrow="新生交接">查看签约交接与直接建档的学生，按履约计划调整服务与分配</PageTitle>
       <PageLink to="/academic/deliveries">查看交付计划</PageLink></div>
     <QueryState query={q}>{page => {
       const matches = page.items.filter(v =>
@@ -56,7 +56,7 @@ export function Students() {
             <div className="academic-intake-head" aria-hidden="true"><span>编号</span><span>学生</span><span>层次</span><span>目标学校</span><span>届别</span><span>班型</span><span>专业编号</span><span>交接学管</span><span>服务状态</span><span>交付</span><span>操作</span></div>
             {matches.map(v => <article key={v.id}>
               <details><summary>{v.studentId.slice(0, 8)}</summary><p>学生编号：{v.studentId}</p><p>交接单号：{v.id}</p></details>
-              <h3>{v.customerName}</h3>
+              <h3>{v.customerName}{v.direct && <small className="badge" data-tone="blue">直接建档</small>}</h3>
               {(['level','targetSchool','cohort','classType'] as const).map(k => <span key={k}><span className="academic-mobile">{textFields[k]}：</span>{v.serviceProfile[k] || '—'}</span>)}
               {(['majorId', 'advisorId'] as const).map(k => {
                 const id = intakeValue(v, k);
@@ -68,9 +68,9 @@ export function Students() {
               <span><span className="academic-mobile">交付：</span>{v.deliveryItems.length} 项</span>
               <div className="biz-actions"><PageLink to={`/academic/intakes/${encodeURIComponent(v.id)}`}>交接详情</PageLink><StudentLink id={v.studentId}>学生履约计划</StudentLink></div>
             </article>)}
-          </div> : term || cursor || active ? <Empty title="本页没有匹配的交接单">请调整筛选条件或翻页继续查找。</Empty> : <Empty title="暂无新生交接">签约后，本部门的交接单将出现在这里。</Empty>}
+          </div> : term || cursor || active ? <Empty title="本页没有匹配的交接单">请调整筛选条件或翻页继续查找。</Empty> : <Empty title="暂无新生交接">销售签约或管理员直接建档后，本部门的交接单将出现在这里。</Empty>}
           <footer className="academic-intake-footer">
-            <span>本页 {matches.length} 份交接单 · 来源：销售签约</span>
+            <span>本页 {matches.length} 份交接单</span>
             <Pager cursor={cursor} next={page.nextCursor} onChange={v => change('cursor', v)} />
           </footer>
         </Panel>
@@ -84,7 +84,7 @@ export function Intake({id}:{id:string}) {
   return <div className="academic-sheet">
     <div className="page-heading"><PageTitle title="新生交接详情" eyebrow="入学规划" /><PageLink to="/academic/students">返回新生交接</PageLink></div>
     <QueryState query={q}>{v => <Panel title={v.customerName} actions={<StudentLink id={v.studentId}>学生履约计划</StudentLink>}>
-      <Notice tone="info">交接时登记的人员不代表当前有效指派。请在学生履约计划中核对分配。</Notice>
+      <Notice tone="info">来源：{v.direct ? '管理员直接建档，未自动生成合同' : '销售签约'}。交接时登记的人员不代表当前有效指派。请在学生履约计划中核对分配。</Notice>
       <h3 className="academic-group">入学信息</h3>
       <Facts pairs={[...textKeys.map(k => [textFields[k],v.serviceProfile[k]] as const),['入学日期',v.serviceProfile.entryDate],['专业编号',v.serviceProfile.majorId],['学生编号',v.studentId]]} />
       <h3 className="academic-group">交接人员</h3>

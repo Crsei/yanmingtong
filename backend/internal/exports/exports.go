@@ -42,7 +42,8 @@ const students = `SELECT s.id::text,s.customer_name,coalesce(e.school,''),coales
  FROM acq_students s LEFT JOIN stu_education e ON e.student_id=s.id
  LEFT JOIN edu_plans p ON p.student_id=s.id AND p.department_id=@dept AND (@role<>'advisor' OR p.advisor_binding_id=@binding)
  WHERE s.department_id=@dept AND (@student::uuid IS NULL OR s.id=@student)
- AND (@role<>'sales' OR s.sales_id=@actor) AND (@role<>'advisor' OR edu_can_advise(@binding,s.id,true))
+ AND (@role<>'sales' OR (s.sales_id=@actor AND (s.sales_binding_id IS NULL OR s.sales_binding_id=@binding)))
+ AND (@role<>'advisor' OR edu_can_advise(@binding,s.id,true))
  GROUP BY s.id,e.school,e.grade,e.major ORDER BY s.customer_name,s.id`
 
 const balances = `SELECT s.id::text,s.customer_name,b.contract_id::text,b.currency,b.receivable::text,b.received::text,
@@ -50,7 +51,7 @@ const balances = `SELECT s.id::text,s.customer_name,b.contract_id::text,b.curren
 const contractScope = ` FROM fin_contract_balances b JOIN acq_students s ON s.id=b.student_id AND s.department_id=b.department_id
  JOIN acq_contracts c ON c.id=b.contract_id AND c.department_id=b.department_id
  WHERE b.department_id=@dept AND (@student::uuid IS NULL OR s.id=@student)
- AND (@role<>'sales' OR (s.sales_id=@actor AND c.sales_id=@actor))`
+ AND (@role<>'sales' OR (s.sales_id=@actor AND c.sales_id=@actor AND (s.sales_binding_id IS NULL OR s.sales_binding_id=@binding)))`
 
 const receipts = `SELECT s.id::text,s.customer_name,c.id::text,r.id::text,to_char(r.received_on,'YYYY-MM-DD'),c.currency,r.amount::text,
  CASE r.account_type WHEN 'public' THEN '对公' ELSE '对私' END,r.company,coalesce(to_char(r.due_on,'YYYY-MM-DD'),'')

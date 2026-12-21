@@ -79,10 +79,14 @@ func (s *Service) StartContract(ctx context.Context, a core.Actor, leadID, deptI
 
 func (s *Service) start(ctx context.Context, a core.Actor, target uploadTarget, deptID, filename, contentType, sha256hex string, size int64, idempotencyKey string) (Upload, error) {
 	dept, err := uuid.Parse(deptID)
-	if err != nil || dept.String() != a.DepartmentID {
+	if err != nil {
 		return Upload{}, notFound()
 	}
-	f := File{DepartmentID: a.DepartmentID, Filename: filename, ContentType: contentType, Size: size}
+	target.departmentID = dept.String()
+	if target.purpose != lessonEvidencePurpose && target.departmentID != a.DepartmentID {
+		return Upload{}, notFound()
+	}
+	f := File{DepartmentID: target.departmentID, Filename: filename, ContentType: contentType, Size: size}
 	digest, err := validateIntent(f, sha256hex, idempotencyKey)
 	if err != nil {
 		return Upload{}, err
@@ -105,6 +109,10 @@ func (s *Service) start(ctx context.Context, a core.Actor, target uploadTarget, 
 		}
 		if signed {
 			return Upload{}, leadSigned()
+		}
+	} else if target.purpose == lessonEvidencePurpose {
+		if err := lockLessonEvidence(ctx, tx, a, target); err != nil {
+			return Upload{}, err
 		}
 	} else if target.resourceID != "" {
 		if err := authorizeWorkflowWrite(ctx, tx, a, target); err != nil {
@@ -180,6 +188,8 @@ func (s *Service) Complete(ctx context.Context, a core.Actor, id string) (File, 
 		err = requireAcademic(a)
 	case originalPurpose:
 		signed, err = lockSalesLead(ctx, tx, a, target.leadID)
+	case lessonEvidencePurpose:
+		err = lockLessonEvidence(ctx, tx, a, target)
 	case "task_evidence", "student_material", "finance_evidence", "library_material", "promotion_image", "announcement":
 		err = authorizeWorkflowWrite(ctx, tx, a, target)
 	default:
@@ -197,7 +207,7 @@ func (s *Service) Complete(ctx context.Context, a core.Actor, id string) (File, 
 		FROM private_files f JOIN file_upload_keys k ON k.id=f.id
 		WHERE f.id=$1 AND f.requested_department_id=$2 AND k.user_id=$3
 		AND (f.purpose='contract_original' OR k.binding_id=$4) FOR UPDATE OF f`,
-		fileID.String(), a.DepartmentID, a.UserID, a.BindingID).Scan(&f.ID, &f.DepartmentID, &f.Filename, &f.ContentType, &f.Size, &storageID, &digest, &ready, &live)
+		fileID.String(), target.departmentID, a.UserID, a.BindingID).Scan(&f.ID, &f.DepartmentID, &f.Filename, &f.ContentType, &f.Size, &storageID, &digest, &ready, &live)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return File{}, notFound()
 	}
@@ -221,6 +231,11 @@ func (s *Service) Complete(ctx context.Context, a core.Actor, id string) (File, 
 	// the existing cleanup deadline covers both keys for an unbound row.
 	if err := core.CheckActive(ctx, tx, a); err != nil {
 		return File{}, err
+	}
+	if target.purpose == lessonEvidencePurpose {
+		if err := checkSystem(ctx, tx, a); err != nil {
+			return File{}, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE private_files SET verified_department_id=requested_department_id WHERE id=$1`, f.ID); err != nil {
 		return File{}, err
@@ -278,7 +293,7 @@ func (s *Service) Open(ctx context.Context, a core.Actor, id string) (File, io.R
 		} else {
 			_, err = lockSalesLead(ctx, tx, a, target.leadID)
 		}
-	case "task_evidence", "student_material", "finance_evidence", "library_material", "promotion_image", "announcement":
+	case lessonEvidencePurpose, "task_evidence", "student_material", "finance_evidence", "library_material", "promotion_image", "announcement":
 		err = authorizeWorkflowRead(ctx, tx, a, fileID, target)
 	default:
 		return File{}, nil, notFound()
@@ -289,7 +304,7 @@ func (s *Service) Open(ctx context.Context, a core.Actor, id string) (File, io.R
 	var f File
 	var storageID string
 	err = tx.QueryRow(ctx, `SELECT id::text, verified_department_id::text, filename, content_type, byte_size, storage_id::text
-		FROM private_files WHERE id=$1 AND verified_department_id=$2`, fileID.String(), a.DepartmentID).
+		FROM private_files WHERE id=$1 AND verified_department_id=$2`, fileID.String(), target.departmentID).
 		Scan(&f.ID, &f.DepartmentID, &f.Filename, &f.ContentType, &f.Size, &storageID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return File{}, nil, notFound()

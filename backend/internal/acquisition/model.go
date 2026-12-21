@@ -153,12 +153,13 @@ type SignResult struct {
 	Version    int64  `json:"version"`
 }
 type Staff struct {
-	SalesID   string `json:"salesId"`
+	SalesID   string `json:"salesId,omitempty"`
 	TeacherID string `json:"teacherId,omitempty"`
 	AdvisorID string `json:"advisorId,omitempty"`
 }
 type AcademicIntake struct {
 	ID             string         `json:"id"`
+	Direct         bool           `json:"direct,omitempty"`
 	StudentID      string         `json:"studentId"`
 	CustomerName   string         `json:"customerName"`
 	ServiceProfile ServiceProfile `json:"serviceProfile"`

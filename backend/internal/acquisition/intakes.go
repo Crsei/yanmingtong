@@ -128,9 +128,12 @@ func (s *Service) FinanceIntake(ctx context.Context, a core.Actor, id string) (F
 }
 
 func readAcademicIntakes(ctx context.Context, tx pgx.Tx, q intakeScope) ([]AcademicIntake, error) {
-	rows, err := q.query(ctx, tx, `SELECT i.id::text,c.student_id::text,s.customer_name,l.id::text,l.sales_id::text,COALESCE(l.teacher_id::text,'')
-		FROM acq_academic_intakes i JOIN acq_contracts c ON c.id=i.contract_id
-		JOIN acq_students s ON s.id=c.student_id JOIN acq_leads l ON l.id=c.lead_id`)
+	rows, err := q.query(ctx, tx, `SELECT i.id::text,s.id::text,s.customer_name,coalesce(c.lead_id,p.lead_id)::text,
+		coalesce(s.sales_id::text,''),coalesce(l.teacher_id::text,''),i.direct_student_id IS NOT NULL
+		FROM acq_academic_intakes i LEFT JOIN acq_contracts c ON c.id=i.contract_id
+		LEFT JOIN acq_leads l ON l.id=c.lead_id
+		LEFT JOIN acq_plans p ON p.direct_student_id=i.direct_student_id AND p.department_id=i.department_id
+		JOIN acq_students s ON s.id=coalesce(c.student_id,i.direct_student_id) AND s.department_id=i.department_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +141,7 @@ func readAcademicIntakes(ctx context.Context, tx pgx.Tx, q intakeScope) ([]Acade
 	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AcademicIntake, error) {
 		var item AcademicIntake
 		var leadID string
-		err := r.Scan(&item.ID, &item.StudentID, &item.CustomerName, &leadID, &item.AssignedStaff.SalesID, &item.AssignedStaff.TeacherID)
+		err := r.Scan(&item.ID, &item.StudentID, &item.CustomerName, &leadID, &item.AssignedStaff.SalesID, &item.AssignedStaff.TeacherID, &item.Direct)
 		leadIDs = append(leadIDs, leadID)
 		return item, err
 	})
@@ -152,7 +155,7 @@ func readAcademicIntakes(ctx context.Context, tx pgx.Tx, q intakeScope) ([]Acade
 	for i, leadID := range leadIDs {
 		plan, ok := plans[leadID]
 		if !ok {
-			return nil, errors.New("signed lead is missing its service plan")
+			return nil, errors.New("academic intake is missing its service plan")
 		}
 		items[i].ServiceProfile, items[i].DeliveryItems = plan.ServiceProfile, plan.DeliveryItems
 		items[i].AssignedStaff.AdvisorID = plan.ServiceProfile.AdvisorID

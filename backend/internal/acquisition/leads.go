@@ -204,13 +204,13 @@ func (s *Service) Candidates(ctx context.Context, a core.Actor, id string, q Pag
 			return Page[Candidate]{}, err
 		}
 		return readLeadPage(ctx, tx, q, `SELECT s.id::text,s.customer_name,s.nickname FROM acq_leads l
-   JOIN acq_students s ON s.department_id=l.department_id AND s.sales_id=l.sales_id
+   JOIN acq_students s ON s.department_id=l.department_id AND s.sales_id=l.sales_id AND (s.sales_binding_id IS NULL OR s.sales_binding_id=$6)
    WHERE l.department_id=$3 AND l.sales_id=$4 AND l.id=$5 AND s.id>$1
    AND (s.customer_name IN(l.customer_name,nullif(l.nickname,'')) OR nullif(s.nickname,'') IN(l.customer_name,nullif(l.nickname,'')))
    ORDER BY s.id LIMIT $2`, func(row pgx.CollectableRow) (Candidate, error) {
 			var c Candidate
 			err := row.Scan(&c.StudentID, &c.CustomerName, &c.Nickname)
 			return c, err
-		}, func(c Candidate) string { return c.StudentID }, a.DepartmentID, a.UserID, id)
+		}, func(c Candidate) string { return c.StudentID }, a.DepartmentID, a.UserID, id, a.BindingID)
 	})
 }

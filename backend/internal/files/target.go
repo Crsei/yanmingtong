@@ -11,24 +11,66 @@ import (
 )
 
 const (
-	materialPurpose = "department_material"
-	originalPurpose = "contract_original"
+	materialPurpose       = "department_material"
+	originalPurpose       = "contract_original"
+	lessonEvidencePurpose = "lesson_evidence"
 )
 
 type uploadTarget struct {
-	purpose, leadID, resourceID string
+	purpose, leadID, resourceID, departmentID string
 }
 
 func getTarget(ctx context.Context, tx pgx.Tx, a core.Actor, fileID uuid.UUID) (uploadTarget, error) {
 	var t uploadTarget
-	err := tx.QueryRow(ctx, `SELECT purpose, COALESCE(lead_id::text,''), COALESCE(workflow_resource_id::text,'') FROM private_files
-		WHERE id=$1 AND requested_department_id=$2
-		AND (purpose='announcement' OR ($3::text<>'editor' AND (purpose='promotion_image')=($3::text='blogger')))
-		AND (purpose<>'contract_original' OR $3::text IN ('sales','finance'))`, fileID, a.DepartmentID, a.Role).Scan(&t.purpose, &t.leadID, &t.resourceID)
+	err := tx.QueryRow(ctx, `SELECT purpose, COALESCE(lead_id::text,''), COALESCE(workflow_resource_id::text,''), requested_department_id::text
+		FROM private_files WHERE id=$1 AND (
+			(purpose<>'lesson_evidence' AND requested_department_id=$2
+			 AND (purpose='announcement' OR ($3::text<>'editor' AND (purpose='promotion_image')=($3::text='blogger')))
+			 AND (purpose<>'contract_original' OR $3::text IN ('sales','finance')))
+			OR (purpose='lesson_evidence' AND (
+				(requested_department_id=$2 AND $3::text IN ('teacher','academic','advisor','finance'))
+				OR ($3::text='director' AND EXISTS (
+					SELECT FROM file_upload_keys WHERE id=$1 AND user_id=$4 AND binding_id=$5
+				))
+			))
+		)`, fileID, a.DepartmentID, a.Role, a.UserID, a.BindingID).Scan(&t.purpose, &t.leadID, &t.resourceID, &t.departmentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uploadTarget{}, notFound()
 	}
 	return t, err
+}
+
+type systemAuthorizationKey struct{}
+
+// WithSystemAuthorization carries the direct login's transaction-scoped session
+// check. A director binding alone is never authority over lesson evidence.
+func WithSystemAuthorization(ctx context.Context, check func(context.Context, pgx.Tx) error) context.Context {
+	return context.WithValue(ctx, systemAuthorizationKey{}, check)
+}
+
+func checkSystem(ctx context.Context, tx pgx.Tx, a core.Actor) error {
+	check, _ := ctx.Value(systemAuthorizationKey{}).(func(context.Context, pgx.Tx) error)
+	if a.Role != "director" || check == nil {
+		return notFound()
+	}
+	return check(ctx, tx)
+}
+
+// Keep the caller's own grant and the student's department fixed until commit.
+// Only the file's department moves across scopes, never the actor's identity.
+func lockLessonEvidence(ctx context.Context, tx pgx.Tx, a core.Actor, t uploadTarget) error {
+	if err := checkSystem(ctx, tx, a); err != nil {
+		return err
+	}
+	var binding string
+	err := tx.QueryRow(ctx, `SELECT set_config('ymt.system_binding',admin.binding_id::text,true)
+		FROM system_administrators admin CROSS JOIN acq_students s
+		WHERE admin.binding_id=$1 AND s.id=$2 AND s.department_id=$3
+		FOR SHARE OF admin,s`, a.BindingID, t.resourceID, t.departmentID).Scan(&binding)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return notFound()
+	}
+	return err
 }
 
 func requireSales(a core.Actor) error {

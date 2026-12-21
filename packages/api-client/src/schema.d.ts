@@ -128,12 +128,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 超级管理员查看部门、员工、规则或审计日志 */
+        /** 超级管理员查看部门、员工、学生、授课、规则或审计日志 */
         get: operations["readAdministration"];
         put?: never;
         /**
-         * 按操作类型严格校验并保存部门、员工、授权或业务规则变更
-         * @description 经办人取自当前会话。data 使用本机管理工作台相同的分操作字段与并发版本检查。
+         * 管理组织、员工、授权和业务规则，直接建档、派师或登记授课
+         * @description 经办人取自当前会话。data 按操作严格校验。学生建档、派师和授课只开放给实际登录的超级管理员，不代签合同或自动支付课时费。
          */
         post: operations["executeAdministration"];
         delete?: never;
@@ -2742,13 +2742,15 @@ export interface components {
             /** Format: date */
             occurredOn: string;
             /** Format: date-time */
-            startedAt: string;
+            startedAt?: string;
             /** Format: date-time */
-            endedAt: string;
+            endedAt?: string;
             minutes: number;
             units: string;
             /** @enum {string} */
             category: "portfolio" | "design_software" | "gpa" | "paper" | "patent" | "competition" | "other";
+            /** @description 管理员代录的原始课程类别 */
+            entryCategory?: string;
             proofFileId?: components["schemas"]["Id"];
             /** Format: uri */
             proofUrl?: string;
@@ -3080,8 +3082,8 @@ export interface components {
             teacherName?: string;
             studentName?: string;
             deliveryId: components["schemas"]["Id"];
-            startedAt: string;
-            endedAt: string;
+            startedAt?: string;
+            endedAt?: string;
             minutes: number;
             recordedUnits: string;
             progressId: components["schemas"]["Id"];
@@ -3828,7 +3830,7 @@ export interface components {
         /** @description A contract original binds to its sales lead. Task evidence, student material, financial evidence and released educational material bind to a delivery, student, uploader or department respectively. A promotion_image (PNG or JPEG only) uses the blogger's user ID as resourceId and is private to the uploading binding. An announcement attachment uses the publishing department ID as resourceId and may be published once by its uploading binding. Staging grants no read authority. */
         UploadInput: {
             /** @enum {string} */
-            purpose?: "department_material" | "contract_original" | "task_evidence" | "student_material" | "finance_evidence" | "library_material" | "promotion_image" | "announcement";
+            purpose?: "department_material" | "contract_original" | "task_evidence" | "student_material" | "finance_evidence" | "library_material" | "promotion_image" | "announcement" | "lesson_evidence";
             resourceId?: components["schemas"]["Id"];
             leadId?: components["schemas"]["Id"];
             departmentId: components["schemas"]["Id"];
@@ -3845,7 +3847,7 @@ export interface components {
             purpose: "contract_original";
         } | {
             /** @enum {unknown} */
-            purpose: "task_evidence" | "student_material" | "finance_evidence" | "library_material" | "promotion_image" | "announcement";
+            purpose: "task_evidence" | "student_material" | "finance_evidence" | "library_material" | "promotion_image" | "announcement" | "lesson_evidence";
         });
         UploadTicket: {
             id: components["schemas"]["Id"];
@@ -4174,12 +4176,14 @@ export interface components {
             version: components["schemas"]["Version"];
         };
         Staff: {
-            salesId: components["schemas"]["Id"];
+            salesId?: components["schemas"]["Id"];
             teacherId?: components["schemas"]["Id"];
             advisorId?: components["schemas"]["Id"];
         };
         /** @description Academic handoff. Financial facts and original file references are never included. */
         AcademicIntake: {
+            /** @description 直接建档而非销售签约 */
+            direct?: boolean;
             id: components["schemas"]["Id"];
             studentId: components["schemas"]["Id"];
             customerName: components["schemas"]["ShortText"];
@@ -4720,7 +4724,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                section: "units" | "people" | "rules" | "audit";
+                section: "units" | "people" | "rules" | "audit" | "entryStaff" | "students" | "lessons";
             };
             cookie?: never;
         };
@@ -4749,7 +4753,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "payee" | "policy" | "commission";
+                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "payee" | "policy" | "commission" | "student" | "assignment" | "lesson";
             };
             cookie?: never;
         };
