@@ -1,54 +1,36 @@
 import { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery } from '@tanstack/react-query';
+import { useLocation } from '@tanstack/react-router';
 import { useWorkspace } from '../../lib/workspace';
 import { dataOrThrow } from '../../lib/api';
 import { PageLink, PageTitle, Pager, Panel, QueryState } from '../../ui/Business';
-import { Metrics, Notice } from '../../ui/Design';
+import { Metrics } from '../../ui/Design';
 import { Empty } from '../../ui/Feedback';
 import { LeadBadge, money, units } from '../sales/Presentation';
 import { leadStatuses, salesKeys, type LeadStatus } from '../sales/model';
-import { categories, contractRead, feeRead, type Schema } from './data';
+import { categories, contractRead, type Schema } from './data';
 
-export function SignedLeadPicker({ forFees }: { forFees: boolean }) {
+export function SignedLeadPicker() {
   const { api, session } = useWorkspace();
   const [input, setInput] = useState('');
   const [q, setQuery] = useState('');
   const [cursor, setCursor] = useState<string>();
-  const [status, setStatus] = useState<LeadStatus | undefined>(forFees ? '已签单' : undefined);
-  const [selected, select] = useState('');
+  const [status, setStatus] = useState<LeadStatus>();
   const [showFilters, setShowFilters] = useState(false);
   const [choosing, choose] = useState(false);
   const leads = useQuery({ queryKey: [...salesKeys.lists, 'contracts', { q, cursor, status }], staleTime: 0, gcTime: 0,
     queryFn: async ({ signal }) => dataOrThrow(await api.GET('/sales/leads', { params: { query: { status, q: q || undefined, cursor, limit: 20 } }, signal })),
   });
   function changeStatus(next?: LeadStatus) { setStatus(next); setCursor(undefined); }
-  const toolbar = <form className="biz-toolbar" onSubmit={e => { e.preventDefault(); setQuery(input.trim()); setCursor(undefined); select(''); }}>
+  const toolbar = <form className="biz-toolbar" onSubmit={e => { e.preventDefault(); setQuery(input.trim()); setCursor(undefined); }}>
       <label className="biz-field"><span className="sr-only">客户姓名或网名</span><input type="search" autoComplete="off" placeholder="搜索客户 / 网名" value={input} maxLength={128} onChange={e => setInput(e.target.value)}/></label>
-      {!forFees && <label className="biz-field"><span className="sr-only">跟进状态</span><select value={status || ''} onChange={e => changeStatus(leadStatuses.find(s => s === e.target.value))}>
-        <option value="">全部状态</option>{leadStatuses.map(s => !(choosing && s === '已签单') && <option key={s}>{s}</option>)}</select></label>}
+      <label className="biz-field"><span className="sr-only">跟进状态</span><select value={status || ''} onChange={e => changeStatus(leadStatuses.find(s => s === e.target.value))}>
+        <option value="">全部状态</option>{leadStatuses.map(s => !(choosing && s === '已签单') && <option key={s}>{s}</option>)}</select></label>
       <button className="button outline" type="submit">查询客户</button>
-      <button className="text-action" type="button" onClick={() => { setQuery(''); setInput(''); select(''); changeStatus(forFees ? '已签单' : undefined); }}>重置</button>
+      <button className="text-action" type="button" onClick={() => { setQuery(''); setInput(''); changeStatus(); }}>重置</button>
     </form>;
-  const pager = <Pager cursor={cursor} next={leads.data?.nextCursor} onChange={next => { setCursor(next); select(''); }}/>;
-  if (forFees) {
-    const customers = leads.isSuccess ? leads.data.items : [];
-    const current = customers.find(row => row.id === selected) ?? customers.find(row => row.studentId);
-    return <>
-      <div className="page-heading commission-picker">
-        <PageTitle title="中介费总览">按已签客户的学生档案与合同币种汇总</PageTitle>
-        <div>{toolbar}<div className="biz-actions">
-          {!!customers.length && <label className="biz-field"><span className="sr-only">已签客户与结算币种</span>
-            <select value={current?.id ?? ''} onChange={e => select(e.target.value)}>{customers.map(row =>
-              <option key={row.id} value={row.id} disabled={!row.studentId}>{row.customerName} · {row.project} · {row.currency} · {row.id.slice(0,8)}</option>)}</select></label>}
-          {current?.studentId && <PageLink to={`/sales/commissions/${current.studentId}`}>学生明细</PageLink>}{pager}
-        </div></div>
-      </div>
-      <QueryState query={leads}>{() => current?.studentId ?
-        <Fees key={current.id} id={current.studentId} currency={current.currency} studentName={current.customerName}/>
-        : <Empty title="没有匹配的已签客户">请调整查询条件，或选择其他已关联学生的签单客户。</Empty>}</QueryState>
-    </>;
-  }
+  const pager = <Pager cursor={cursor} next={leads.data?.nextCursor} onChange={setCursor}/>;
   return <>
     <div className="page-heading"><PageTitle title="签单管理">核对本人接待的客户、登记签单或查看签约回执。</PageTitle>
       <Dialog.Root open={choosing} onOpenChange={open => { choose(open); if (open) { setShowFilters(true); changeStatus(); } }}>
@@ -110,70 +92,152 @@ function FeeRow({ title, totals, currency, open }: { title: string; totals: Sche
     <td className={units(totals.unpaid) ? 'contract-due' : undefined}>{money(totals.unpaid, currency)}</td>
     <td><Progress paid={totals.paid} total={totals.total} label={`${title}支付进度`}/></td></tr>;
 }
-function paymentState(source: Schema['FeeSource']) {
-  if (!units(source.unpaid)) return '已付清';
-  return units(source.paid) ? '部分支付' : '未支付';
+const payments = { unpaid: '未支付', partial: '部分支付', paid: '已付清' };
+type Filters = {
+  currency?: string;
+  year?: string;
+  month?: string;
+  q?: string;
+  group?: Group;
+  category?: Schema['FeeSource']['category'];
+  payment?: keyof typeof payments;
+  payeeId?: string;
+};
+type Overview = Schema['CommissionOverview'];
+
+function SourceTable({ items, student }: { items: Schema['CommissionSource'][]; student?: string }) {
+  return <div className="table-scroll commission-sources" role="region" tabIndex={0} aria-label="费用来源单"><table>
+    <thead><tr>{['结算对象', '关联客户', '费用类别', '总额', '已付', '未付', '结算月份', '支付状态', '查看'].map(t => <th scope="col" key={t}>{t}</th>)}</tr></thead>
+    <tbody>{items.map(({ source: s, payeeName, customerName }) => {
+      const due = units(s.unpaid);
+      const state = !units(s.total) ? '无需支付' : !due ? payments.paid : units(s.paid) ? payments.partial : payments.unpaid;
+      return <tr key={s.id}>
+        <th scope="row">{payeeName}<small>{groups[s.group]}</small></th>
+        <td><PageLink to={student ? `/students/${student}/360` : `/sales/commissions/${s.studentId}?currency=${s.currency}`}>{customerName}</PageLink>
+          <small>{s.studentId.slice(0, 8)}</small></td>
+        <td>{categories[s.category]}</td><td>{money(s.total, s.currency)}</td><td>{money(s.paid, s.currency)}</td>
+        <td className={due ? 'contract-due' : 'contract-cleared'}>{money(s.unpaid, s.currency)}</td>
+        <td>{s.month}</td><td><span className="badge" data-tone={due ? 'amber' : 'green'}>{state}</span></td>
+        <td><details className="fee-source"><summary>明细</summary>
+          <Progress paid={s.paid} total={s.total} label={`${customerName}支付进度`}/>
+          <dl><dt>受益人 ID</dt><dd>{s.payeeId}</dd><dt>合同编号</dt><dd>{s.contractId}</dd>
+          <dt>来源单号</dt><dd>{s.id}</dd><dt>规则版本</dt><dd>{s.ruleVersion}</dd></dl></details></td>
+      </tr>;
+    })}</tbody>
+  </table></div>;
 }
-function Fees({ id, currency, studentName }: { id: string; currency: string; studentName: string }) {
+
+function PayeeTable({ data, currency, open }: { data: Overview; currency: string; open: (id: string) => void }) {
+  return <div className="table-scroll commission-groups" role="region" tabIndex={0} aria-label="结算对象汇总"><table>
+    <thead><tr>{['结算对象', '关联学生数', '总额', '已付', '未付', '支付进度'].map(t => <th scope="col" key={t}>{t}</th>)}</tr></thead>
+    <tbody>{data.payees.items.map(({ payeeId, payeeName, studentCount, totals }) => <tr key={payeeId}>
+      <th scope="row"><button type="button" className="text-action" onClick={() => open(payeeId)}>{payeeName}</button><small title={payeeId}>{payeeId.slice(0, 8)}</small></th>
+      <td>{studentCount}</td><td>{money(totals.total, currency)}</td><td>{money(totals.paid, currency)}</td>
+      <td className={units(totals.unpaid) ? 'contract-due' : 'contract-cleared'}>{money(totals.unpaid, currency)}</td>
+      <td><Progress paid={totals.paid} total={totals.total} label={`${payeeName}支付进度`}/></td>
+    </tr>)}</tbody>
+  </table></div>;
+}
+
+function Fees({ id }: { id?: string }) {
   const { api } = useWorkspace();
+  const search = useLocation({ select: location => location.searchStr });
+  const [filters, setFilters] = useState<Filters>(() => {
+    const code = new URLSearchParams(search).get('currency');
+    return code && /^[A-Z]{3}$/.test(code) ? { currency: code } : {};
+  });
+  const [input, setInput] = useState('');
   const [cursor, setCursor] = useState<string>();
-  const [group, setGroup] = useState<Group>();
-  const [keyword, setKeyword] = useState('');
-  const [payment, setPayment] = useState('');
-  const [month, setMonth] = useState('');
-  const [showSources, setShowSources] = useState(false);
-  const statement = useQuery(feeRead(api, id, currency, cursor));
-  function changeGroup(next?: Group) { setGroup(next); setCursor(undefined); reset(); }
-  function reset() { setKeyword(''); setPayment(''); setMonth(''); setShowSources(false); }
-  return <QueryState query={statement}>{data => {
-    const totals = group ? data.groups.find(row => row.group === group) : data.overall;
+  const [sources, showSources] = useState(false);
+  const { q, group, year, month, payment, category, payeeId } = filters;
+  const detail = sources || !!payeeId || !!(id && group);
+  const query = { ...filters, studentId: id, limit: 10, cursor: detail ? cursor : undefined, payeeCursor: detail ? undefined : cursor };
+  const report = useQuery({
+    queryKey: ['portal', 'commissions', query],
+    queryFn: async ({ signal }) => dataOrThrow(await api.GET('/sales/commissions', { params: { query }, signal })),
+  });
+  function change(update: Filters) {
+    setCursor(undefined);
+    setFilters({ ...filters, ...update });
+  }
+  function reset() {
+    setInput(''); setFilters({}); setCursor(undefined); showSources(false);
+  }
+  function changeGroup(group?: Group) {
+    change({ group }); showSources(false);
+  }
+  return <QueryState query={report}>{data => {
+    const currency = data.currency;
+    const page = detail ? data.sources : data.payees;
     const title = group ? groups[group] : '前端整体';
-    const q = keyword.trim().toLowerCase();
-    const items = data.sources.items.filter(s => (!group || group === s.group) && (!payment || payment === paymentState(s)) && (!month || month === s.month)
-      && (!q || [s.payeeId, s.contractId, s.id, categories[s.category], studentName].some(value => value.toLowerCase().includes(q))));
-    const overview = !group && !q && !payment && !month && !cursor;
+    const summary = !detail && !group && !!data.sourceCount && currency && <div className="table-scroll commission-groups" role="region" tabIndex={0} aria-label="分组费用统计"><table>
+      <thead><tr>{['结算分组', '总额', '已付', '未付', '支付进度'].map(t => <th scope="col" key={t}>{t}</th>)}</tr></thead>
+      <tbody>{data.groups.map(row => <FeeRow key={row.group} title={groups[row.group]} totals={row} currency={currency} open={() => changeGroup(row.group)}/>)}</tbody>
+    </table></div>;
     return <div className="commission-report">
-      {!group && <Metrics items={[
-        { label: '中介费总额', value: money(data.overall.total, currency), note: `全部分组 · ${currency}` },
-        { label: '已支付', value: money(data.overall.paid, currency), note: '实际支付分摊' },
-        { label: '未支付', value: money(data.overall.unpaid, currency), tone: 'red', note: '全部待结金额' },
+      {currency && <Metrics items={[
+        { label: '中介费总额', value: money(data.overall.total, currency), note: `${title} · ${currency} · ${data.studentCount} 位学生` },
+        { label: '已支付', value: money(data.overall.paid, currency), note: '财务实际支付分摊' },
+        { label: '未支付', value: money(data.overall.unpaid, currency), tone: 'red', note: `共 ${data.sourceCount} 条费用来源单` },
       ]}/>}
       <section className="panel" aria-label="前端费用总单">
         <div className="biz-tabs" role="group" aria-label="费用分组">
           <button type="button" aria-pressed={!group} onClick={() => changeGroup()}>整体</button>
           {data.groups.map(row => <button type="button" key={row.group} aria-pressed={group === row.group} onClick={() => changeGroup(row.group)}>{groups[row.group]}</button>)}
         </div>
-        <div className="biz-toolbar">
-          <label className="biz-field"><span className="sr-only">搜索来源单</span><input type="search" placeholder="受益人 ID / 单号 / 类别" value={keyword} maxLength={128} onChange={e => setKeyword(e.target.value)}/></label>
-          <label className="biz-field"><span className="sr-only">结算月份</span><input type="month" value={month} onChange={e => setMonth(e.target.value)}/></label>
-          <label className="biz-field"><span className="sr-only">支付状态</span><select value={payment} onChange={e => setPayment(e.target.value)}><option value="">全部支付状态</option>
-            <option>已付清</option><option>部分支付</option><option>未支付</option></select></label>
-          <button className="text-action" type="button" onClick={() => { setCursor(undefined); reset(); }}>重置</button>
-          <span className="biz-note">仅筛选本页来源单</span>
-        </div>
-        {overview && <div className="table-scroll commission-groups" role="region" tabIndex={0} aria-label="分组费用统计"><table><thead><tr>{['结算分组', '总额', '已付', '未付', '支付进度'].map(t => <th key={t}>{t}</th>)}</tr></thead><tbody>
-          {data.groups.map(row => <FeeRow key={row.group} title={groups[row.group]} totals={row} currency={currency} open={() => changeGroup(row.group)}/>)}</tbody></table></div>}
-        {overview && <div className="contract-paging">
-          <span className="biz-note">共 {data.groups.length} 个分组 · 选择分组查看来源单</span>
-          <button type="button" className="button outline" aria-expanded={showSources} onClick={() => setShowSources(value => !value)}>{showSources ? '收起来源明细' : '查看全部来源明细'}</button>
+        <form className="biz-toolbar" onSubmit={e => { e.preventDefault(); change({ q: input.trim() || undefined }); }}>
+          <label className="biz-field"><span className="sr-only">搜索结算对象或关联客户</span>
+            <input type="search" autoComplete="off" placeholder="结算对象 / 关联客户 / 单号" value={input} maxLength={128} onChange={e => setInput(e.target.value)}/></label>
+          <label className="biz-field"><span className="sr-only">结算币种</span>
+            <select value={currency || ''} onChange={e => change({ currency: e.target.value, year: undefined, month: undefined })}>
+              {!currency && <option value="">暂无币种</option>}
+              {currency && !data.currencies.includes(currency) && <option>{currency}</option>}
+              {data.currencies.map(code => <option key={code}>{code}</option>)}
+            </select></label>
+          <label className="biz-field"><span className="sr-only">结算年度</span>
+            <select value={year || ''} onChange={e => change({ year: e.target.value || undefined, month: undefined })}>
+              <option value="">全部年度</option>{data.years.map(y => <option key={y} value={y}>{y} 年度</option>)}
+            </select></label>
+          <label className="biz-field"><span className="sr-only">结算月份</span>
+            <select value={month || ''} disabled={!year} onChange={e => change({ month: e.target.value || undefined })}>
+              <option value="">{year ? '全部月份' : '先选年度'}</option>
+              {year && Array.from({length: 12}, (_, i) => <option key={i} value={`${year}-${String(i + 1).padStart(2, '0')}`}>{i + 1} 月</option>)}
+            </select></label>
+          <label className="biz-field"><span className="sr-only">费用类别</span>
+            <select value={category || ''} onChange={e => change({ category: (e.target.value || undefined) as Filters['category'] })}>
+              <option value="">全部费用类别</option>{Object.entries(categories).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select></label>
+          <label className="biz-field"><span className="sr-only">支付状态</span>
+            <select value={payment || ''} onChange={e => change({ payment: (e.target.value || undefined) as Filters['payment'] })}>
+              <option value="">全部支付状态</option>{Object.entries(payments).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select></label>
+          <button className="button outline" type="submit">查询费用</button>
+          <button className="text-action" type="button" onClick={reset}>重置</button>
+        </form>
+        {q && <p className="biz-note">关键词：{q}</p>}
+        {payeeId && <div className="contract-paging"><span>结算对象：{data.payees.items[0]?.payeeName} · {payeeId}</span>
+          <button className="text-action" type="button" onClick={() => change({ payeeId: undefined })}>返回全部结算对象</button></div>}
+        {currency && <div className="contract-paging">
+          <h2>{detail ? '费用来源单' : id ? '分组费用统计' : '结算对象汇总'}</h2>
+          {!payeeId && !(id && group) && <button type="button" className="button outline" onClick={() => { showSources(!detail); setCursor(undefined); }}>
+            {detail ? '返回汇总' : '查看全部来源明细'}
+          </button>}
         </div>}
-        {(!overview || showSources) && <>
-        {items.length ? <div className="table-scroll commission-sources" role="region" tabIndex={0} aria-label="费用来源单"><table><thead><tr>{[group === 'blogger' ? '博主编号' : '结算对象', '费用类别', '总额', '已付', '未付', '关联客户', '结算月份', '支付状态', '查看'].map(t => <th key={t}>{t}</th>)}</tr></thead>
-          <tbody>{items.map(s => <tr key={s.id}><th scope="row"><span className="payee-id" title={s.payeeId}>{s.payeeId}</span></th><td>{categories[s.category]}</td>
-            <td>{money(s.total, s.currency)}</td><td>{money(s.paid, s.currency)}</td><td className={units(s.unpaid) ? 'contract-due' : 'contract-cleared'}>{money(s.unpaid, s.currency)}</td>
-            <td><PageLink to={`/students/${id}/360`}>{studentName}</PageLink></td><td>{s.month}</td>
-            <td><span className="badge" data-tone={units(s.unpaid) ? 'amber' : 'green'}>{paymentState(s)}</span></td>
-            <td><details className="fee-source"><summary>明细</summary><dl><dt>分组</dt><dd>{groups[s.group]}</dd><dt>受益人 ID</dt><dd>{s.payeeId}</dd><dt>合同编号</dt><dd>{s.contractId}</dd>
-              <dt>来源单号</dt><dd>{s.id}</dd><dt>规则版本</dt><dd>{s.ruleVersion}</dd></dl></details></td></tr>)}</tbody></table></div>
-          : <Empty title="本页没有匹配的费用来源单">请调整筛选条件或翻页查看其他记录。</Empty>}
-        <div className="contract-paging"><span className="biz-note">本页匹配 {items.length} / {data.sources.items.length} 条</span><Pager cursor={cursor} next={data.sources.nextCursor} onChange={setCursor}/></div>
-        </>}
+        {!data.currencies.length ? <Empty title="暂无已签合同">当前销售身份下没有可汇总的签单记录。</Empty>
+          : !currency || !page.items.length ? <Empty title="没有匹配的费用来源单">请调整筛选条件或返回首页。</Empty>
+          : detail ? <SourceTable items={data.sources.items} student={id}/>
+          : id ? summary : <PayeeTable data={data} currency={currency} open={payeeId => change({ payeeId })}/>}
+        {(detail || !id) && <div className="contract-paging">
+          <span className="biz-note">{detail ? `共 ${data.sourceCount} 条 · 点击关联客户查看${id ? '学生 360' : '学生明细'}` : '选择结算对象查看关联客户及来源单'}</span>
+          <Pager cursor={cursor} next={page.nextCursor} onChange={setCursor}/>
+        </div>}
       </section>
-      {group ? <div className="fee-summary">
-        {totals && <Panel title={`${title}费用汇总`}><Progress paid={totals.paid} total={totals.total} label={`${title}支付进度`}/>
-          <div className="contract-paging"><span>已付 {money(totals.paid, currency)}</span><span>总额 {money(totals.total, currency)}</span></div></Panel>}
-        <Panel title="登记支付说明"><p className="biz-note">按当前学生和结算币种汇总，金额来自财务实际分摊。销售仅可查看，支付与收款由财务登记。</p></Panel>
-      </div> : <Notice>支付进度来自财务实际分摊，销售仅可查看。来源单筛选不改变汇总金额。</Notice>}
+      {!id && summary && <Panel title="分组费用统计">{summary}</Panel>}
+      {currency && <div className="fee-summary">
+        <Panel title={`${title}支付进度`}><Progress paid={data.overall.paid} total={data.overall.total} label={`${title}支付进度`}/>
+          <div className="contract-paging"><span>已付 {money(data.overall.paid, currency)}</span><span>总额 {money(data.overall.total, currency)}</span></div></Panel>
+        <Panel title="结算说明"><p className="biz-note">按签单年月与合同币种汇总全部匹配的来源单，支付状态按单筛选。销售仅可查看，支付与收款由财务登记。</p></Panel>
+      </div>}
     </div>;
   }}</QueryState>;
 }
@@ -184,20 +248,23 @@ export function ContractBalances({ contracts, current }: { contracts: Schema['B5
       <td className={units(c.outstanding) ? 'contract-due' : undefined}>{money(c.outstanding,c.currency)}</td><td><Progress paid={c.received} total={c.receivable} label="合同收款进度"/></td><td>{c.dueOn || '未设置'}</td></tr>)}</tbody></table></div>
     : <Empty title="尚无合同收款记录">当前学生档案未返回合同余额。</Empty>}<p className="biz-note">来自财务已登记的实际收款；逐笔收款流水和凭证仅对财务开放。</p></Panel>;
 }
-export function Commissions({ id }: { id: string }) {
+export function Commissions({ id }: { id?: string }) {
+  if (id) return <StudentFees id={id}/>;
+  return <>
+    <div className="page-heading"><PageTitle title="中介费总览">本部门本人签单的全部客户 · 按币种独立结算</PageTitle></div>
+    <Fees/>
+  </>;
+}
+function StudentFees({ id }: { id: string }) {
   const { api } = useWorkspace();
   const contracts = useQuery(contractRead(api, id));
   const profile = useQuery({ queryKey: ['portal', 'commission-profile', id], staleTime: 0,
     queryFn: async ({ signal }) => dataOrThrow(await api.GET('/students/{id}/profile', { params: { path: { id } }, signal })),
   });
-  const [selection, setSelection] = useState('');
-  return <QueryState query={profile}>{student => <QueryState query={contracts}>{data => {
-    const currencies = [...new Set(data.contracts.map(c => c.currency))];
-    const currency = currencies.includes(selection) ? selection : currencies[0];
-    return <><div className="page-heading"><PageTitle title="中介费总览"><strong>{student.name}</strong> · 学生编号：{id}</PageTitle>
-      <div className="biz-actions"><PageLink to="/sales/commissions">更换已签客户</PageLink><PageLink to={`/students/${id}/360`}>查看学生 360</PageLink>
-        {!!currency && <label className="biz-field"><span className="sr-only">结算币种</span><select value={currency} onChange={e => setSelection(e.target.value)}>{currencies.map(code => <option key={code}>{code}</option>)}</select></label>}</div></div>
-      {currency ? <Fees key={currency} id={id} currency={currency} studentName={student.name}/> : <Notice>尚无可供结算的合同币种。</Notice>}
-      <ContractBalances contracts={data.contracts}/></>;
-  }}</QueryState>}</QueryState>;
+  return <QueryState query={profile}>{student => <>
+    <div className="page-heading"><PageTitle title="学生中介费明细"><strong>{student.name}</strong> · 学生编号：{id}</PageTitle>
+      <div className="biz-actions"><PageLink to="/sales/commissions">返回中介费总览</PageLink><PageLink to={`/students/${id}/360`}>查看学生 360</PageLink></div></div>
+    <Fees id={id}/>
+    <QueryState query={contracts}>{data => <ContractBalances contracts={data.contracts}/>}</QueryState>
+  </>}</QueryState>;
 }

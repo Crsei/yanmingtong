@@ -48,23 +48,29 @@ func (s *Service) StudentFees(ctx context.Context, a core.Actor, id, currency st
 			return out, err
 		}
 		out.StudentID, out.Currency = id, currency
-		zero := FeeTotals{Total: "0", Paid: "0", Unpaid: "0"}
-		out.Groups = []FeeGroup{{"personnel", zero}, {"blogger", zero}, {"consulting", zero}, {"operations", zero}}
-		for _, g := range totals {
-			if g.Group == "" {
-				out.Overall = g.FeeTotals
-				continue
-			}
-			for i := range out.Groups {
-				if out.Groups[i].Group == g.Group {
-					out.Groups[i] = g
-					break
-				}
-			}
-		}
+		out.Overall, out.Groups = feeGroups(totals)
 		out.Sources = finishPage(items, limit, func(s FeeSource) string { return s.ID })
 		return out, nil
 	})
+}
+
+func feeGroups(totals []FeeGroup) (FeeTotals, []FeeGroup) {
+	zero := FeeTotals{Total: "0", Paid: "0", Unpaid: "0"}
+	groups := []FeeGroup{{"personnel", zero}, {"blogger", zero}, {"consulting", zero}, {"operations", zero}}
+	overall := zero
+	for _, g := range totals {
+		if g.Group == "" {
+			overall = g.FeeTotals
+			continue
+		}
+		for i := range groups {
+			if groups[i].Group == g.Group {
+				groups[i] = g
+				break
+			}
+		}
+	}
+	return overall, groups
 }
 
 func (s *Service) FinanceFees(ctx context.Context, a core.Actor, month string, q PageQuery) (Page[FeeSource], error) {

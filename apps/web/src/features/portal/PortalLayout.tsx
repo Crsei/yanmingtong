@@ -102,7 +102,7 @@ function FindPage({ entries }: { entries: Entry[] }) {
 }
 
 const calendar = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'long' });
-export default function PortalLayout({ signOut, error }: { signOut: ReactNode; error: unknown }) {
+export default function PortalLayout({ signOut, error, identitySwitcher }: { signOut: ReactNode; error: unknown; identitySwitcher: ReactNode }) {
   const {session, api} = useWorkspace();
   const {role, displayName, departmentName} = session;
   const location = useLocation();
@@ -168,6 +168,7 @@ export default function PortalLayout({ signOut, error }: { signOut: ReactNode; e
     </nav> : <aside className="portal-rail">
       <nav aria-label="工作台导航">
         {landing[role] ? <Link to="/home" className="workspace-brand" aria-label="研明通工作台首页">{brand}</Link> : <div className="workspace-brand">{brand}</div>}
+        {identitySwitcher}
         {workspaceMenu}
         <img className="portal-divider" src="/workspace/Line3.svg" alt="" />
         <div className="portal-menu">{main.map(itemLink)}{retryAccess}</div>

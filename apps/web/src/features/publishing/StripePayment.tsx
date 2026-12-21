@@ -16,7 +16,7 @@ function officialStripe() {
     script.onerror=failed;script.onload=()=>{const factory=(window as Window & {Stripe?:Factory}).Stripe;if(!factory){failed();return;}window.clearTimeout(timeout);resolve(factory);};document.head.append(script);
   });return sdk;
 }
-export function StripePayment({order}: {order:S['B5COrder']}) {
+export function StripePayment({order,refresh}: {order:S['B5COrder'];refresh:()=>void}) {
   const host=useRef<HTMLDivElement>(null);const client=useRef<StripeClient|null>(null);const card=useRef<Card|null>(null);const alive=useRef(false);const submitting=useRef(false);
   const [attempt,setAttempt]=useState(0);const [ready,setReady]=useState(false);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [submitted,setSubmitted]=useState(false);
   useEffect(()=>{
@@ -39,11 +39,14 @@ export function StripePayment({order}: {order:S['B5COrder']}) {
       else if(result.error || !result.paymentIntent || !['succeeded','processing','requires_capture'].includes(result.paymentIntent.status)) {setSubmitted(true);setError('付款结果未确认。请核对内容权益或联系运营对账，不要重复付款。');}
       else setSubmitted(true);
     } catch {if(alive.current){setSubmitted(true);setError('未收到确定的渠道结果。请先核对权益，不要重复付款。');}}
-    finally {submitting.current=false;if(alive.current) setBusy(false);}
+    finally {submitting.current=false;if(alive.current) {setBusy(false);refresh();}}
   }
-  return <form onSubmit={pay} aria-label="Stripe 安全支付"><p>测试渠道 · 仅使用 Stripe 测试卡，不输入真实卡号。</p><div aria-label="Stripe 托管卡片信息" ref={host}/>
+  const live = order.publishableKey.startsWith('pk_live_');
+  return <form onSubmit={pay} aria-label="Stripe 安全支付">
+    <p>{live ? '正式支付 · 提交将实际扣款，请确认订单金额、币种及有效期。' : '测试渠道 · 仅使用 Stripe 测试卡，不输入真实卡号。'}</p>
+    <div aria-label="Stripe 托管卡片信息" ref={host}/>
     {!ready && !error && <p role="status">正在加载官方卡片表单…</p>}{error && <p role="alert">{error}</p>}
     {!ready && error && !submitted && <button type="button" className="button outline" onClick={()=>setAttempt(n=>n+1)}>重新加载支付表单</button>}
-    {!submitted && <button className="biz-primary" disabled={!ready || busy}>{busy?'正在提交渠道…':'向测试渠道提交付款'}</button>}
-    {submitted && <p role="status">仅以服务端核验的支付通知为准。<PageLink to="/guest/entitlements">查看我的内容权益</PageLink></p>}</form>;
+    {!submitted && <button className="biz-primary" disabled={!ready || busy}>{busy?'正在提交渠道…':live?'确认付款':'向测试渠道提交付款'}</button>}
+    {submitted && <p role="status">正在核对结果，页面会自动刷新。请勿重复付款。<PageLink to="/guest/entitlements">查看我的内容权益</PageLink></p>}</form>;
 }

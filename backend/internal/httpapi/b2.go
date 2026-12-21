@@ -69,6 +69,14 @@ func (s *server) AssignAcademicDelivery(ctx context.Context, req AssignAcademicD
 	return AssignAcademicDelivery200JSONResponse(v), nil
 }
 
+func (s *server) GetAcademicPlanningOptions(ctx context.Context, _ GetAcademicPlanningOptionsRequestObject) (GetAcademicPlanningOptionsResponseObject, error) {
+	v, e := academic.GetPlanningOptions(ctx, s.workflow, state(ctx).session.Actor)
+	if e != nil {
+		return nil, e
+	}
+	return GetAcademicPlanningOptions200JSONResponse(v), nil
+}
+
 func (s *server) GetAcademicOverview(ctx context.Context, req GetAcademicOverviewRequestObject) (GetAcademicOverviewResponseObject, error) {
 	v, err := academic.GetOverview(ctx, s.workflow, state(ctx).session.Actor)
 	if err != nil {

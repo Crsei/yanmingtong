@@ -60,7 +60,18 @@ export async function refreshSession(mode: 'background' | 'replace' | 'resume' =
     const result = await identityApi.GET('/me', { signal: request.signal, cache: 'no-store' });
     if (request !== checking) return;
     if (result.response.status === 401) publish({ state: 'anonymous' });
-    else publish({ state: 'active', session: dataOrThrow(result) });
+    else {
+      const session = dataOrThrow(result);
+      // Hidden tabs can miss the broadcast. Never restore an old detail URL
+      // under another binding when focus or connectivity returns.
+      if ((snapshot.state === 'active' || snapshot.state === 'verifying') &&
+          snapshot.session.userId === session.userId && snapshot.session.bindingId !== session.bindingId &&
+          !snapshot.session.previewAdminBindingId && !session.previewAdminBindingId) {
+        openWorkHome();
+        return;
+      }
+      publish({ state: 'active', session });
+    }
   } catch (error) {
     if (request === checking) publish({ state: 'unavailable', error });
   } finally {
@@ -68,12 +79,44 @@ export async function refreshSession(mode: 'background' | 'replace' | 'resume' =
   }
 }
 
-function signalTabs() {
-  if (channel) { channel.postMessage('changed'); return; }
+function signalTabs(event = 'changed') {
+  if (channel) { channel.postMessage(event); return; }
   try {
-    localStorage.setItem(channelName, 'changed');
+    localStorage.setItem(channelName, event);
     localStorage.removeItem(channelName);
   } catch { /* Focus/pageshow will revalidate if browser storage is unavailable. */ }
+}
+
+// Never mount a replacement identity on an old student/contract URL. A fresh
+// document also disposes in-flight requests, open dialogs and the inbox stream.
+function openWorkHome() {
+  cancelCheck();
+  publish({ state: 'checking' });
+  window.location.replace('/home');
+}
+
+function tabChanged(event: unknown) {
+  if (event === 'work-changed') openWorkHome();
+  else void refreshSession('replace');
+}
+
+export async function switchWorkIdentity(bindingId: string) {
+  if (snapshot.state !== 'active' || !snapshot.session.canSwitchIdentity) throw new Error('请重新核对当前工作身份。');
+  const original = snapshot.session;
+  try {
+    const response = await identityApi.POST('/sessions/switch', { body: { bindingId } });
+    if (response.error) throw new ApiFailure(response.response.status, response.error);
+    if (response.response.status !== 204) throw new Error('未能确认切换结果。');
+  } catch (error) {
+    // A lost response can follow a committed rotation. Reconcile the cookie
+    // before allowing a second submission, never retry the mutation.
+    if (error instanceof ApiFailure && error.status < 500 && error.status !== 401 && error.problem.code !== 'csrf_failed') throw error;
+    await refreshSession('resume');
+    const current = getSnapshot();
+    if (current.state !== 'active' || current.session.csrfToken === original.csrfToken) throw error;
+  }
+  signalTabs('work-changed');
+  openWorkHome();
 }
 
 let started = false;
@@ -82,9 +125,9 @@ export function startSession() {
   started = true;
   if (typeof BroadcastChannel !== 'undefined') {
     channel = new BroadcastChannel(channelName);
-    channel.onmessage = () => void refreshSession('replace');
+    channel.onmessage = e => tabChanged(e.data);
   } else {
-    window.addEventListener('storage', e => { if (e.key === channelName && e.newValue) void refreshSession('replace'); });
+    window.addEventListener('storage', e => { if (e.key === channelName && e.newValue) tabChanged(e.newValue); });
   }
   window.addEventListener('pagehide', e => { if (e.persisted) { cancelCheck(); publish({ state: 'checking' }); } });
   window.addEventListener('pageshow', e => { if (e.persisted) void refreshSession('replace'); });
@@ -176,13 +219,17 @@ export function scopedApi(session: Session) {
   const api = createApiClient(() => session);
   api.use({
     onRequest({ request }) {
+      // Same-browser tabs share the cookie. A stale tab must not receive a
+      // different department's projection before the rotation signal arrives.
+      if (request.method === 'GET' && !session.previewAdminBindingId) request.headers.set('X-Work-Identity', session.bindingId);
       if (session.systemPreview && request.method !== 'GET') {
         throw new ApiFailure(403, { code: 'preview_read_only', message: '正在只读预览，未提交任何变更。请使用岗位本人账号办理。', requestId: '' });
       }
     },
     onResponse({ response }) {
-      if (response.status === 401 && snapshot.state === 'active' && snapshot.session.csrfToken === session.csrfToken) {
-        void refreshSession('replace');
+      if (snapshot.state === 'active' && snapshot.session.csrfToken === session.csrfToken) {
+        if (response.status === 401) void refreshSession('replace');
+        else if (response.status === 409 && response.headers.has('X-Work-Identity-Changed')) openWorkHome();
       }
     },
   });

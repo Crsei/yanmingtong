@@ -104,8 +104,8 @@ function LessonFields({ delivery, action, done }: { delivery: Schema['B3Delivery
       <label className="biz-field">完成百分比（选填，%）<input name="percent" type="number" min="0" max="100" step="1" inputMode="numeric" /></label>
     </fieldset>
     <fieldset disabled={action.disabled} className="teacher-proof">
-      <legend>课程录屏或私有附件 · 至少一项</legend>
-      <label className="biz-field">外部录屏链接<input name="proofUrl" type="url" maxLength={2048} placeholder="https://" /></label>
+      <legend>录屏链接、网盘链接或本地课程凭证 · 至少一项</legend>
+      <label className="biz-field">外部录屏链接<input name="proofUrl" type="url" maxLength={2048} placeholder="https:// 录屏或网盘链接" /></label>
       <PrivateUpload label="私有课程凭证" purpose="task_evidence" resourceId={delivery.id} onReady={setProof} onPendingChange={setProofPending} disabled={action.disabled} />
     </fieldset>
     <fieldset disabled={action.disabled} className="teacher-proof">

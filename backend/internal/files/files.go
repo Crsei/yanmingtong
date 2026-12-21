@@ -87,7 +87,7 @@ func (s *Service) start(ctx context.Context, a core.Actor, target uploadTarget, 
 		return Upload{}, notFound()
 	}
 	f := File{DepartmentID: target.departmentID, Filename: filename, ContentType: contentType, Size: size}
-	digest, err := validateIntent(f, sha256hex, idempotencyKey)
+	digest, err := validateIntent(f, target.purpose, sha256hex, idempotencyKey)
 	if err != nil {
 		return Upload{}, err
 	}

@@ -8,7 +8,7 @@ import { useWorkspace } from '../../lib/workspace';
 import { dataOrThrow } from '../../lib/api';
 import { Empty, Failure } from '../../ui/Feedback';
 import { PageLink, PageTitle, Panel, QueryState } from '../../ui/Business';
-import { DeliveryLink, Facts, Field, StudentLink, ids, kinds, useBaseVersion, useKey, useOverview, useSave, uuid, type S } from './shared';
+import { DeliveryLink, Facts, Field, StudentLink, ids, kinds, useBaseVersion, useKey, useOverview, usePlanningOptions, useSave, uuid, type S } from './shared';
 
 type Delivery = S['B2Delivery'];
 export function TeacherField({ value, change, kind, required = false }: { value: string; change: (v: string) => void; kind: Delivery['kind']; required?: boolean }) {
@@ -45,6 +45,9 @@ export function ServiceEditor({ studentId, leadId, delivery, close, adjust = fal
   const { api } = useWorkspace(); const [original] = useState(delivery); const version = useBaseVersion(delivery?.version ?? 0);
   const [kind, setKind] = useState<Delivery['kind']>(original?.kind ?? 'other'); const [content,setContent] = useState(original?.content ?? ''); const [target,setTarget] = useState(original?.target ?? '');
   const [status,setStatus] = useState(original?.status ?? ''); const [date,setDate] = useState(original?.deadline ?? ''); const [notes,setNotes] = useState(original?.notes ?? ''); const [teacher,setTeacher] = useState('');
+  const options = usePlanningOptions();
+  const policy = options.data?.policy;
+  const approved = policy && (policy.open.includes(status) || policy.completed.includes(status));
   const patch: S['B2DeliveryPatch'] = { expectedVersion: version.base };
   if (kind !== original?.kind) patch.kind = kind; if (content !== original?.content) patch.content = content.trim(); if (target !== original?.target) patch.target = target.trim(); if (status !== original?.status) patch.status = status.trim(); if (notes !== original?.notes) patch.notes = notes;
   if (date !== (original?.deadline ?? '')) { if (date) patch.deadline = date; else patch.clearDeadline = true; }
@@ -79,18 +82,25 @@ export function ServiceEditor({ studentId, leadId, delivery, close, adjust = fal
           <Field label="交付目标"><textarea rows={1} required={!delivery || target !== original?.target} maxLength={2048} value={target} onChange={e => setTarget(e.target.value)} /></Field>
           <div className="biz-fields">
             {delivery && <Field label="服务类别"><select value={kind} onChange={e => setKind(e.target.value as Delivery['kind'])}>{Object.entries(kinds).map(([k,v]) => <option key={k} value={k}>{v}</option>)}</select></Field>}
-            <Field label="交付状态"><input required maxLength={2048} value={status} onChange={e => setStatus(e.target.value)} placeholder="填写部门已批准的状态名称" /></Field>
+            <Field label="交付状态"><select required value={status} disabled={!policy} onChange={e => setStatus(e.target.value)}>
+              <option value="">选择已批准的交付状态</option>
+              {status && !approved && <option disabled value={status}>{status} · 待核对</option>}
+              <optgroup label="进行中">{policy?.open.map(s => <option key={s}>{s}</option>)}</optgroup>
+              <optgroup label="已完成">{policy?.completed.map(s => <option key={s}>{s}</option>)}</optgroup>
+            </select></Field>
           </div>
         </>}
         <Field label="交付 DDL"><input type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>
         <div className="academic-span"><Field label="备注"><textarea rows={4} placeholder="可记录调整原因及后续安排" maxLength={4096} value={notes} onChange={e => setNotes(e.target.value)} /></Field></div>
       </div>
       {!delivery && kind !== 'other' && <TeacherField value={teacher} change={setTeacher} kind={kind} />}
-    {adjust ? <Notice tone="info">清空日期将移除 DDL。备注会写入交付记录，可在交付历史中核对变更。</Notice>
-      : <p className="biz-note">未发布部门履约规则时不能保存交付。{delivery && '已分配老师不符新类别时须先撤销指派。清空原有日期即移除 DDL。'}</p>}
+    <QueryState query={options}>{({policy: p}) => !p ? <Notice tone="warning">本部门尚未发布履约规则。请联系管理员发布后再保存交付。</Notice>
+      : status && !approved ? <Notice tone="warning">{adjust ? '当前状态已不适用，请先在「修改交付」中更新状态。' : '原状态不在本部门当前规则内，请重新选择。'}</Notice>
+      : <p className="biz-note">{p.completed.includes(status) ? '完成后不再自动提醒。' : `进行中的交付提前 ${p.nearDays} 天提醒，${p.overdueOnDeadline ? '截止当日' : '截止次日'}起计为逾期。`}
+        {delivery && '清空日期将移除 DDL。'}{adjust ? '调整原因将随备注留存在交付历史。' : delivery && '更换服务类别前请核对已指派教师的资格。'}</p>}</QueryState>
     {version.guard}{save.notice}<div className="biz-actions">
       <button type="button" disabled={save.isPending} className="button outline" onClick={close}>取消</button>
-      <button className="biz-primary" disabled={save.blocked || version.stale || (!adjust && (!content.trim() || !status.trim() || ((!delivery || target !== original?.target) && !target.trim()))) || (!!delivery && Object.keys(patch).length < 2)}>{delivery ? '保存交付' : '创建服务'}</button>
+      <button className="biz-primary" disabled={save.blocked || version.stale || !options.isSuccess || !approved || (!adjust && (!content.trim() || ((!delivery || target !== original?.target) && !target.trim()))) || (!!delivery && Object.keys(patch).length < 2)}>{delivery ? '保存交付' : '创建服务'}</button>
     </div></form>
   </AcademicDialog>;
 }

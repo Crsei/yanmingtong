@@ -123,6 +123,8 @@ func TestOperatorControls(t *testing.T) {
 	call("policy", policy, 409)
 	finance := body{"版本编号": "S01", "费用类型": "课时费", "业务类别": "作品集", "课时方向": "设计", "标准分钟": "60", "每课时单价": "125.708", "生效日": "2026-01-01", "失效日": "2027-01-01", "币种": "CNY", "小数位": "2", "舍入": "四舍五入", "允许跨月": "是", "允许部分付款": "否"}
 	policy["sheet"], policy["fields"] = "费用标准", finance
+	call("policy", policy, 422)
+	finance["审批依据"] = "课时标准批准单 S01"
 	call("policy", policy, 204)
 	finance["版本编号"] = "S02"
 	call("policy", policy, 422)
@@ -130,7 +132,7 @@ func TestOperatorControls(t *testing.T) {
 	call("commission", commission, 204)
 	call("commission", commission, 409)
 	rules := call("rules?department="+dept, nil, 200)
-	if !bytes.Contains(rules, []byte("125.708")) || bytes.Contains(rules, []byte("S02")) || !bytes.Contains(rules, []byte("CM01")) || !bytes.Contains(rules, []byte("pending")) {
+	if !bytes.Contains(rules, []byte("125.708")) || !bytes.Contains(rules, []byte("课时标准批准单 S01")) || bytes.Contains(rules, []byte("S02")) || !bytes.Contains(rules, []byte("CM01")) || !bytes.Contains(rules, []byte("pending")) {
 		t.Fatal("incorrect approved rule history")
 	}
 }

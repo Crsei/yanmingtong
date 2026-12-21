@@ -119,11 +119,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		body.Fields = &p.Fields
 	}
 	if len(p.Bindings) > 0 {
-		choices := make([]BindingChoice, len(p.Bindings))
-		for i, b := range p.Bindings {
-			choices[i] = BindingChoice{Id: b.ID, DepartmentId: b.DepartmentID, Role: Role(b.Role)}
-		}
-		body.Bindings = &choices
+		body.Bindings = &p.Bindings
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(p.Status)
@@ -182,6 +178,12 @@ func (s *server) guard(next http.Handler) http.Handler {
 				}
 				rs.token = ""
 			} else {
+				// An optional read precondition, never an authority to select a grant.
+				if !write && r.Header.Values("X-Work-Identity") != nil && soleHeader(r, "X-Work-Identity") != sess.Actor.BindingID {
+					w.Header().Set("X-Work-Identity-Changed", "1")
+					writeError(w, r, core.Fail(409, "work_identity_changed", "工作身份已切换，请重新打开工作台。"))
+					return
+				}
 				if write && (sess.CSRFToken == "" || subtle.ConstantTimeCompare([]byte(soleHeader(r, "X-CSRF-Token")), []byte(sess.CSRFToken)) != 1) {
 					writeError(w, r, core.Fail(403, "csrf_failed", "Invalid CSRF token."))
 					return
@@ -321,6 +323,11 @@ func validateQuery(raw string, params openapi3.Parameters) error {
 				return invalidInput()
 			}
 			value = n
+		} else if schema.Type.Is("boolean") {
+			if v[0] != "true" && v[0] != "false" {
+				return invalidInput()
+			}
+			value = v[0] == "true"
 		}
 		if err := schema.VisitJSON(value); err != nil {
 			return invalidInput()

@@ -369,9 +369,31 @@ func TestB4DividendSubjects(t *testing.T) {
 		}
 		b4Amount(t, r.Totals[0].Amount, "12")
 	}
+	_, e = db.Exec(ctx, `INSERT INTO fin_dividends(department_id,currency,amount,evidence_ref,approval_ref,settled_on)
+ VALUES($1,'CNY',10.125,'fixture-paid','isolated-slot-test',CURRENT_DATE),($1,'USD',5,'fixture-other','isolated-slot-test',NULL)`, arts.dept)
+	must(t, e)
+	reg := decodeB1[finance.Dividends](t, arts.call(t, "GET", "/finance/dividends?limit=1", nil, nil, 200))
+	if len(reg.Departments) != 1 || reg.Departments[0].ID != arts.dept || len(reg.Items) != 1 || reg.Items[0].EvidenceRef != "" || len(reg.Totals) != 2 || reg.Totals[0].Count != 2 {
+		t.Fatal("register must limit departments and evidence, but not paginate totals or mix currencies")
+	}
+	b4Amount(t, reg.Totals[0].Settled, "10.125")
+	b4Amount(t, reg.Totals[0].Unsettled, "12")
+	paid := decodeB1[finance.Dividends](t, arts.call(t, "GET", "/finance/dividends?settled=true", nil, nil, 200))
+	if len(paid.Items) != 1 || paid.Items[0].SettledOn == "" || len(paid.Totals) != 1 {
+		t.Fatal("settlement status filter ignored")
+	}
+	unpaid := decodeB1[finance.Dividends](t, arts.call(t, "GET", "/finance/dividends?settled=false", nil, nil, 200))
+	if len(unpaid.Items) != 2 || len(unpaid.Totals) != 2 || unpaid.Items[0].SettledOn != "" || unpaid.Items[1].SettledOn != "" {
+		t.Fatal("unsettled scope or currency separation ignored")
+	}
+	arts.call(t, "GET", "/finance/dividends?settled=unknown", nil, nil, 422)
+	arts.call(t, "GET", "/finance/dividends?settled=true&settled=false", nil, nil, 422)
 	eng.call(t, "GET", "/finance/dividends/"+artID, nil, nil, 404)
 	denied.call(t, "GET", "/finance/dividends/"+artID, nil, nil, 403)
-	arts.call(t, "GET", "/finance/dividends/"+artID, nil, nil, 200)
+	detail := decodeB1[finance.Dividend](t, arts.call(t, "GET", "/finance/dividends/"+artID, nil, nil, 200))
+	if detail.EvidenceRef != "fixture-archive" || detail.DepartmentName != reg.Departments[0].Name {
+		t.Fatal("authorized detail missing proof or department name")
+	}
 	for _, p := range []string{"/management/performance", "/finance/ledgers/departments/" + denied.dept} {
 		r := denied.call(t, "GET", p, nil, nil, 200)
 		for _, marker := range [][]byte{[]byte("fixture-archive"), []byte("dividend"), []byte(artID)} {

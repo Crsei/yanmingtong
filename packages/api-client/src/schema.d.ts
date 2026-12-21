@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Authenticate and rotate the session cookie
-         * @description If a live cookie is present, its CSRF token is required. Multiple active grants require an explicit bindingId after password verification.
+         * @description A live cookie requires its CSRF token. After password verification, use the last valid staff choice or return a binding challenge. Mixed employee and non-work accounts always require explicit selection.
          */
         post: operations["login"];
         delete?: never;
@@ -156,6 +156,40 @@ export interface paths {
          * @description 经办人取自当前会话。data 按操作严格校验。学生建档、派师和授课只开放给实际登录的超级管理员，不代签合同或自动支付课时费。
          */
         post: operations["executeAdministration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/work-identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本人有效员工岗位、各岗位的业务待办和未读提醒数量，不返回其他岗位的业务明细 */
+        get: operations["listWorkIdentities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 切换为本人另一个有效员工岗位，轮换会话，不延长登录时间 */
+        post: operations["switchWorkIdentity"];
         delete?: never;
         options?: never;
         head?: never;
@@ -680,6 +714,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sales/commissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read commission totals and actual allocations for signed customers owned by the active salesperson */
+        get: operations["getSalesCommissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sales/students/{id}/fees": {
         parameters: {
             query?: never;
@@ -942,6 +993,23 @@ export interface paths {
         };
         /** Read a single instruction as the still-assigned recipient teacher */
         get: operations["getAcademicDeliveryReminder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/academic/planning-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Department majors, active advisor bindings and approved follow-up scope for academic staff. */
+        get: operations["getAcademicPlanningOptions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1521,6 +1589,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/finance/lesson-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 财务查看本部门授课类别许可范围及全部已发布政策版本
+         * @description 许可范围不等于已核价。方向取自批准件，不按部门名称推断。计价按业务日，生效日含、失效日不含。仅可从管理台依据批准件发布新版本。
+         */
+        get: operations["b4LessonCategories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/finance/lesson-rate-options": {
         parameters: {
             query?: never;
@@ -1997,6 +2085,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/editorial/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["B5CSources"];
+        put?: never;
+        post: operations["B5CRegisterSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/editorial/sources/{id}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["B5CSourceSchedule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/editorial/batches": {
         parameters: {
             query?: never;
@@ -2255,6 +2377,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/guest/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get: operations["B5COrderStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guest/orders/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["B5CResumeOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/guest/offers": {
         parameters: {
             query?: never;
@@ -2278,7 +2436,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["B5COrders"];
         put?: never;
         post: operations["B5COrder"];
         delete?: never;
@@ -2899,10 +3057,35 @@ export interface components {
             /** @enum {string} */
             alert?: "near" | "overdue";
         };
+        B2PlanningOptions: {
+            majors: {
+                id: components["schemas"]["Id"];
+                name: string;
+                code: string;
+            }[];
+            advisors: {
+                id: components["schemas"]["Id"];
+                name: string;
+                majorId?: components["schemas"]["Id"];
+            }[];
+            policy?: components["schemas"]["B2Policy"];
+        };
+        B2Policy: {
+            version: components["schemas"]["Version"];
+            timezone: string;
+            nearDays: number;
+            overdueOnDeadline: boolean;
+            open: string[];
+            completed: string[];
+            /** @description Empty means all service statuses are in scope. */
+            dueStatuses: string[];
+            weekStart: number;
+        };
         B2Overview: {
             policyVersion: components["schemas"]["Version"];
             businessDate: components["schemas"]["CivilDate"];
             nearDays: number;
+            policy: components["schemas"]["B2Policy"];
             items: components["schemas"]["B2OverviewItem"][];
         };
         B2StudentRef: {
@@ -3575,9 +3758,24 @@ export interface components {
         B4LessonRates: {
             items: components["schemas"]["B4LessonRate"][];
         };
+        B4LessonCategories: {
+            tracks: {
+                /** @enum {string} */
+                track: "design" | "engineering" | "management";
+                categories: ("portfolio" | "design_software" | "gpa" | "paper" | "patent" | "competition" | "other")[];
+            }[];
+            policies: components["schemas"]["B4LessonRatePolicy"][];
+        };
         B4LessonRatePolicy: {
             id: components["schemas"]["Id"];
+            /** @enum {string} */
+            track: "design" | "engineering" | "management";
             category: string;
+            digits: number;
+            /** @enum {string} */
+            rounding: "half_up" | "down";
+            allowPartial: boolean;
+            allowCrossMonth: boolean;
             version: string;
             approvalRef: string;
             validFrom: components["schemas"]["CivilDate"];
@@ -3760,17 +3958,26 @@ export interface components {
         B4Dividend: {
             id: components["schemas"]["Id"];
             departmentId: components["schemas"]["Id"];
+            departmentName: string;
             currency: components["schemas"]["Currency"];
             amount: string;
             settledOn?: components["schemas"]["CivilDate"];
-            evidenceRef: string;
+            evidenceRef?: string;
         };
         B4Dividends: {
+            departments: {
+                id: components["schemas"]["Id"];
+                name: string;
+                code: string;
+            }[];
             items: components["schemas"]["B4Dividend"][];
             totals: components["schemas"]["B4Sum"][];
         };
         B4Sum: {
             currency: components["schemas"]["Currency"];
+            count: number;
+            settled: string;
+            unsettled: string;
             amount: string;
         };
         B4Source: {
@@ -3797,6 +4004,41 @@ export interface components {
             dueOn?: components["schemas"]["CivilDate"];
             items: components["schemas"]["B4Receipt"][];
         };
+        B5CSourceInput: {
+            url: string;
+            /** @enum {string} */
+            kind: "summer_camp" | "pre_admission";
+            /** @enum {string} */
+            mode: "document" | "feed";
+            policyRef: string;
+            periodSeconds: number;
+            reminderSeconds: number;
+        };
+        B5CScheduleInput: {
+            paused: boolean;
+            periodSeconds: number;
+            policyRef: string;
+            /** Format: int64 */
+            expectedVersion: number;
+            reason: string;
+        };
+        B5CSource: {
+            id: components["schemas"]["Id"];
+            url: string;
+            kind: string;
+            /** @enum {string} */
+            mode: "document" | "feed";
+            policyRef: string;
+            minimumPeriodSeconds: number;
+            periodSeconds: number;
+            reminderSeconds: number;
+            enabled: boolean;
+            paused: boolean;
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            nextRun: string;
+        };
         B5CBatch: {
             id: components["schemas"]["Id"];
             sourceId: components["schemas"]["Id"];
@@ -3810,6 +4052,12 @@ export interface components {
             detail: string;
         };
         B5CCandidate: {
+            kind: string;
+            latest: boolean;
+            sourceActive: boolean;
+            /** @enum {string} */
+            status: "pending" | "approved" | "rejected" | "published" | "withdrawn";
+            feedUrl?: string;
             id: components["schemas"]["Id"];
             resourceId: components["schemas"]["Id"];
             batchId: components["schemas"]["Id"];
@@ -3915,7 +4163,37 @@ export interface components {
             id: components["schemas"]["Id"];
             enabled: boolean;
         };
+        B5CGuestResource: {
+            id: components["schemas"]["Id"];
+            available: boolean;
+            listed: boolean;
+            title?: string;
+            kind?: string;
+        };
+        B5CGuestOrder: {
+            id: components["schemas"]["Id"];
+            offerId: components["schemas"]["Id"];
+            title: string;
+            /** Format: int64 */
+            amount: number;
+            currency: string;
+            /** Format: int64 */
+            durationSeconds: number;
+            items: components["schemas"]["B5CGuestResource"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            startsAt?: string;
+            /** Format: date-time */
+            endsAt?: string;
+            /** @enum {string} */
+            status: "pending" | "processing" | "failed" | "canceled" | "paid" | "revoked" | "expired" | "scheduled" | "unavailable";
+            canResume: boolean;
+        };
         B5COffer: {
+            items: components["schemas"]["B5CGuestResource"][];
+            latestOrderId?: components["schemas"]["Id"];
+            renewable: boolean;
             id: components["schemas"]["Id"];
             title: string;
             product: string;
@@ -3941,6 +4219,9 @@ export interface components {
             publishableKey: string;
         };
         B5CEntitlement: {
+            title: string;
+            items: components["schemas"]["B5CGuestResource"][];
+            accessible: boolean;
             orderId: components["schemas"]["Id"];
             offerId: components["schemas"]["Id"];
             resources: components["schemas"]["Id"][];
@@ -4275,7 +4556,7 @@ export interface components {
         /** @enum {string} */
         Role: "sales" | "blogger" | "academic" | "advisor" | "teacher" | "finance" | "director" | "student" | "editor" | "guest";
         /** @enum {string} */
-        MaterialType: "application/pdf" | "image/png" | "image/jpeg";
+        MaterialType: "application/pdf" | "image/png" | "image/jpeg" | "video/mp4";
         LoginInput: {
             identifier: string;
             /** Format: password */
@@ -4285,7 +4566,16 @@ export interface components {
         BindingChoice: {
             id: components["schemas"]["Id"];
             departmentId: components["schemas"]["Id"];
+            departmentName: string;
+            departmentCode: string;
+            majorName?: string;
+            majorCode?: string;
             role: components["schemas"]["Role"];
+        };
+        WorkIdentity: components["schemas"]["BindingChoice"] & {
+            pendingCount?: number;
+            pendingLabel: string;
+            unreadCount: number;
         };
         PreviewTarget: {
             bindingId: components["schemas"]["Id"];
@@ -4361,6 +4651,10 @@ export interface components {
             bindingId: components["schemas"]["Id"];
             departmentId: components["schemas"]["Id"];
             departmentName: string;
+            majorName?: string;
+            majorCode?: string;
+            /** @description 仅本人直接登录且另有有效员工岗位时返回 true，不作为授权依据。 */
+            canSwitchIdentity?: boolean;
             role: components["schemas"]["Role"];
             csrfToken: string;
             /** Format: date-time */
@@ -4377,7 +4671,7 @@ export interface components {
             /** @description 为 true 时仅可查看当前身份、修改本人密码或退出登录。 */
             mustChangePassword: boolean;
         };
-        /** @description A contract original binds to its sales lead. Task evidence, student material, financial evidence and released educational material bind to a delivery, student, uploader or department respectively. A promotion_image (PNG or JPEG only) uses the blogger's user ID as resourceId and is private to the uploading binding. An announcement attachment uses the publishing department ID as resourceId and may be published once by its uploading binding. Staging grants no read authority. */
+        /** @description A contract original binds to its sales lead. Task evidence, student material, financial evidence and released educational material bind to a delivery, student, uploader or department respectively. A promotion_image (PNG or JPEG only) uses the blogger's user ID as resourceId and is private to the uploading binding. An announcement attachment uses the publishing department ID as resourceId and may be published once by its uploading binding. Staging grants no read authority. Only course proof for task_evidence (assigned teacher, delivery ID) or lesson_evidence (system administrator, student ID) accepts MP4 video with a .mp4 filename up to 128 MiB. Attendance requires a separate PNG or JPEG. All non-video uploads remain limited to 10 MiB. */
         UploadInput: {
             /** @enum {string} */
             purpose?: "department_material" | "contract_original" | "task_evidence" | "student_material" | "finance_evidence" | "library_material" | "promotion_image" | "announcement" | "lesson_evidence";
@@ -4785,6 +5079,34 @@ export interface components {
             total: components["schemas"]["FeeAmount"];
             paid: components["schemas"]["FeeAmount"];
             unpaid: components["schemas"]["FeeAmount"];
+        };
+        CommissionPayee: {
+            payeeId: components["schemas"]["Id"];
+            payeeName: string;
+            studentCount: number;
+            totals: components["schemas"]["FeeTotals"];
+        };
+        CommissionSource: {
+            payeeName: string;
+            customerName: string;
+            source: components["schemas"]["FeeSource"];
+        };
+        CommissionOverview: {
+            currency?: components["schemas"]["Currency"];
+            currencies: components["schemas"]["Currency"][];
+            years: string[];
+            studentCount: number;
+            sourceCount: number;
+            overall: components["schemas"]["FeeTotals"];
+            groups: components["schemas"]["FeeGroup"][];
+            payees: {
+                items: components["schemas"]["CommissionPayee"][];
+                nextCursor?: components["schemas"]["Id"];
+            };
+            sources: {
+                items: components["schemas"]["CommissionSource"][];
+                nextCursor?: components["schemas"]["Id"];
+            };
         };
         FeeStatement: {
             studentId: components["schemas"]["Id"];
@@ -5322,7 +5644,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                section: "units" | "people" | "rules" | "audit" | "entryStaff" | "students" | "lessons" | "financeAccess";
+                section: "units" | "people" | "rules" | "audit" | "entryStaff" | "students" | "lessons" | "offers" | "offerResources" | "financeAccess";
             };
             cookie?: never;
         };
@@ -5351,7 +5673,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection" | "lessonAttendance" | "financeAccess";
+                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection" | "lessonAttendance" | "financeAccess" | "offer";
             };
             cookie?: never;
         };
@@ -5375,6 +5697,61 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedType"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    listWorkIdentities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 列表包含当前岗位，未批准统计口径时不返回待办数。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkIdentity"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    switchWorkIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    bindingId: components["schemas"]["Id"];
+                };
+            };
+        };
+        responses: {
+            /** @description 切换成功，请重新读取 /me，在新身份下打开工作台。 */
+            204: {
+                headers: {
+                    "Set-Cookie": components["headers"]["SessionCookie"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["TooLarge"];
             415: components["responses"]["UnsupportedType"];
@@ -5545,6 +5922,7 @@ export interface operations {
                     "application/pdf": string;
                     "image/png": string;
                     "image/jpeg": string;
+                    "video/mp4": string;
                 };
             };
             401: components["responses"]["Unauthenticated"];
@@ -6469,6 +6847,51 @@ export interface operations {
             default: components["responses"]["Unexpected"];
         };
     };
+    getSalesCommissions: {
+        parameters: {
+            query?: {
+                /** @description Defaults to the first authorized currency in code order. Currencies are never combined. */
+                currency?: components["schemas"]["Currency"];
+                /** @description Settlement year. */
+                year?: string;
+                /** @description Settlement month. Must agree with year if both are supplied. */
+                month?: components["schemas"]["Month"];
+                /** @description Literal substring of recipient or customer name or identifier or source or contract ID. */
+                q?: string;
+                payeeId?: components["schemas"]["Id"];
+                studentId?: components["schemas"]["Id"];
+                group?: components["schemas"]["FeeGroupName"];
+                category?: "intermediary" | "blogger" | "consulting" | "channel" | "sales" | "operations";
+                /** @description Payment state of each source before aggregation. */
+                payment?: "unpaid" | "partial" | "paid";
+                /** @description Exclusive recipient ID from payees.nextCursor. */
+                payeeCursor?: components["schemas"]["Id"];
+                /** @description Exclusive UUID cursor from nextCursor; results are in ascending ID order. */
+                cursor?: components["parameters"]["AfterId"];
+                limit?: components["parameters"]["PageLimit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All matching totals and distinct student counts; cursor pages sources independently of payeeCursor. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionOverview"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
     getStudentFees: {
         parameters: {
             query: {
@@ -6980,6 +7403,29 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    getAcademicPlanningOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A missing policy means no rule is published; planning is still available. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B2PlanningOptions"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
             default: components["responses"]["Unexpected"];
         };
     };
@@ -8051,6 +8497,29 @@ export interface operations {
             default: components["responses"]["Unexpected"];
         };
     };
+    b4LessonCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 各方向许可的类别及当前部门完整的课时费政策历史，不含教师名单。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B4LessonCategories"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
     b4LessonRateOptions: {
         parameters: {
             query?: never;
@@ -8947,6 +9416,7 @@ export interface operations {
         parameters: {
             query?: {
                 departmentId?: components["schemas"]["Id"];
+                settled?: boolean;
                 cursor?: components["schemas"]["Id"];
                 limit?: number;
             };
@@ -8991,6 +9461,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["B4Dividend"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    B5CSources: {
+        parameters: {
+            query?: {
+                /** @description Exclusive UUID cursor from nextCursor; results are in ascending ID order. */
+                cursor?: components["parameters"]["AfterId"];
+                limit?: components["parameters"]["PageLimit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Department source registrations and operator-approved schedules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B5CSource"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    B5CRegisterSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["B5CSourceInput"];
+            };
+        };
+        responses: {
+            /** @description Registered disabled, pending separate operator authorization */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B5CSource"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    B5CSourceSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["B5CScheduleInput"];
+            };
+        };
+        responses: {
+            /** @description Pause, resume or reschedule without exceeding the approved frequency */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B5CSource"];
                 };
             };
             401: components["responses"]["Unauthenticated"];
@@ -9499,12 +10058,69 @@ export interface operations {
             default: components["responses"]["Unexpected"];
         };
     };
+    B5COrderStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current binding's order and verified payment outcome, without provider credentials */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B5CGuestOrder"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    B5CResumeOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resume the same payable order, never a new purchase */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B5COrder"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
     B5COffers: {
         parameters: {
             query?: {
                 /** @description Exclusive UUID cursor from nextCursor; results are in ascending ID order. */
                 cursor?: components["parameters"]["AfterId"];
                 limit?: components["parameters"]["PageLimit"];
+                resourceId?: components["schemas"]["Id"];
+                offerId?: components["schemas"]["Id"];
             };
             header?: never;
             path?: never;
@@ -9525,6 +10141,35 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    B5COrders: {
+        parameters: {
+            query?: {
+                /** @description Exclusive last order ID in reverse creation order */
+                cursor?: components["schemas"]["Id"];
+                limit?: components["parameters"]["PageLimit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current binding's orders in reverse creation order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B5CGuestOrder"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["Invalid"];
             default: components["responses"]["Unexpected"];
         };

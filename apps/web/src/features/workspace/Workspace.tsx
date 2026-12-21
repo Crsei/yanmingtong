@@ -8,6 +8,7 @@ import { RecentNotices } from '../inbox/Inbox';
 import { salesPreview } from '../sales/availability';
 import { workspaceAvailable } from '../portal/availability';
 import styles from '../password/PasswordActions.module.css';
+import WorkIdentitySwitcher from './WorkIdentitySwitcher';
 
 const PortalLayout = lazy(() => import('../portal/PortalLayout'));
 const HomeSignals = lazy(() => import('../portal/HomeSignals'));
@@ -26,8 +27,10 @@ export function WorkspaceShell() {
     <Link className="header-action" to="/password">修改密码</Link>
     {exit}
   </span>;
+  const identitySwitcher = session.canSwitchIdentity && !session.systemAdmin && !session.systemPreview && !session.previewAdminBindingId
+    && session.role !== 'student' && session.role !== 'guest' ? <WorkIdentitySwitcher /> : null;
   if (workspaceAvailable(session)) return <Suspense fallback={<Loading>正在打开工作台…</Loading>}>
-    <PortalLayout signOut={signOut} error={error} />
+    <PortalLayout signOut={signOut} error={error} identitySwitcher={identitySwitcher} />
   </Suspense>;
   return <div className="workspace">
     <a href="#workspace-main" className="skip-link">跳到主要内容</a>
@@ -36,7 +39,7 @@ export function WorkspaceShell() {
       <div className="account-tools"><span className="account-name" title={session.displayName}>{session.displayName}</span><span className="identity-role">{roleLabel(session.role)}</span>{signOut}</div>
     </header>
     <div className="workspace-body">
-      <aside className="rail"><p className="rail-label">工作区</p><nav aria-label="工作台导航">
+      <aside className="rail">{identitySwitcher}<p className="rail-label">工作区</p><nav aria-label="工作台导航">
         {session.systemAdmin && <Link to="/system">系统管理</Link>}
         <Link to="/home" activeProps={{ 'aria-current': 'page' }}>我的工作台</Link>
         {salesPreview && session.role === 'sales' && <Link to="/sales/leads" search={{}} activeProps={{ 'aria-current': 'page' }} activeOptions={{ includeSearch: false }}>销售获客</Link>}
@@ -54,8 +57,13 @@ export function Home() {
   return <>
     <div className="page-intro"><p className="eyebrow">我的工作台</p><h1>{roleLabel(session.role)}工作台</h1><p>欢迎回来，{session.displayName}。</p></div>
     <section className="panel identity-card" aria-labelledby="identity-heading">
-      <div><h2 id="identity-heading">当前登录身份</h2><p>本次会话仅使用下列身份。切换身份请先退出，再重新登录。</p></div>
-      <dl className="identity-facts"><div><dt>账号名称</dt><dd>{session.displayName}</dd></div><div><dt>角色</dt><dd>{roleLabel(session.role)}</dd></div><div><dt>部门标识</dt><dd className="mono">{session.departmentId}</dd></div></dl>
+      <div><h2 id="identity-heading">当前登录身份</h2><p>当前工作台仅展示此身份有权访问的内容。</p></div>
+      <dl className="identity-facts">
+        <div><dt>账号名称</dt><dd>{session.displayName}</dd></div>
+        <div><dt>角色</dt><dd>{roleLabel(session.role)}</dd></div>
+        <div><dt>所属部门</dt><dd>{session.departmentName}</dd></div>
+        {(session.majorName || session.majorCode) && <div><dt>专业</dt><dd>{session.majorName}{session.majorCode && `（${session.majorCode}）`}</dd></div>}
+      </dl>
     </section>
     <section className="panel" aria-labelledby="recent-heading"><div className="panel-heading"><h2 id="recent-heading">最近通知</h2><Link to="/inbox" search={{}}>查看全部通知</Link></div><RecentNotices /></section>
   </>;

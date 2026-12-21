@@ -47,13 +47,34 @@ AND b.valid_from <= statement_timestamp() AND (b.valid_until IS NULL OR b.valid_
 FOR UPDATE OF u FOR SHARE OF b FOR UPDATE OF s;
 
 -- name: ActiveBindings :many
-SELECT b.id::text AS binding_id, b.department_id::text AS department_id, d.name AS department_name, b.role,
+SELECT b.id::text AS binding_id, b.department_id::text AS department_id, d.name AS department_name, d.code AS department_code, b.role,
+       COALESCE(m.name,'')::text AS major_name, COALESCE(m.code,'')::text AS major_code,
+       EXISTS (SELECT FROM employee_work_bindings e WHERE e.id=b.id) AS work_identity,
+       EXISTS (SELECT FROM work_identity_preferences p WHERE p.user_id=b.user_id AND p.binding_id=b.id) AS preferred,
        EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id = b.id) AS preview_admin,
        EXISTS (SELECT FROM system_administrators a WHERE a.binding_id = b.id) AS system_admin
 FROM role_bindings b JOIN departments d ON d.id = b.department_id
+LEFT JOIN majors m ON m.id=b.major_id AND m.department_id=b.department_id
 WHERE b.user_id = sqlc.arg(user_id)::text::uuid
 AND b.valid_from <= statement_timestamp() AND (b.valid_until IS NULL OR b.valid_until > statement_timestamp())
-ORDER BY b.department_id, b.role, b.id FOR SHARE OF b;
+ORDER BY d.name,d.code,b.role,m.name,m.code,b.id FOR SHARE OF b;
+
+-- name: RememberWorkIdentity :exec
+INSERT INTO work_identity_preferences(user_id,binding_id)
+VALUES (sqlc.arg(user_id)::text::uuid,sqlc.arg(binding_id)::text::uuid)
+ON CONFLICT (user_id) DO UPDATE SET binding_id=EXCLUDED.binding_id
+WHERE work_identity_preferences.binding_id<>EXCLUDED.binding_id;
+
+-- name: RotateWorkIdentity :one
+UPDATE sessions s SET token_hash=sqlc.arg(new_hash)::bytea, binding_id=target.id,
+    expires_at=LEAST(s.expires_at,target.valid_until)
+FROM employee_work_bindings target
+WHERE s.token_hash=sqlc.arg(old_hash)::bytea AND s.expires_at>statement_timestamp()
+  AND s.user_id=sqlc.arg(user_id)::text::uuid AND s.binding_id=sqlc.arg(current_id)::text::uuid
+  AND s.preview_admin_binding_id IS NULL AND s.system_preview_owner_id IS NULL
+  AND EXISTS (SELECT FROM employee_work_bindings owner WHERE owner.id=s.binding_id AND owner.user_id=s.user_id)
+  AND target.id=sqlc.arg(target_id)::text::uuid AND target.user_id=s.user_id AND target.id<>s.binding_id
+RETURNING s.expires_at;
 
 -- name: IssueSession :one
 INSERT INTO sessions(token_hash, user_id, binding_id, expires_at)
@@ -66,6 +87,8 @@ RETURNING id::text AS session_id, expires_at;
 -- name: FindSession :one
 SELECT s.user_id::text AS user_id, s.binding_id::text AS binding_id, b.department_id::text AS department_id,
        b.role, u.display_name, d.name AS department_name, s.expires_at, u.must_change_password,
+       COALESCE(m.name,'')::text AS major_name, COALESCE(m.code,'')::text AS major_code,
+       EXISTS (SELECT FROM employee_work_bindings e WHERE e.user_id=b.user_id AND e.id<>b.id) AS other_work_identity,
        EXISTS (SELECT FROM system_administrators a WHERE a.binding_id = b.id) AS system_admin,
        (s.system_preview_owner_id IS NOT NULL)::boolean AS system_preview,
        (s.system_preview_owner_id IS NOT NULL AND s.system_target_binding_id IS NULL AND s.system_student_id IS NULL)::boolean AS role_only,
@@ -82,6 +105,7 @@ SELECT s.user_id::text AS user_id, s.binding_id::text AS binding_id, b.departmen
             ELSE '' END::text AS preview_admin_id
 FROM sessions s JOIN role_bindings b ON b.id = s.binding_id AND b.user_id = s.user_id JOIN users u ON u.id = s.user_id
 JOIN departments d ON d.id = b.department_id
+LEFT JOIN majors m ON m.department_id=b.department_id AND m.id=b.major_id
 LEFT JOIN system_workspace_sessions w ON w.token_hash = s.token_hash
 WHERE s.token_hash = $1 AND s.expires_at > statement_timestamp() AND u.disabled_at IS NULL
 AND (s.system_preview_owner_id IS NULL OR w.token_hash IS NOT NULL)

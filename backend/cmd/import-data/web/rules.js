@@ -1,6 +1,6 @@
 const schedule=['周一','周二','周三','周四','周五','周六','周日'];
 const kinds={lesson:'课时费',frontend:'签约费用',fixed:'固定劳务',extra:'额外工作',project:'项目费',labor:'其他劳务',patent:'专利代理',expense:'其他支出',correction:'冲补差'};
-const lessonKinds={portfolio:'作品集',design_software:'设计软件',gpa:'绩点',paper:'论文',competition:'竞赛',patent:'专利',other:'其他'};
+const lessonKinds={portfolio:'作品集',design_software:'设计软件课',gpa:'绩点课',paper:'论文',competition:'竞赛',patent:'专利',other:'其他'};
 const fees={intermediary:'中介',blogger:'博主',consulting:'咨询',channel:'渠道',sales:'销售',operations:'运营'};
 const tracks={design:'设计',engineering:'理工',management:'经管'};
 const origins={sales:'销售自建',blogger:'博主转介'};
@@ -16,9 +16,10 @@ const version={maxLength:96,placeholder:'按核准件填写'};
 const show=(input,on)=>{input.parentElement.hidden=input.disabled=!on;};
 
 export function ruleDesk({content,dept,policies,node,button,edit,field,detail,box,line,facts,tag,time,read,canManage}) {
-  const {academic,fees:commissions,finance}=policies;
-  function group(title, rows, add, render) {
+  const {academic,fees:commissions,finance,lessonTracks}=policies;
+  function group(title, rows, add, render, intro) {
     const pane=box('admin-unit',box('title',line(node('h2',title),tag(`${rows.length} 版`)),button('发布'+title,add)));
+    if (intro) pane.append(intro);
     if (!rows.length) pane.append(node('p','本部门尚未发布此类规则。'));
     rows.forEach((row,i)=>pane.append(render(row,i))); content.append(pane);
   }
@@ -41,27 +42,41 @@ export function ruleDesk({content,dept,policies,node,button,edit,field,detail,bo
       return fields=>({department:dept,sheet:'统计规则',fields:{...fields,批准时间:fields.批准时间.replace('T',' ')}});
     });
   }
-  function expense() {
-    edit('发布费用标准',`${dept} · 失效日当天不再适用。同一业务来源的有效期不可重叠，已有核算记录保留原标准。`,'policy',grid=>{
+  function expense(previous) {
+    edit('发布费用标准',`${dept} · 生效日含当天，失效日不含当天。同一类别的课时费不能重叠，同期须使用同一核准方向。发布新版不会改写原政策或申报。`,'policy',grid=>{
       const add=(name,attrs={})=>field(grid,name,name,attrs);
+      const choose=values=>({'':'请选择',...options(values)});
       add('版本编号',version);
-      const kind=add('费用类型',{choices:options(Object.values(kinds))});
+      const kind=add('费用类型',{choices:choose(Object.values(kinds)),value:previous?'课时费':''});
+      const track=add('课时方向',{choices:{'':'按批准件选择',...tracks},value:previous?.track});
       const category=add('业务类别');
       const select=add('业务类别',{choices:{}});
-      const track=add('课时方向',{choices:options(Object.values(tracks))});
-      const minutes=add('标准分钟',{type:'number',min:1});
-      const amount=add('每课时单价',{inputMode:'decimal'});
+      const minutes=add('标准分钟',{type:'number',min:1,max:2147483647});
+      const amount=add('每课时单价',{inputMode:'decimal',pattern:'[0-9]{1,18}(\\.[0-9]{1,8})?'});
+      const approval=add('审批依据',{maxLength:256,placeholder:'批准件编号或审批依据'});
+      track.onchange=()=>{
+        const allowed=lessonTracks.find(t=>t.track===track.value)?.categories ?? [];
+        select.replaceChildren(new Option(track.value?'请选择授课类别':'请先选择课时方向',''),
+          ...allowed.map(code=>new Option(lessonKinds[code],code)));
+      };
       kind.onchange=()=>{
         const lesson=kind.value==='课时费', known=lesson || kind.value==='签约费用';
-        for (const input of [track,minutes,amount]) show(input,lesson);
+        for (const input of [track,minutes,amount,approval]) show(input,lesson);
         show(category,!known);show(select,known);
-        select.replaceChildren(...Object.values(lesson?lessonKinds:fees).map(v=>new Option(v,v)));
+        if (lesson) track.onchange();
+        else if (known) select.replaceChildren(new Option('请选择费用类别',''),...Object.values(fees).map(v=>new Option(v,v)));
       };
       kind.onchange();
+      if (previous) select.value=previous.category;
       add('生效日',{type:'date'}); add('失效日',{type:'date'});
-      add('币种',currency); add('小数位',digits); add('舍入',{choices:options(Object.values(rounding))});
-      for (const name of ['允许部分付款','允许跨月']) add(name,{choices:options(['否','是'])});
-      return fields=>({department:dept,sheet:'费用标准',fields});
+      add('币种',{maxLength:3,pattern:'[A-Z]{3}',placeholder:'三位大写币种代码'});
+      add('小数位',{type:'number',min:0,max:4});
+      add('舍入',{choices:choose(Object.values(rounding))});
+      for (const name of ['允许部分付款','允许跨月']) add(name,{choices:choose(['否','是'])});
+      return fields=>{
+        if (fields.费用类型==='课时费') fields.课时方向=tracks[fields.课时方向];
+        return {department:dept,sheet:'费用标准',fields};
+      };
     });
   }
   function commission() {
@@ -119,7 +134,15 @@ export function ruleDesk({content,dept,policies,node,button,edit,field,detail,bo
   group('签约计费',commissions,commission,p=>detail(`${p.version} · ${origins[p.origin]} · ${p.currency} · ${p.effective_from} 至 ${p.effective_until || '长期'}`,
     facts({'审批依据':p.approval_ref,'精度':`${rounding[p.rounding]} · ${p.precision_digits} 位小数`}),
     ...p.lines.map(l=>node('p',`${l.key} · ${fees[l.category]} / ${groups[l.group]} · ${payees[l.payee]} ${l.payeeId || ''} · ${bases[l.basis]} ${l.amount || '× '+l.rate}`))));
-  group('费用标准',finance,expense,p=>detail(`${p.version} · ${kinds[p.kind]} / ${lessonKinds[p.category] || fees[p.category] || p.category} · ${p.valid_from} 至 ${p.valid_until}`,
-    facts({'审批依据':p.approval_ref,'币种':p.currency,'课时方向':tracks[p.track],'每课时分钟':p.minutes_per_unit,'单价':p.rate,'精度':`${rounding[p.rounding]} · ${p.digits} 位小数`,
-      '允许部分付款':yesNo(p.allow_partial),'允许跨月':yesNo(p.allow_cross_month)})));
+  const permitted=Object.fromEntries(lessonTracks.map(t=>[tracks[t.track],t.categories.map(c=>lessonKinds[c]).join('、')]));
+  group('费用标准',finance,()=>expense(),p=>{
+    const lesson=p.kind==='lesson';
+    const category=lesson?`${tracks[p.track]} / ${lessonKinds[p.category]}`:fees[p.category] || p.category;
+    const row=detail(`${p.version} · ${kinds[p.kind]} / ${category} · ${p.valid_from} 至 ${p.valid_until}（不含）`,
+      facts({'审批依据':p.approval_ref,'币种':p.currency,'每课时分钟':p.minutes_per_unit,'单价':p.rate,'精度':`${rounding[p.rounding]} · ${p.digits} 位小数`,
+        '允许部分付款':yesNo(p.allow_partial),'允许跨月':yesNo(p.allow_cross_month)}));
+    if (lesson) row.append(button('为此授课类别发布新版',()=>expense(p)));
+    return row;
+  },detail('授课类别配置 · 查看各方向许可范围',
+    node('p','请选择「发布费用标准」中的「课时费」，按批准件逐类发布。方向不根据部门名称推断，未发布的类别没有部门单价。'),facts(permitted)));
 }

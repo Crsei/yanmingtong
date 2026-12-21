@@ -9,6 +9,7 @@ sql:
       - db/migrations/00028_system_administrators.sql
       - db/migrations/00030_system_workspace.sql
       - db/migrations/00049_workspace_roster.sql
+      - db/migrations/00050_work_identities.sql
     queries: internal/identity/queries.sql
     gen:
       go:

@@ -21,12 +21,6 @@
 .sales-contracts table a, .sales-contracts table summary { white-space: nowrap; color: var(--primary); cursor: pointer; }
 .sales-contracts .contract-due { color: #ba4449; }
 .sales-contracts .contract-cleared { color: #208261; }
-.sales-contracts .commission-picker > div { min-width: 0; max-width: 100%; }
-.sales-contracts .commission-picker :is(.biz-toolbar,.biz-actions) { margin: 0; gap: 8px; justify-content: flex-end; }
-.sales-contracts .commission-picker .biz-actions { margin-top: 6px; }
-.sales-contracts .commission-picker .biz-actions > label { width: min(245px,100%); }
-.sales-contracts .commission-picker .biz-actions select { padding-block: 5px; font-size: 12px; }
-.sales-contracts .commission-picker .pager { margin: 0; }
 .commission-report > .metric-strip { gap: clamp(16px,2.7vw,40px); margin-bottom: 22px; }
 .commission-report .metric-item { color: var(--portal-subtle); }
 .commission-report .metric-body { min-height: 122px; padding: 15px 20px; }
@@ -35,17 +29,18 @@
 .commission-report > .panel > .biz-tabs { border-bottom: none; }
 .commission-report > .panel > .biz-toolbar { gap: 9px; margin-block: 15px; }
 .commission-report .biz-toolbar > label:first-child { flex-basis: 220px; }
-.commission-report .biz-toolbar > label:not(:first-child) { flex-basis: 142px; }
-.commission-report .biz-toolbar .biz-note { margin-block: 9px; }
+.commission-report .biz-toolbar > label:not(:first-child) { flex-basis: 116px; }
+.commission-report .biz-toolbar > label:nth-child(2) { flex-basis: 85px; }
+.commission-report .contract-paging > h2 { font-weight: 650; }
+.commission-report .contract-paging + .table-scroll { margin-top: 14px; }
 .commission-report .commission-groups table { min-width: 530px; }
 .commission-report .commission-groups thead th { background: #e8efff; height: 46px; }
 .commission-report .commission-groups tbody :is(td,th) { height: 56px; border-bottom: 0; }
 .commission-report .commission-groups tbody tr .contract-progress { max-width: 180px; }
-.commission-report > .biz-notice { margin: 20px 0 0; color: var(--primary); }
-.commission-report .contract-paging + .commission-sources { margin-top: 16px; }
+.commission-report .commission-sources table { min-width: 920px; }
+.commission-report .commission-sources td > a { white-space: normal; }
 .commission-report .commission-sources thead th { background: transparent; color: var(--portal-subtle); border: 0; }
 .commission-report .commission-sources tbody :is(th,td) { height: 50px; }
-.commission-report .payee-id { max-width: 14ch; display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .commission-report .fee-summary { margin-top: 28px; }
 .commission-report .fee-summary > .panel { border: 1px solid var(--line); }
 .commission-report .fee-summary > .panel:last-child h2::before { content: 'i'; display: inline-grid; place-items: center; margin-right: 8px; width: 15px; height: 15px; border-radius: 50%; color: #7150b9; border: 1px solid; font-size: 11px; }
@@ -141,7 +136,6 @@
 @media (max-width: 780px) {
   .contract-result-body { grid-template-columns: minmax(0,1fr); gap: 18px; padding: 18px; }
   .contract-result .contract-receipt, .contract-result .metric-strip, .contract-result .biz-actions { padding: 16px; }
-  .sales-contracts .commission-picker :is(.biz-toolbar,.biz-actions) { justify-content: flex-start; }
   .commission-report > .metric-strip { gap: 10px; }
   .commission-report .metric-item strong { font-size: 21px; }
   .commission-report .metric-body { min-height: 85px; }

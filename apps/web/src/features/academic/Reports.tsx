@@ -19,6 +19,15 @@ function deliveryMatches(d: Delivery, term: string) {
     || d.teacherBindingId?.includes(term) || d.teacherId?.includes(term);
 }
 
+function PolicyDetails({ policy }: { policy: S['B2Policy'] }) {
+  return <details className="biz-note">
+    <summary>部门履约规则 · 版本 {policy.version} · {policy.timezone}</summary>
+    <p>进行中：{policy.open.join('、')}。已完成：{policy.completed.join('、')}。</p>
+    <p>距离截止日 {policy.nearDays} 天内提醒，{policy.overdueOnDeadline ? '截止当日' : '截止次日'}起逾期并列入风险名单。每个阶段按当前规则、期限版本和接收身份各提醒一次，通知任课教师、负责学管和本部门教务。</p>
+    <p>每周{'一二三四五六日'[policy.weekStart - 1]}起算，{policy.dueStatuses.length ? `服务状态为 ${policy.dueStatuses.join('、')} 的学生` : '所有学生'}纳入周跟进。同一学生的多份计划只计一人。</p>
+  </details>;
+}
+
 const views = { list: '列表', timeline: 'DDL 时间轴', board: '看板' };
 function DeliveryRows({ data, detailed }: { data: S['B2Overview']; detailed: boolean }) {
   const { items: rows, businessDate, policyVersion } = data;
@@ -136,6 +145,7 @@ export function Deliveries({overview = false}: {overview?: boolean}) {
         {!overview && <PageLink to="/academic/risks">查看风险学生</PageLink>}
       </div>
     </div>
+    {q.isSuccess && <PolicyDetails policy={q.data.policy} />}
     {assigning && <Notice tone="info">选择学生时仅列出未有效指派的交付。指派后教师获得对应任务权限；取消指派后收回。学管按履约计划分配。</Notice>}
     {!supervising && <section className={assigning ? 'academic-allocation' : 'panel academic-report'} aria-label={overview ? '教学跟进明细' : '部门交付项目'}>
       <QueryState query={q}>{v => <DeliveryRows data={v} detailed={overview} />}</QueryState>
@@ -257,6 +267,7 @@ function RiskList({ data }: { data: S['B2Supervision'] }) {
       {matches.map(s => <RiskCard key={s.studentId} s={s} index={index} today={current?.businessDate} />)}
     </div>
       : data.riskStudents.length ? <Empty title="没有匹配的风险学生">请调整搜索或风险原因。</Empty> : <Empty title="当前无风险学生">当前范围内无逾期或最近回访标记的风险。</Empty>}
+    {current && <PolicyDetails policy={current.policy} />}
     <Notice tone="warning">调整 DDL 后，可在交付历史中核对变更。人工催办仅通知当前受配教师。</Notice>
     <div className="academic-risk-summary">
       <section><div className="panel-heading"><h3>下一批临近交付</h3><PageLink to="/academic/overview?alert=near">交付列表 →</PageLink></div>

@@ -50,8 +50,8 @@ export const pages: readonly PortalPage[] = [
     ['/student/resources','resources','学习资料'], ['/student/feed','feed','业务消息'], ['/student/admissions','admissions','招生资讯与讲座'], ['/student/applications','applications','我的升学申请'],
   ]),
   ...group('publishing',['editor'],[['/content/reviews','reviews','内部资讯审核']]),
-  ...group('publishing',[],[['/public/lectures','publicLectures','公开讲座'],['/public/resources','publicResources','公开资料'],['/public/admissions','publicAdmissions','招生资讯预览'],['/public/items/$id','publicItem','公开预览']],true),
-  ...group('publishing',['guest'],[['/guest/offers','offers','可购权益'],['/guest/entitlements','entitlements','我的权益']]),
+  ...group('publishing',[],[['/public','publicHome','公开首页'],['/public/lectures','publicLectures','公开讲座'],['/public/resources','publicResources','公开资料'],['/public/admissions','publicAdmissions','招生资讯预览'],['/public/items/$id','publicItem','公开预览']],true),
+  ...group('publishing',['guest'],[['/guest/offers','offers','可购权益'],['/guest/orders','guestOrders','我的订单'],['/guest/orders/$id','guestOrder','支付结果'],['/guest/entitlements','entitlements','我的权益']]),
 ];
 export function menuFor(role: Role, dividendAccess: boolean) {
   return pages.filter(p => p.navigation && (p.screen !== 'dividends' || dividendAccess) && (p.roles.includes(role) || (role === 'guest' && p.anonymous)));

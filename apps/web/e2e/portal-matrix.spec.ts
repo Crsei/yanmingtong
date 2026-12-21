@@ -7,12 +7,12 @@ type Visit = [path: string, api: string, action?: [kind: 'button' | 'link', name
 // Independent expectations: neither an absent menu item nor a role filter in the UI proves API authorization.
 const matrix: Record<Role, { entries: Visit[]; denied: [path: string, api: string] }> = {
   sales: {
-    entries: [['/sales/leads','/sales/leads'], ['/sales/contracts','/sales/leads'], ['/sales/commissions','/sales/leads',['button','查询客户']], ['/students','/sales/leads']],
+    entries: [['/sales/leads','/sales/leads'], ['/sales/contracts','/sales/leads'], ['/sales/commissions','/sales/commissions',['button','查询费用']], ['/students','/sales/leads']],
     denied: ['/blogger/promotions','/blogger/promotions'],
   },
   blogger: {
     entries: [['/blogger/promotions','/blogger/promotions',['button','登记宣发']], ['/blogger/leads','/blogger/leads']],
-    denied: ['/sales/commissions','/sales/leads'],
+    denied: ['/sales/commissions','/sales/commissions'],
   },
   academic: {
     entries: [
@@ -70,7 +70,7 @@ const matrix: Record<Role, { entries: Visit[]; denied: [path: string, api: strin
     denied: ['/guest/entitlements','/guest/entitlements'],
   },
   guest: {
-    entries: [['/guest/offers','/guest/offers',['button','刷新商品']], ['/guest/entitlements','/guest/entitlements']],
+    entries: [['/guest/offers','/guest/offers',['button','刷新商品']], ['/guest/orders','/guest/orders',['button','刷新订单']], ['/guest/entitlements','/guest/entitlements']],
     denied: ['/student/tasks','/student/me/dashboard'],
   },
 };
@@ -166,6 +166,16 @@ test('@portal 只有具名人员有分红入口，普通财务直达也不能读
   await entry.click();
   const detail = page.getByRole('link',{name:'查看分红记录'});
   await expect(detail).toBeVisible();
+  const scope = page.getByRole('combobox', {name:'授权部门', exact:true});
+  await expect(scope.locator('option')).toHaveCount(2);
+  await expect(page.getByRole('main')).toContainText('CNY 27.50');
+  await expect(page.getByRole('main')).not.toContainText('PORTAL-DIV-001');
+  await portalPhoto(page, 'dividend-scope');
+  const status = page.getByRole('combobox', {name:'结算状态', exact:true});
+  await status.selectOption('settled');
+  await expect(page.getByText('当前筛选范围内没有分红记录，请调整筛选条件。')).toBeVisible();
+  await status.selectOption('unsettled');
+  await expect(detail).toBeVisible();
   const detailPath = await detail.getAttribute('href');
   expect(detailPath).toMatch(/^\/finance\/dividends\/[a-f0-9-]+$/);
   const scoped = await page.request.get('/api/v1/finance/dividends', { params: { departmentId: other.departmentId, limit: 1 } });
@@ -240,10 +250,18 @@ test('@portal 匿名用户可由登录页访问公开目录，不能读取任何
   await page.goto('/login');
   const [catalogue] = await Promise.all([
     page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/public/opportunities'),
-    page.locator('a[href="/public/admissions"]').click(),
+    page.locator('a[href="/public"]').click(),
   ]);
   expect(catalogue.status()).toBe(200);
   await expect(page.getByRole('navigation',{name:'公共目录'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'公开内容与招生资讯'})).toBeVisible();
+  await portalPhoto(page, 'public-home');
+  await page.getByRole('link',{name:'查看全部预推免资讯'}).click();
+  await expect(page.getByLabel('资讯类别')).toHaveValue('pre_admission');
+  await page.getByRole('link',{name:'公开首页'}).click();
+  await expect(page.getByRole('link',{name:'公开首页'})).toHaveAttribute('aria-current','page');
+  await page.getByRole('link',{name:'我的订单'}).click();
+  await expect(page).toHaveURL(url=>url.pathname==='/login' && url.searchParams.get('returnTo')==='/guest/orders');
   const traffic: string[] = [];
   page.on('request', r => traffic.push(new URL(r.url()).pathname));
   await page.goto('/content/reviews');
@@ -258,7 +276,7 @@ test('@portal 匿名公开页不打开身份接口或通知流；借用有会话
   await loginPortal(privateTab,'editor');
   const page=await privateTab.context().newPage();
   const traffic:string[]=[];page.on('request',r=>{const p=new URL(r.url()).pathname;if(p.startsWith('/api/'))traffic.push(p);});
-  for(const path of ['/public/admissions','/public/lectures','/public/resources']) {
+  for(const path of ['/public','/public/admissions','/public/lectures','/public/resources']) {
     const [response]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/public/opportunities'),page.goto(path)]);
     expect(response.status()).toBe(200); const header=await response.request().allHeaders();expect(Boolean(header.cookie || header['x-csrf-token'])).toBe(false);
     await expect(page.getByRole('navigation',{name:'公共目录'})).toBeVisible();await expect(page.getByRole('button',{name:'退出登录'})).toHaveCount(0);

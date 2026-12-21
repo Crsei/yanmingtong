@@ -162,6 +162,11 @@ else
       # A distinct verified identity lets dispatch and journey scenarios coexist.
       actor DISPATCHSTUDENT E2EA student 资料接收学生 --major-code STUDY
       E2E_DISPATCHSTUDENT_BINDING=$("${sql[@]}" -c "select b.id from role_bindings b join login_identifiers i on i.user_id=b.user_id where i.namespace='employee' and i.normalized=upper('$E2E_DISPATCHSTUDENT_ID') and b.role='student'")
+      # Independent multi-department employee. Do not change the shared role fixtures.
+      actor STAFF SALESW sales 兼岗验收员工 --department-name 销售中心
+      "$scratch/account" grant --identifier "$E2E_STAFF_ID" --department DESIGNW --department-name 设计中心 --role academic >/dev/null
+      "$scratch/account" grant --identifier "$E2E_STAFF_ID" --department DESIGNW --role sales >/dev/null
+      "$scratch/account" grant --identifier "$E2E_STAFF_ID" --department DESIGNW --role advisor --major-code ART --major-name 视觉传达 >/dev/null
       E2E_PORTAL_PG=$pg
       actor_env+=(E2E_PORTAL_PG E2E_MAJOR_ID E2E_DISPATCHSTUDENT_BINDING)
     fi

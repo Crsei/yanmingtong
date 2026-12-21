@@ -2,6 +2,33 @@ package publishing
 
 import "time"
 
+type SourceInput struct {
+	URL             string `json:"url"`
+	Kind            string `json:"kind"`
+	Mode            string `json:"mode"`
+	PolicyRef       string `json:"policyRef"`
+	PeriodSeconds   int    `json:"periodSeconds"`
+	ReminderSeconds int    `json:"reminderSeconds"`
+}
+
+type Source struct {
+	SourceInput
+	ID                   string    `json:"id"`
+	MinimumPeriodSeconds int       `json:"minimumPeriodSeconds"`
+	Enabled              bool      `json:"enabled"`
+	Paused               bool      `json:"paused"`
+	Version              int64     `json:"version"`
+	NextRun              time.Time `json:"nextRun"`
+}
+
+type ScheduleInput struct {
+	Paused          bool   `json:"paused"`
+	PeriodSeconds   int    `json:"periodSeconds"`
+	PolicyRef       string `json:"policyRef"`
+	ExpectedVersion int64  `json:"expectedVersion"`
+	Reason          string `json:"reason"`
+}
+
 type Batch struct {
 	ID         string     `json:"id"`
 	SourceID   string     `json:"sourceId"`
@@ -14,18 +41,23 @@ type Batch struct {
 }
 
 type Candidate struct {
-	ID         string     `json:"id"`
-	ResourceID string     `json:"resourceId"`
-	BatchID    string     `json:"batchId"`
-	SourceURL  string     `json:"sourceUrl"`
-	CapturedAt time.Time  `json:"capturedAt"`
-	Version    int64      `json:"version"`
-	Classifier string     `json:"classifier"`
-	Title      string     `json:"title"`
-	Topic      string     `json:"topic"`
-	School     string     `json:"school"`
-	Deadline   *time.Time `json:"deadline,omitempty"`
-	Body       string     `json:"body"`
+	Kind         string     `json:"kind"`
+	Latest       bool       `json:"latest"`
+	SourceActive bool       `json:"sourceActive"`
+	Status       string     `json:"status"`
+	FeedURL      string     `json:"feedUrl,omitempty"`
+	ID           string     `json:"id"`
+	ResourceID   string     `json:"resourceId"`
+	BatchID      string     `json:"batchId"`
+	SourceURL    string     `json:"sourceUrl"`
+	CapturedAt   time.Time  `json:"capturedAt"`
+	Version      int64      `json:"version"`
+	Classifier   string     `json:"classifier"`
+	Title        string     `json:"title"`
+	Topic        string     `json:"topic"`
+	School       string     `json:"school"`
+	Deadline     *time.Time `json:"deadline,omitempty"`
+	Body         string     `json:"body"`
 }
 
 type ReviewInput struct {

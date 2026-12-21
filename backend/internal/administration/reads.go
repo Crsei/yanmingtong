@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"yanmingtong/backend/internal/core"
+	"yanmingtong/backend/internal/finance"
 	"yanmingtong/backend/internal/identity"
 )
 
@@ -46,6 +47,7 @@ const peopleQuery = `WITH page AS (
 const rulesQuery = `WITH department AS (SELECT id FROM departments WHERE code=$1)
  SELECT json_build_object('academic',ARRAY(SELECT to_json(p) FROM edu_policies p JOIN department d ON d.id=p.department_id ORDER BY version DESC),
  'fees',ARRAY(SELECT to_json(f) FROM acq_fee_policies f JOIN department d ON d.id=f.department_id ORDER BY effective_from DESC,origin,version),
+ 'lessonTracks',$2::jsonb,
  'finance',ARRAY(SELECT to_jsonb(f)||jsonb_build_object('rate',f.rate::text) FROM fin_policies f JOIN department d ON d.id=f.department_id ORDER BY valid_from DESC,kind,version)) FROM department`
 
 // Use a keyset rather than an offset: a new login or file operation between
@@ -83,6 +85,8 @@ func (s *Service) Read(ctx context.Context, session identity.Session, view strin
 		switch view {
 		case "financeAccess":
 			items, err = financeAccessRows(ctx, tx, q)
+		case "offers", "offerResources":
+			items, err = offerRows(ctx, tx, view, q)
 		case "entryStaff", "students":
 			items, err = registrationRows(ctx, tx, view, q)
 		case "lessons":
@@ -119,7 +123,7 @@ func read(ctx context.Context, db querier, view string, q url.Values) ([]json.Ra
 		}
 		sql, args = peopleQuery, []any{keyword, dept, q.Get("role"), offset}
 	case "rules":
-		sql, args = rulesQuery, []any{dept}
+		sql, args = rulesQuery, []any{dept, finance.LessonTracks()}
 	case "audit":
 		cursor, err := strconv.ParseInt(q.Get("cursor"), 10, 64)
 		if cursor < 0 || (q.Get("cursor") != "" && err != nil) {

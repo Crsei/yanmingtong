@@ -27,6 +27,13 @@ func sessionView(session identity.Session) SessionView {
 		}
 	} else if session.SystemAdmin {
 		v.SystemAdmin = &session.SystemAdmin
+	} else if !session.MustChangePassword {
+		if session.CanSwitchIdentity {
+			v.CanSwitchIdentity = &session.CanSwitchIdentity
+		}
+		if session.MajorName != "" {
+			v.MajorName, v.MajorCode = &session.MajorName, &session.MajorCode
+		}
 	}
 	return v
 }

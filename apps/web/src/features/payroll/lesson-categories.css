@@ -1,0 +1,14 @@
+.lesson-catalogue { margin-block: 18px; }
+.lesson-catalogue .pay-filters .biz-field:has(input[type=date]) { flex-basis: 225px; }
+.lesson-catalogue .pay-filters input[type=date] { min-width: 0; border: 0; padding: 0; height: 32px; color: inherit; font: inherit; }
+.lesson-catalogue h3 { font-size: 14px; margin: 0; }
+.lesson-catalogue .page-heading { margin-bottom: 10px; }
+.lesson-catalogue .table-scroll { margin-bottom: 24px; }
+.lesson-catalogue .table-scroll thead th { background: #f2f6fd; color: #536985; }
+.lesson-catalogue .table-scroll tbody tr:hover { background: #e5ebf5; }
+.lesson-catalogue .table-scroll :is(td,th):not(.money-copy) { white-space: nowrap; }
+.lesson-catalogue .money-copy { min-width: 100px; max-width: 240px; overflow-wrap: anywhere; white-space: normal; }
+.lesson-catalogue .lesson-track { display: contents; }
+.lesson-catalogue .lesson-track dd { display: flex; flex-wrap: wrap; gap: 6px; }
+.lesson-catalogue .lesson-track button { border: 1px solid var(--pay-line); background: white; color: var(--pay-ink); border-radius: 6px; padding: 6px 12px; font-size: 13px; }
+.lesson-catalogue .lesson-track button:is(:hover,[aria-pressed=true]) { background: var(--pay-pale); color: var(--pay-blue); border-color: currentColor; }

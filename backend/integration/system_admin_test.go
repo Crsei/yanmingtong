@@ -213,6 +213,51 @@ func TestB0SystemAdmin(t *testing.T) {
 		}
 	}
 	ordinary := provision(t, gateway, "BRANCH", "director")
+	t.Run("guest terms require an independent release", func(t *testing.T) {
+		editor := provision(t, gateway, "STUDY", "editor")
+		source := b5cSourceFixture(t, pool, editor, "material")
+		candidate := source.candidate(t)
+		terms := fields{"product": "pilot", "version": 1, "amount": 2400, "currency": "cny", "durationDays": 30,
+			"approval": "isolated policy", "refundPolicy": "revoke_any", "title": "资料订阅", "resources": []string{source.resource}}
+		write("offer", terms, 422)
+		source.publish(t, candidate, source.review(t, candidate, nil), 0)
+		ordinary.call(t, "GET", admin+"offers", nil, nil, 403)
+		ordinary.call(t, "POST", admin+"offer", fields{"data": terms}, nil, 403)
+		terms["resources"] = []string{source.resource, source.resource}
+		write("offer", terms, 422)
+		terms["resources"] = []string{source.resource}
+		terms["available"] = true
+		write("offer", terms, 422)
+		delete(terms, "available")
+		write("offer", terms, 204)
+		write("offer", terms, 409)
+		rows := decodeB1[[]struct {
+			ID              string
+			Available       bool
+			DurationSeconds int
+		}](t, b.call(t, "GET", admin+"offers?q=pilot", nil, nil, 200))
+		if len(rows) != 1 || rows[0].Available || rows[0].DurationSeconds != 30*86400 {
+			t.Fatal("offer was activated on registration or changed duration")
+		}
+		id := rows[0].ID
+		guest := provision(t, gateway, "STUDY", "guest")
+		list := func() []fields {
+			return decodeB1[[]fields](t, guest.call(t, "GET", "/guest/offers?offerId="+id, nil, nil, 200))
+		}
+		if _, err := db.Exec(ctx, `CALL pub_release_offer($1,'wrong basis',NULL,true)`, id); err == nil || len(list()) != 0 {
+			t.Fatal("unapproved offer available")
+		}
+		_, err := db.Exec(ctx, `CALL pub_release_offer($1,'isolated policy',NULL,true)`, id)
+		must(t, err)
+		if len(list()) != 1 {
+			t.Fatal("independently released version unavailable")
+		}
+		_, err = db.Exec(ctx, `CALL pub_release_offer($1,'isolated policy',$1,false)`, id)
+		must(t, err)
+		if len(list()) != 0 {
+			t.Fatal("retired version still offered")
+		}
+	})
 	for _, other := range []member{sales, ordinary} {
 		other.call(t, "GET", overview, nil, map[string]string{"X-Role": "director", "X-System-Admin": "true"}, 403)
 		other.call(t, "GET", admin+"people", nil, nil, 403)

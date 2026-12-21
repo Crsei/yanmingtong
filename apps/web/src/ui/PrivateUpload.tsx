@@ -13,8 +13,9 @@ type Props = {
   onReady: (file: S['FileView'] | null) => void;
   onPendingChange?: (pending: boolean) => void;
 };
-const allowed = ['image/jpeg','image/png','application/pdf'] as const;
-function mime(value: string): value is FileType { return allowed.some(type => type === value); }
+const images = ['image/png', 'image/jpeg'] as const;
+const documents = [...images, 'application/pdf'] as const;
+const lessonProof = [...documents, 'video/mp4'] as const;
 interface Pending { file: File; key: string; type: FileType; hash?: string; staged?: string }
 const stepText = { hashing: '校验文件', signing: '申请短期授权', putting: '传输文件', confirming: '确认私有文件' };
 // The resource identity is part of a draft, just like the session identity. Never send a late confirmation to a new owner.
@@ -77,18 +78,29 @@ function Upload({purpose, resourceId, departmentId, imageOnly, label, picker, di
     } catch (cause) {
       if (!signal.aborted) {
         if (cause instanceof ApiFailure && cause.problem.code === 'upload_missing') draft.staged = undefined;
+        if (draft.type === 'video/mp4' && cause instanceof ApiFailure) {
+          if (cause.problem.code === 'upload_expired') draft.staged = undefined;
+          if (cause.status === 422) pending.current = null;
+        }
         setError(cause instanceof ApiFailure ? explain(cause) : cause instanceof Error && !(cause instanceof TypeError) ? cause.message : '网络连接中断，请重试当前步骤。');
       }
     } finally { if (request.current === work) { request.current = null; setStep(undefined); } }
   }
   const missing = purpose !== 'department_material' && !resourceId;
+  const recording = !imageOnly && (purpose === 'task_evidence' || purpose === 'lesson_evidence');
+  const allowed = imageOnly ? images : recording ? lessonProof : documents;
   const formats = imageOnly ? 'PNG 或 JPEG' : 'PDF、PNG 或 JPEG';
-  return <div className="biz-upload"><label className={picker ? 'biz-file-picker' : 'biz-field'}>{picker ?? label}<input type="file" aria-label={label} ref={input} accept={imageOnly ? 'image/png,image/jpeg' : allowed.join(',')} disabled={disabled || missing || !!step} onChange={e=>{
+  const limits = `${formats} · 最大 10 MiB${recording ? '；本地录屏 MP4 · 最大 128 MiB' : ''}`;
+  return <div className="biz-upload"><label className={picker ? 'biz-file-picker' : 'biz-field'}>{picker ?? label}<input type="file" aria-label={label} ref={input} accept={allowed.join(',')} disabled={disabled || missing || !!step} onChange={e=>{
     const file=e.currentTarget.files?.[0]; reset(); if (!file) return;
     onPendingChange?.(true);
-    if (!mime(file.type) || (imageOnly && file.type === 'application/pdf') || file.size < 1 || file.size > 10*1024*1024) {setError(`请选择非空 ${formats} 文件，最大 10 MiB。`); return;}
-    const draft={file,key:crypto.randomUUID(),type:file.type}; pending.current=draft; void send(draft);
-  }}/></label><small>{formats} · 最大 10 MiB</small>
+    const mp4 = recording && /\.mp4$/i.test(file.name);
+    const type = allowed.find(mime => mime === (file.type || (mp4 ? 'video/mp4' : '')));
+    if (!type || (type === 'video/mp4' && !mp4) || file.size < 1 || file.size > (type === 'video/mp4' ? 128 : 10) * 1024 * 1024) {
+      setError(`请选择非空文件：${limits}。`); return;
+    }
+    const draft={file,key:crypto.randomUUID(),type}; pending.current=draft; void send(draft);
+  }}/></label><small>{limits}</small>
   {step && <p role="status">{stepText[step]}… <button type="button" className="text-action" onClick={clearSelection}>取消上传</button></p>}
   {error && <p role="alert">{error} {pending.current && !step && <button type="button" className="button outline" disabled={disabled} onClick={()=>{if(pending.current)void send(pending.current);}}>{pending.current.staged?'重试确认':'重试上传'}</button>}</p>}
   {ready && <p role="status">已确认：{ready.filename}</p>}

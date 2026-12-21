@@ -14,7 +14,13 @@ type Actor struct {
 }
 
 type Binding struct {
-	ID, DepartmentID, Role string
+	ID             string `json:"id"`
+	DepartmentID   string `json:"departmentId"`
+	DepartmentName string `json:"departmentName"`
+	DepartmentCode string `json:"departmentCode"`
+	Role           string `json:"role"`
+	MajorName      string `json:"majorName,omitempty"`
+	MajorCode      string `json:"majorCode,omitempty"`
 }
 
 type Problem struct {

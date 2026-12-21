@@ -44,7 +44,7 @@ func (s *Service) PrepareImport(ctx context.Context, tx pgx.Tx, a core.Actor, de
 	f := File{DepartmentID: department, Filename: name, Size: int64(len(data)), ContentType: file.mime}
 	sum := sha256.Sum256(data)
 	key := "batch:" + uuid.NewString()
-	digest, err := validateIntent(f, hex.EncodeToString(sum[:]), key)
+	digest, err := validateIntent(f, purpose, hex.EncodeToString(sum[:]), key)
 	if err != nil {
 		return "", file, err
 	}

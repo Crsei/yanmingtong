@@ -23,20 +23,29 @@ func (q *Queries) AccountPassword(ctx context.Context, userID string) (string, e
 }
 
 const activeBindings = `-- name: ActiveBindings :many
-SELECT b.id::text AS binding_id, b.department_id::text AS department_id, d.name AS department_name, b.role,
+SELECT b.id::text AS binding_id, b.department_id::text AS department_id, d.name AS department_name, d.code AS department_code, b.role,
+       COALESCE(m.name,'')::text AS major_name, COALESCE(m.code,'')::text AS major_code,
+       EXISTS (SELECT FROM employee_work_bindings e WHERE e.id=b.id) AS work_identity,
+       EXISTS (SELECT FROM work_identity_preferences p WHERE p.user_id=b.user_id AND p.binding_id=b.id) AS preferred,
        EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id = b.id) AS preview_admin,
        EXISTS (SELECT FROM system_administrators a WHERE a.binding_id = b.id) AS system_admin
 FROM role_bindings b JOIN departments d ON d.id = b.department_id
+LEFT JOIN majors m ON m.id=b.major_id AND m.department_id=b.department_id
 WHERE b.user_id = $1::text::uuid
 AND b.valid_from <= statement_timestamp() AND (b.valid_until IS NULL OR b.valid_until > statement_timestamp())
-ORDER BY b.department_id, b.role, b.id FOR SHARE OF b
+ORDER BY d.name,d.code,b.role,m.name,m.code,b.id FOR SHARE OF b
 `
 
 type ActiveBindingsRow struct {
 	BindingID      string
 	DepartmentID   string
 	DepartmentName string
+	DepartmentCode string
 	Role           string
+	MajorName      string
+	MajorCode      string
+	WorkIdentity   bool
+	Preferred      bool
 	PreviewAdmin   bool
 	SystemAdmin    bool
 }
@@ -54,7 +63,12 @@ func (q *Queries) ActiveBindings(ctx context.Context, userID string) ([]ActiveBi
 			&i.BindingID,
 			&i.DepartmentID,
 			&i.DepartmentName,
+			&i.DepartmentCode,
 			&i.Role,
+			&i.MajorName,
+			&i.MajorCode,
+			&i.WorkIdentity,
+			&i.Preferred,
 			&i.PreviewAdmin,
 			&i.SystemAdmin,
 		); err != nil {
@@ -180,6 +194,8 @@ func (q *Queries) EnsureMajor(ctx context.Context, arg EnsureMajorParams) (strin
 const findSession = `-- name: FindSession :one
 SELECT s.user_id::text AS user_id, s.binding_id::text AS binding_id, b.department_id::text AS department_id,
        b.role, u.display_name, d.name AS department_name, s.expires_at, u.must_change_password,
+       COALESCE(m.name,'')::text AS major_name, COALESCE(m.code,'')::text AS major_code,
+       EXISTS (SELECT FROM employee_work_bindings e WHERE e.user_id=b.user_id AND e.id<>b.id) AS other_work_identity,
        EXISTS (SELECT FROM system_administrators a WHERE a.binding_id = b.id) AS system_admin,
        (s.system_preview_owner_id IS NOT NULL)::boolean AS system_preview,
        (s.system_preview_owner_id IS NOT NULL AND s.system_target_binding_id IS NULL AND s.system_student_id IS NULL)::boolean AS role_only,
@@ -196,6 +212,7 @@ SELECT s.user_id::text AS user_id, s.binding_id::text AS binding_id, b.departmen
             ELSE '' END::text AS preview_admin_id
 FROM sessions s JOIN role_bindings b ON b.id = s.binding_id AND b.user_id = s.user_id JOIN users u ON u.id = s.user_id
 JOIN departments d ON d.id = b.department_id
+LEFT JOIN majors m ON m.department_id=b.department_id AND m.id=b.major_id
 LEFT JOIN system_workspace_sessions w ON w.token_hash = s.token_hash
 WHERE s.token_hash = $1 AND s.expires_at > statement_timestamp() AND u.disabled_at IS NULL
 AND (s.system_preview_owner_id IS NULL OR w.token_hash IS NOT NULL)
@@ -214,6 +231,9 @@ type FindSessionRow struct {
 	DepartmentName          string
 	ExpiresAt               pgtype.Timestamptz
 	MustChangePassword      bool
+	MajorName               string
+	MajorCode               string
+	OtherWorkIdentity       bool
 	SystemAdmin             bool
 	SystemPreview           bool
 	RoleOnly                bool
@@ -239,6 +259,9 @@ func (q *Queries) FindSession(ctx context.Context, tokenHash []byte) (FindSessio
 		&i.DepartmentName,
 		&i.ExpiresAt,
 		&i.MustChangePassword,
+		&i.MajorName,
+		&i.MajorCode,
+		&i.OtherWorkIdentity,
 		&i.SystemAdmin,
 		&i.SystemPreview,
 		&i.RoleOnly,
@@ -501,6 +524,23 @@ func (q *Queries) RefundAttempt(ctx context.Context, arg RefundAttemptParams) er
 	return err
 }
 
+const rememberWorkIdentity = `-- name: RememberWorkIdentity :exec
+INSERT INTO work_identity_preferences(user_id,binding_id)
+VALUES ($1::text::uuid,$2::text::uuid)
+ON CONFLICT (user_id) DO UPDATE SET binding_id=EXCLUDED.binding_id
+WHERE work_identity_preferences.binding_id<>EXCLUDED.binding_id
+`
+
+type RememberWorkIdentityParams struct {
+	UserID    string
+	BindingID string
+}
+
+func (q *Queries) RememberWorkIdentity(ctx context.Context, arg RememberWorkIdentityParams) error {
+	_, err := q.db.Exec(ctx, rememberWorkIdentity, arg.UserID, arg.BindingID)
+	return err
+}
+
 const removeActorSession = `-- name: RemoveActorSession :one
 DELETE FROM sessions WHERE token_hash = $1::bytea AND user_id = $2::text::uuid
 AND binding_id = $3::text::uuid RETURNING id::text AS session_id
@@ -590,6 +630,39 @@ type RotatePreviewParams struct {
 
 func (q *Queries) RotatePreview(ctx context.Context, arg RotatePreviewParams) (pgtype.Timestamptz, error) {
 	row := q.db.QueryRow(ctx, rotatePreview, arg.NewHash, arg.OldHash, arg.TargetID)
+	var expires_at pgtype.Timestamptz
+	err := row.Scan(&expires_at)
+	return expires_at, err
+}
+
+const rotateWorkIdentity = `-- name: RotateWorkIdentity :one
+UPDATE sessions s SET token_hash=$1::bytea, binding_id=target.id,
+    expires_at=LEAST(s.expires_at,target.valid_until)
+FROM employee_work_bindings target
+WHERE s.token_hash=$2::bytea AND s.expires_at>statement_timestamp()
+  AND s.user_id=$3::text::uuid AND s.binding_id=$4::text::uuid
+  AND s.preview_admin_binding_id IS NULL AND s.system_preview_owner_id IS NULL
+  AND EXISTS (SELECT FROM employee_work_bindings owner WHERE owner.id=s.binding_id AND owner.user_id=s.user_id)
+  AND target.id=$5::text::uuid AND target.user_id=s.user_id AND target.id<>s.binding_id
+RETURNING s.expires_at
+`
+
+type RotateWorkIdentityParams struct {
+	NewHash   []byte
+	OldHash   []byte
+	UserID    string
+	CurrentID string
+	TargetID  string
+}
+
+func (q *Queries) RotateWorkIdentity(ctx context.Context, arg RotateWorkIdentityParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, rotateWorkIdentity,
+		arg.NewHash,
+		arg.OldHash,
+		arg.UserID,
+		arg.CurrentID,
+		arg.TargetID,
+	)
 	var expires_at pgtype.Timestamptz
 	err := row.Scan(&expires_at)
 	return expires_at, err

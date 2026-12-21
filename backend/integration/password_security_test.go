@@ -57,7 +57,7 @@ func TestB0PasswordSecurity(t *testing.T) {
 		}
 		b.csrf = login.CSRFToken
 		checkState(t, b, true)
-		for _, path := range []string{"/me/notifications", "/me/notifications/stream", "/public/opportunities", "/sessions/preview"} {
+		for _, path := range []string{"/me/notifications", "/me/notifications/stream", "/public/opportunities", "/sessions/preview", "/me/work-identities"} {
 			var problem struct{ Code string }
 			b.call(t, "GET", path, nil, nil, 403).decode(t, &problem)
 			if problem.Code != "password_change_required" {
@@ -66,6 +66,7 @@ func TestB0PasswordSecurity(t *testing.T) {
 		}
 		b.call(t, "POST", "/sessions", credentials, nil, 403)
 		b.call(t, "POST", "/uploads", nil, nil, 403)
+		b.call(t, "POST", "/sessions/switch", nil, nil, 403)
 		b.call(t, "POST", "/me/password", body, map[string]string{"X-CSRF-Token": ""}, 403)
 		b.call(t, "POST", "/me/password", body, map[string]string{"Origin": "https://other.invalid"}, 403)
 		for _, invalid := range []string{initial, strings.Repeat("知", 11), strings.Repeat("知", 342)} {
@@ -133,6 +134,8 @@ func TestB0PasswordSecurity(t *testing.T) {
 		var me struct{ CSRFToken string }
 		admin.call(t, "GET", "/me", nil, nil, 200).decode(t, &me)
 		admin.csrf = me.CSRFToken
+		admin.call(t, "GET", "/me/work-identities", nil, nil, 403)
+		admin.call(t, "POST", "/sessions/switch", map[string]string{"bindingId": target.grant}, nil, 403)
 		admin.call(t, "POST", "/me/password", password(target.password, nonce(t)), nil, 403)
 		target.inbox(t, "")
 		accountCmd(t, nonce(t)+"\n", "reset", "--identifier", target.Identifier)

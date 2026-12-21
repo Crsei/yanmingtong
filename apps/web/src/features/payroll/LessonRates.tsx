@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { components } from '@yanmingtong/api-client';
 import { dataOrThrow } from '../../lib/api';
 import { useWorkspace } from '../../lib/workspace';
-import { Pager, Panel, QueryState } from '../../ui/Business';
+import { PageLink, Pager, Panel, QueryState } from '../../ui/Business';
 import { Empty } from '../../ui/Feedback';
 import { Field, PostingResult } from './ClaimView';
 import { categoryName, usePosting } from './data';
@@ -74,7 +74,7 @@ export function LessonRates() {
     return { items: rows.slice(0, 25), next: rows.length > 25 ? rows[24]!.id : undefined };
   } });
   return <Panel title="教师个人单价核准" actions={!preview && <button type="button" className="button outline" onClick={() => setCreating(v => !v)}>{creating ? '收起申请' : '提出个人核价'}</button>}>
-    <p>当前部门：{session.departmentName}。业务日优先采用已核准个人单价，未配置时采用唯一有效的部门课时政策；无费率仍可登记授课，待核价后申报。</p>
+    <p>当前部门：{session.departmentName}。业务日优先采用已核准个人单价，未配置时采用唯一有效的部门课时政策；无费率仍可登记授课，待核价后申报。 <PageLink to="/finance/categories">查看授课类别与政策版本</PageLink></p>
     <QueryState query={options}>{o => <>{creating && (o.teachers.length && o.policies.length ? <Propose options={o} close={() => setCreating(false)}/> : <Empty title="暂不能提出核价">须先由获授权人员配置教师收款关系和部门课时政策。</Empty>)}
       <details><summary>查看部门已批准课时政策</summary>{o.policies.length ? <ul className="money-records">{o.policies.map(p => <li key={p.id}><strong>{categoryName(p.category)} · {p.version}</strong><p>{p.rate} {p.currency} / {p.minutesPerUnit} 分钟 · {p.validFrom}（含）至 {p.validUntil}（不含）</p><p>审批依据：{p.approvalRef}</p></li>)}</ul> : <p>尚无部门课时政策。</p>}</details>
     </>}</QueryState>

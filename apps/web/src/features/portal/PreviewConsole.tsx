@@ -76,7 +76,7 @@ function Directory({ targets }: { targets: Target[] }) {
       {cards.map(({ target, name, entries }) => <section key={target.bindingId} aria-label={name}>
         <PreviewRole role={target.role} displayName={target.displayName} current={session.bindingId === target.bindingId}
           disabled={pending} onClick={() => void open(target, '/home')} />
-        <div className="preview-links">{entries.map(({ path, title }) => path.startsWith('/public/')
+        <div className="preview-links">{entries.map(({ path, title }) => path === '/public' || path.startsWith('/public/')
           ? <PageLink key={path} to={path}>{title}</PageLink>
           : <button key={path} type="button" disabled={pending} onClick={() => void open(target, path)}>{title}</button>)}</div>
       </section>)}

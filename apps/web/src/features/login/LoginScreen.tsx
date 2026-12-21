@@ -165,7 +165,10 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
                         aria-describedby={feedback?.forBinding ? 'login-binding-prompt' : undefined}
                         aria-disabled={isSubmitting} ref={i === 0 ? firstChoice : undefined}
                         onChange={() => { if (!submitting.current) { setSelected(binding.id); setFeedback(null); } }} />
-                      <span>{roleLabel(binding.role)} · 部门 ID：{binding.departmentId}</span>
+                      <span>
+                        <strong>{binding.departmentName}（{binding.departmentCode}） · {roleLabel(binding.role)}</strong>
+                        {(binding.majorName || binding.majorCode) && <small>专业：{binding.majorName}{binding.majorCode && `（${binding.majorCode}）`}</small>}
+                      </span>
                     </label>
                   ))}
                 </fieldset>

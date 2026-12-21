@@ -19,6 +19,12 @@ export function localInput(iso?:string) {
   const d = new Date(iso);
   return new Date(d.getTime() - d.getTimezoneOffset()*60_000).toISOString().slice(0,19);
 }
-export function GuestLinks() {
-  return <nav className="biz-actions" aria-label="游客专属服务"><PageLink to="/guest/offers">游客商品与购买</PageLink><PageLink to="/guest/entitlements">我的内容权益</PageLink></nav>;
+export function GuestLinks({resourceId}: {resourceId?: string}) {
+  return <section className="guest-links">
+    <div><h2>游客专属服务</h2><p className="biz-note">使用游客账号登录，查看可购内容、价格和期限。购买仅开放所列资源，不包含学生工作台。</p></div>
+    <nav className="biz-actions" aria-label="游客专属服务">
+      <PageLink to={resourceId ? `/guest/offers?resourceId=${encodeURIComponent(resourceId)}` : '/guest/offers'}>{resourceId ? '查看相关商品' : '游客商品与购买'}</PageLink>
+      <PageLink to="/guest/orders">我的订单</PageLink><PageLink to="/guest/entitlements">我的内容权益</PageLink>
+    </nav>
+  </section>;
 }

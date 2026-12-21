@@ -93,6 +93,7 @@ var commands = map[string]operation{
 // Direct entry is only available to an authenticated system administrator,
 // never to the local import desk with its operator-supplied display name.
 var systemOnly = map[string]operation{
+	"offer":            typed("登记游客报价", (*Service).registerOffer),
 	"student":          typed("管理员建立学生档案", (*Service).student),
 	"studentProfile":   typed("管理员更正学生档案", (*Service).studentProfile),
 	"assignment":       typed("管理员指派教师", (*Service).assignment),
@@ -172,6 +173,13 @@ func (s *Service) policy(ctx context.Context, tx pgx.Tx, in ruleInput, reason st
 	summary := in.Department + " · " + in.Sheet + " · " + in.Fields["版本号"] + in.Fields["版本编号"]
 	if in.Sheet == "费用标准" {
 		summary += " · " + in.Fields["费用类型"] + " / " + in.Fields["业务类别"]
+		if strings.TrimSpace(in.Fields["费用类型"]) == "课时费" {
+			reason = strings.TrimSpace(in.Fields["审批依据"])
+			if !validText(reason, 256) {
+				return rejected("请填写真实的课时费审批依据或批准件编号，最多 256 个字符。")
+			}
+			summary += " · " + in.Fields["课时方向"] + " · " + in.Fields["生效日"] + " 至 " + in.Fields["失效日"]
+		}
 	}
 	if err := summarize(ctx, tx, summary); err != nil {
 		return err

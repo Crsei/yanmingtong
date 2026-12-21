@@ -5,7 +5,7 @@ import { useWorkspace } from '../../lib/workspace';
 import { dataOrThrow } from '../../lib/api';
 import { Empty } from '../../ui/Feedback';
 import { PageLink, PageTitle, Pager, Panel, QueryState } from '../../ui/Business';
-import { DeliveryLink, Facts, Field, StudentLink, ids, kinds, useBaseVersion, useBrowse, useIntakes, useKey, useSave, uuid, type S } from './shared';
+import { DeliveryLink, Facts, Field, StudentLink, ids, kinds, useBaseVersion, useBrowse, useIntakes, useKey, usePlanningOptions, useSave, uuid, type S } from './shared';
 import { ServiceEditor } from './Delivery';
 import { DeliveryActions } from './DeliveryActions';
 import { Notice } from '../../ui/Design';
@@ -85,7 +85,7 @@ export function Intake({id}:{id:string}) {
   return <div className="academic-sheet">
     <div className="page-heading"><PageTitle title="新生交接详情" eyebrow="入学规划" /><PageLink to="/academic/students">返回新生交接</PageLink></div>
     <QueryState query={q}>{v => <Panel title={v.customerName} actions={<StudentLink id={v.studentId}>学生履约计划</StudentLink>}>
-      <Notice tone="info">来源：{v.direct ? '管理员直接建档，未自动生成合同' : '销售签约'}。交接时登记的人员不代表当前有效指派。请在学生履约计划中核对分配。</Notice>
+      <Notice tone="info">来源：{v.direct ? '直接建档' : '销售签约'}。教务只接收学生信息和服务安排，不接收款项明细或签约原件。当前分配以学生履约计划为准。</Notice>
       <h3 className="academic-group">入学信息</h3>
       <Facts pairs={[...textKeys.map(k => [textFields[k],v.serviceProfile[k]] as const),['入学日期',v.serviceProfile.entryDate],['专业编号',v.serviceProfile.majorId],['学生编号',v.studentId]]} />
       <h3 className="academic-group">交接人员</h3>
@@ -110,6 +110,11 @@ type PlanContext = { plan: Plan; plans: Plan[]; studentName?: string; tasks?: S[
 function PlanEdit({plan,plans,studentName,tasks,advisorOnly,close}:PlanContext & {advisorOnly:boolean;close:()=>void}) {
   const {api} = useWorkspace(); const [original] = useState(plan); const [draft,setDraft] = useState(plan); const base = useBaseVersion(plan.version);
   const list = useId(); const patch: S['B2PlanPatch'] = {leadId:plan.leadId,expectedVersion:base.base};
+  const options = usePlanningOptions();
+  const due = options.data?.policy?.dueStatuses;
+  const advisors = options.data?.advisors.filter(a => !a.majorId || a.majorId === draft.majorId);
+  const advisor = advisors?.find(a => a.id === draft.advisorBindingId);
+  const major = options.data?.majors.find(m => m.id === draft.majorId);
   for (const k of textKeys) if (draft[k] !== original[k]) patch[k] = draft[k];
   if ((draft.entryDate ?? '') !== (original.entryDate ?? '')) { if (draft.entryDate) patch.entryDate = draft.entryDate; else patch.clearEntryDate = true; }
   if ((draft.majorId ?? '') !== (original.majorId ?? '')) { if (draft.majorId) patch.majorId = draft.majorId; else patch.clearMajor = true; }
@@ -128,19 +133,28 @@ function PlanEdit({plan,plans,studentName,tasks,advisorOnly,close}:PlanContext &
       <div className="academic-pair"><span>学生范围</span><strong>{studentName || plan.studentId} · {plan.classType || '服务计划'} · {plan.cohort || '未填届别'}</strong></div>
       <div className="academic-pair"><span>计划编号</span><div>{plan.leadId} · 版本 {plan.version}</div></div>
       <div className="academic-pair"><span>当前学管绑定</span><div>{plan.advisorBindingId || '未指派'}</div></div>
-    </> : <Notice tone="info">{plan.classType || '服务计划'} · {plan.cohort || '未填届别'} · 版本 {plan.version}</Notice>}
+    </> : <Notice tone="info">{plan.classType || '服务计划'} · {plan.cohort || '未填届别'} · 版本 {plan.version}。这里只更新入学及履约安排，收款由财务办理。</Notice>}
     {base.stale && <PlanFacts plan={plan} />}
     <form onSubmit={save.submit} className={advisorOnly ? 'academic-advisor-edit' : 'academic-plan-edit'}>
     <h3 className="academic-group">{advisorOnly ? '新负责学管' : '入学信息'}</h3>
     <div className="biz-fields">
-      {!advisorOnly && <>{textKeys.map(k => <Field key={k} label={textFields[k]}><input maxLength={4096} value={draft[k]} onChange={e => setDraft({...draft,[k]:e.target.value})} /></Field>)}
+      {!advisorOnly && <>{textKeys.map(k => <Field key={k} label={textFields[k]}><input maxLength={4096} value={draft[k]} list={k === 'serviceStatus' ? `${list}-service` : undefined} onChange={e => setDraft({...draft,[k]:e.target.value})} /></Field>)}
+        <datalist id={`${list}-service`}>{[...new Set([...(due ?? []), ...plans.map(p => p.serviceStatus)].filter(Boolean))].map(v => <option key={v} value={v} />)}</datalist>
         <Field label="入学日期"><input type="date" value={draft.entryDate ?? ''} onChange={e => setDraft({...draft,entryDate:e.target.value})} /></Field></>}
       {assignments.map(k => <Field key={k} label={k === 'advisorBindingId' ? '学管绑定编号' : '专业编号'}>
-        <input value={draft[k] ?? ''} list={`${list}-${k}`} pattern={uuid} placeholder="选择已有编号或输入获准 UUID" onChange={e => setDraft({...draft,[k]:e.target.value.trim()})} />
-        <datalist id={`${list}-${k}`}>{[...new Set(plans.map(p => p[k]).filter(Boolean))].map(v => <option value={v} key={v} />)}</datalist>
+        <input aria-label={k === 'advisorBindingId' ? '学管绑定编号' : '专业编号'} value={draft[k] ?? ''} list={`${list}-${k}`} pattern={uuid} placeholder={k === 'advisorBindingId' ? '按姓名选择学管或输入绑定编号' : '按名称选择专业或输入编号'} onChange={e => setDraft({...draft,[k]:e.target.value.trim()})} />
+        <datalist id={`${list}-${k}`}>{k === 'advisorBindingId'
+          ? advisors?.map(a => <option key={a.id} value={a.id}>{a.name} · {a.majorId ? '本专业' : '全部门'}</option>)
+          : options.data?.majors.map(m => <option key={m.id} value={m.id}>{m.name} · {m.code}</option>)}</datalist>
+        {draft[k] && options.isSuccess && <small>{k === 'advisorBindingId' ? advisor?.name ?? '请核对学管的专业范围及在岗状态' : major?.name ?? '未匹配本部门专业'}</small>}
       </Field>)}
     </div>
-    <p className="biz-note">学管必须使用本部门有效的角色绑定编号，不是交接单上的用户编号。新编号请向部门管理员核实。{!advisorOnly && '清空原值将撤销相应日期、专业或学管分配。'}</p>
+    <QueryState query={options}>{({ policy }) => <>
+      <p className="biz-note">候选学管限本部门且符合所选专业。清空学管绑定将撤销本计划的分配。</p>
+      {!advisorOnly && <p className="biz-note">{!policy ? '本部门尚未发布跟进规则，保存规划不代表已纳入周跟进。'
+        : !policy.dueStatuses.length ? '本部门所有服务状态均纳入周跟进。'
+        : `周跟进范围：${policy.dueStatuses.join('、')}。${policy.dueStatuses.includes(draft.serviceStatus) ? '本计划在范围内。' : '本计划不在范围内，其他计划单独判断。'}`}</p>}
+    </>}</QueryState>
     {advisorOnly && <div className="academic-advisor-diff" aria-live="polite">
       <div><small>原学管绑定</small>{plan.advisorBindingId || '未指派'}</div>
       <span aria-hidden="true">→</span>

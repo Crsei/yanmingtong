@@ -20,17 +20,6 @@ import (
 	"yanmingtong/backend/internal/domain"
 )
 
-func Offers(ctx context.Context, s *domain.Store, a core.Actor, p Page) ([]Offer, error) {
-	return domain.Run(ctx, s, a, guests, func(tx pgx.Tx) ([]Offer, error) {
-		return list[Offer](ctx, tx, `SELECT id,title,product,version,amount,currency,duration_seconds "durationSeconds",resources FROM pub_offers f WHERE available AND NOT EXISTS(SELECT FROM unnest(f.resources) x WHERE NOT EXISTS(SELECT FROM pub_live l WHERE l.id=x)) AND ($1='' OR id>NULLIF($1,'')::uuid) ORDER BY id LIMIT $2`, p.After, p.Limit)
-	})
-}
-func Entitlements(ctx context.Context, s *domain.Store, a core.Actor, p Page) ([]Entitlement, error) {
-	return domain.Run(ctx, s, a, guests, func(tx pgx.Tx) ([]Entitlement, error) {
-		return list[Entitlement](ctx, tx, `SELECT o.id "orderId",o.offer_id "offerId",o.resources,e.starts_at "startsAt",e.ends_at "endsAt",x.order_id IS NOT NULL revoked FROM pub_orders o JOIN pub_entitlements e ON e.order_id=o.id LEFT JOIN pub_revocations x ON x.order_id=o.id WHERE o.binding_id=$1 AND ($2='' OR o.id>NULLIF($2,'')::uuid) ORDER BY o.id LIMIT $3`, a.BindingID, p.After, p.Limit)
-	})
-}
-
 type Stripe struct {
 	HTTP                                *http.Client
 	Mode, Secret, Public, WebhookSecret string
@@ -69,12 +58,17 @@ func (p Stripe) Checkout(ctx context.Context, s *domain.Store, a core.Actor, in 
 		if e != nil {
 			return r, e
 		}
-		e = tx.QueryRow(ctx, `SELECT id::text,offer_id::text,amount,currency,coalesce(client_secret,''),created_at,live_mode FROM pub_orders WHERE binding_id=$1 AND request_key=$2`, a.BindingID, key).Scan(&r.ID, &r.OfferID, &r.Amount, &r.Currency, &r.ClientSecret, &r.Created, &r.Live)
+		var payable bool
+		e = tx.QueryRow(ctx, `SELECT o.id::text,o.offer_id::text,o.amount,o.currency,coalesce(o.client_secret,''),o.created_at,o.live_mode,`+payableOrder+`
+			FROM pub_orders o `+orderJoins+` WHERE o.binding_id=$1 AND o.request_key=$2`, a.BindingID, key).Scan(&r.ID, &r.OfferID, &r.Amount, &r.Currency, &r.ClientSecret, &r.Created, &r.Live, &payable)
 		if e != nil {
 			return r, noRow(e)
 		}
 		if r.OfferID != in.OfferID || r.Live != live {
 			return r, domain.Conflict("idempotency_conflict", "Order key is bound to another intent.")
+		}
+		if !payable {
+			return r, domain.Conflict("not_payable", "This order can no longer accept payment.")
 		}
 		return r, nil
 	})
@@ -203,16 +197,25 @@ func (p Stripe) Webhook(ctx context.Context, s *domain.Store, raw []byte, header
 	if json.Unmarshal(raw, &ev) != nil || ev.Object != "event" || !strings.HasPrefix(ev.ID, "evt_") || len(ev.ID) > 255 || ev.Created <= 0 || ev.Created > now.Unix()+300 || ev.Live == nil || *ev.Live != (p.Mode == "live") {
 		return domain.Invalid("event")
 	}
-	if ev.Type != "payment_intent.succeeded" && ev.Type != "charge.refunded" {
+	o := ev.Data.Object
+	intent := o.ID
+	var valid bool
+	switch ev.Type {
+	case "payment_intent.succeeded":
+		valid = o.Status == "succeeded" && o.Received == o.Amount
+	case "payment_intent.payment_failed":
+		valid = o.Status == "requires_payment_method"
+	case "payment_intent.processing":
+		valid = o.Status == "processing"
+	case "payment_intent.canceled":
+		valid = o.Status == "canceled"
+	case "charge.refunded":
+		intent = o.PaymentIntent
+		valid = o.Object == "charge" && strings.HasPrefix(o.ID, "ch_") && o.Paid && o.Status == "succeeded" && o.Refunded > 0 && o.Refunded <= o.Amount
+	default:
 		return nil
 	}
-	o := ev.Data.Object
-	paid := ev.Type == "payment_intent.succeeded"
-	intent := o.PaymentIntent
-	if paid {
-		intent = o.ID
-	}
-	if uuid.Validate(o.Metadata.OrderID) != nil || o.Live == nil || *o.Live != *ev.Live || !strings.HasPrefix(intent, "pi_") || o.Amount <= 0 || (paid && (o.Object != "payment_intent" || o.Status != "succeeded" || o.Received != o.Amount)) || (!paid && (o.Object != "charge" || !strings.HasPrefix(o.ID, "ch_") || !o.Paid || o.Status != "succeeded" || o.Refunded <= 0 || o.Refunded > o.Amount)) {
+	if !valid || (ev.Type != "charge.refunded" && o.Object != "payment_intent") || uuid.Validate(o.Metadata.OrderID) != nil || o.Live == nil || *o.Live != *ev.Live || !strings.HasPrefix(intent, "pi_") || o.Amount <= 0 {
 		return domain.Invalid("payment")
 	}
 	digest := sha256.Sum256(raw)
@@ -247,9 +250,10 @@ func (p Stripe) Webhook(ctx context.Context, s *domain.Store, raw []byte, header
 			}
 			return nil
 		}
-		if paid {
+		switch ev.Type {
+		case "payment_intent.succeeded":
 			_, e = tx.Exec(ctx, `INSERT INTO pub_entitlements(order_id,starts_at,ends_at,grant_event) SELECT id,to_timestamp($2),to_timestamp($2)+duration_seconds*interval '1 second',$3 FROM pub_orders WHERE id=$1 AND NOT EXISTS(SELECT FROM pub_revocations WHERE order_id=$1) ON CONFLICT DO NOTHING`, o.Metadata.OrderID, float64(ev.Created), ev.ID)
-		} else {
+		case "charge.refunded":
 			_, e = tx.Exec(ctx, `INSERT INTO pub_revocations(order_id,reason,event_id) VALUES($1,'verified Stripe refund',$2) ON CONFLICT DO NOTHING`, o.Metadata.OrderID, ev.ID)
 		}
 		return e

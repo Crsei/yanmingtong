@@ -28,6 +28,12 @@
 .portal-rail { position: sticky; top: 0; height: 100dvh; padding: 45px 17px 33px 24px; background: var(--portal-rail); color: var(--rail-text); }
 .portal-shell .workspace-brand { flex: none; gap: 10px; font: 700 20px/1.3 var(--font-display); letter-spacing: 1.5px; }
 .portal-rail .workspace-brand { margin-left: 33px; opacity: .95; }
+.portal-rail .work-identity-trigger { flex: none; margin-top: 18px; background: #1d2c54; color: #c8d4f0; }
+.portal-rail .work-identity-trigger:hover { background: #273b6e; }
+.portal-rail .work-identity-summary strong { color: white; }
+.portal-rail .work-identity-action { color: #aecbff; }
+.portal-rail .work-identity-trigger + .portal-more summary, .portal-rail .work-identity-trigger + .portal-space { margin-top: 8px; }
+.portal-rail:has(.work-identity-trigger) .portal-divider { margin-block: 14px; }
 .portal-more { position: relative; flex: none; min-width: 0; }
 .portal-more summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
 .portal-more summary::-webkit-details-marker { display: none; }
@@ -139,6 +145,8 @@
   .portal-shell { display: block; }
   .portal-rail { position: relative; height: auto; display: grid; grid-template-columns: auto auto minmax(0,1fr); grid-template-rows: auto auto; gap: 8px; padding: 12px; }
   .portal-rail .portal-more { position: static; }
+  .portal-rail .work-identity-trigger { grid-area: 2 / 1 / auto / -1; margin-top: 0; }
+  .portal-rail .work-identity-trigger + .portal-more summary { margin-top: 0; }
   .portal-rail .portal-more summary { margin-top: 0; height: 36px; padding: 6px 10px; }
   .portal-rail .portal-more summary span { display: none; }
   .portal-rail .portal-more summary::before { content: '更多'; }
@@ -182,4 +190,8 @@
 @media (max-height: 420px) and (min-width: 861px) {
   .portal-rail { position: relative; height: auto; min-height: 100dvh; }
   .portal-menu { overflow-y: visible; }
+}
+@media (max-height: 500px) and (min-width: 861px) {
+  .portal-rail:has(.work-identity-trigger) { position: relative; height: auto; min-height: 100dvh; }
+  .portal-rail:has(.work-identity-trigger) .portal-menu { overflow-y: visible; }
 }

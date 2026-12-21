@@ -17,7 +17,7 @@ paths:
     post:
       operationId: login
       summary: Authenticate and rotate the session cookie
-      description: If a live cookie is present, its CSRF token is required. Multiple active grants require an explicit bindingId after password verification.
+      description: A live cookie requires its CSRF token. After password verification, use the last valid staff choice or return a binding challenge. Mixed employee and non-work accounts always require explicit selection.
       security:
         - trustedOrigin: []
         - trustedOrigin: []
@@ -245,7 +245,7 @@ paths:
       operationId: readAdministration
       summary: 超级管理员查看部门、员工、学生、授课、规则或审计日志
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [units, people, rules, audit, entryStaff, students, lessons, financeAccess], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [units, people, rules, audit, entryStaff, students, lessons, offers, offerResources, financeAccess], x-go-type: string } }
         - { in: query, name: studentId, description: 仅限学生档案和授课明细，精确匹配学生编号, schema: { type: string, minLength: 36, maxLength: 36 } }
         - { in: query, name: q, schema: { type: string, maxLength: 512 } }
         - { in: query, name: department, schema: { type: string, maxLength: 48 } }
@@ -274,7 +274,7 @@ paths:
       description: 经办人取自当前会话。data 按操作严格校验。学生建档、派师和授课只开放给实际登录的超级管理员，不代签合同或自动支付课时费。
       security: *writeAuth
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection, lessonAttendance, financeAccess], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection, lessonAttendance, financeAccess, offer], x-go-type: string } }
       requestBody:
         required: true
         content:
@@ -290,6 +290,46 @@ paths:
         '401': *Unauthenticated
         '403': *Forbidden
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': *Conflict
+        '413': *TooLarge
+        '415': *UnsupportedType
+        '422': *Invalid
+        default: *Unexpected
+  /me/work-identities:
+    get:
+      operationId: listWorkIdentities
+      summary: 本人有效员工岗位、各岗位的业务待办和未读提醒数量，不返回其他岗位的业务明细
+      responses:
+        '200':
+          description: 列表包含当前岗位，未批准统计口径时不返回待办数。
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/WorkIdentity' } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        default: *Unexpected
+  /sessions/switch:
+    post:
+      operationId: switchWorkIdentity
+      summary: 切换为本人另一个有效员工岗位，轮换会话，不延长登录时间
+      security: *writeAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [bindingId]
+              properties:
+                bindingId: { $ref: '#/components/schemas/Id' }
+      responses:
+        '204':
+          description: 切换成功，请重新读取 /me，在新身份下打开工作台。
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionCookie' }
+        '401': *Unauthenticated
+        '403': *Forbidden
         '409': *Conflict
         '413': *TooLarge
         '415': *UnsupportedType
@@ -407,6 +447,7 @@ paths:
             application/pdf: { schema: { type: string, format: binary } }
             image/png: { schema: { type: string, format: binary } }
             image/jpeg: { schema: { type: string, format: binary } }
+            video/mp4: { schema: { type: string, format: binary } }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -927,6 +968,32 @@ paths:
         '404': *NotFound
         '422': *Invalid
         default: *Unexpected
+  /sales/commissions:
+    get:
+      operationId: getSalesCommissions
+      summary: Read commission totals and actual allocations for signed customers owned by the active salesperson
+      parameters:
+        - { in: query, name: currency, description: Defaults to the first authorized currency in code order. Currencies are never combined., schema: { $ref: '#/components/schemas/Currency' } }
+        - { in: query, name: year, description: Settlement year., schema: { type: string, pattern: '^[0-9]{4}$' } }
+        - { in: query, name: month, description: Settlement month. Must agree with year if both are supplied., schema: { $ref: '#/components/schemas/Month' } }
+        - { in: query, name: q, description: Literal substring of recipient or customer name or identifier or source or contract ID., schema: { type: string, maxLength: 128 } }
+        - { in: query, name: payeeId, schema: { $ref: '#/components/schemas/Id' } }
+        - { in: query, name: studentId, schema: { $ref: '#/components/schemas/Id' } }
+        - { in: query, name: group, schema: { $ref: '#/components/schemas/FeeGroupName' } }
+        - { in: query, name: category, schema: { type: string, enum: [intermediary, blogger, consulting, channel, sales, operations], x-go-type: string } }
+        - { in: query, name: payment, description: Payment state of each source before aggregation., schema: { type: string, enum: [unpaid, partial, paid], x-go-type: string } }
+        - { in: query, name: payeeCursor, description: Exclusive recipient ID from payees.nextCursor., schema: { $ref: '#/components/schemas/Id' } }
+        - { $ref: '#/components/parameters/AfterId' }
+        - { $ref: '#/components/parameters/PageLimit' }
+      responses:
+        '200':
+          description: All matching totals and distinct student counts; cursor pages sources independently of payeeCursor.
+          content: { application/json: { schema: { $ref: '#/components/schemas/CommissionOverview' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '422': *Invalid
+        default: *Unexpected
   /sales/students/{id}/fees:
     parameters: [ { $ref: '#/components/parameters/ResourceId' } ]
     get:
@@ -1254,6 +1321,17 @@ paths:
         '404': *NotFound
         '409': *Conflict
         '422': *Invalid
+        default: *Unexpected
+  /academic/planning-options:
+    get:
+      operationId: getAcademicPlanningOptions
+      summary: Department majors, active advisor bindings and approved follow-up scope for academic staff.
+      responses:
+        '200':
+          description: A missing policy means no rule is published; planning is still available.
+          content: { application/json: { schema: { $ref: '#/components/schemas/B2PlanningOptions' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
         default: *Unexpected
   /academic/overview:
     get:
@@ -1843,6 +1921,18 @@ paths:
         '404': *NotFound
         '422': *Invalid
         default: *Unexpected
+  /finance/lesson-categories:
+    get:
+      operationId: b4LessonCategories
+      summary: 财务查看本部门授课类别许可范围及全部已发布政策版本
+      description: 许可范围不等于已核价。方向取自批准件，不按部门名称推断。计价按业务日，生效日含、失效日不含。仅可从管理台依据批准件发布新版本。
+      responses:
+        '200':
+          description: 各方向许可的类别及当前部门完整的课时费政策历史，不含教师名单。
+          content: { application/json: { schema: { $ref: '#/components/schemas/B4LessonCategories' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        default: *Unexpected
   /finance/lesson-rate-options:
     get:
       operationId: b4LessonRateOptions
@@ -2354,6 +2444,7 @@ paths:
       operationId: b4DividendRegister
       parameters:
         - {in: query, name: departmentId, schema: { $ref: '#/components/schemas/Id' }}
+        - {in: query, name: settled, schema: { type: boolean }}
         - {in: query, name: cursor, schema: { $ref: '#/components/schemas/Id' }}
         - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
       responses:
@@ -2374,6 +2465,64 @@ paths:
         '200':
           description: Scoped finance response.
           content: { application/json: { schema: { $ref: '#/components/schemas/B4Dividend' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
+  /editorial/sources:
+    get:
+      operationId: B5CSources
+      parameters:
+        - { $ref: '#/components/parameters/AfterId' }
+        - { $ref: '#/components/parameters/PageLimit' }
+      responses:
+        '200':
+          description: Department source registrations and operator-approved schedules
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/B5CSource' } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '422': *Invalid
+        default: *Unexpected
+    post:
+      operationId: B5CRegisterSource
+      security: *writeAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/B5CSourceInput' }
+      responses:
+        '201':
+          description: Registered disabled, pending separate operator authorization
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/B5CSource' }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
+  /editorial/sources/{id}/schedule:
+    parameters:
+      - { $ref: '#/components/parameters/ResourceId' }
+    put:
+      operationId: B5CSourceSchedule
+      security: *writeAuth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/B5CScheduleInput' }
+      responses:
+        '200':
+          description: Pause, resume or reschedule without exceeding the approved frequency
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/B5CSource' }
         '401': *Unauthenticated
         '403': *Forbidden
         '404': *NotFound
@@ -2703,12 +2852,48 @@ paths:
         '409': *Conflict
         '422': *Invalid
         default: *Unexpected
+  /guest/orders/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/ResourceId' }
+    get:
+      operationId: B5COrderStatus
+      responses:
+        '200':
+          description: Current binding's order and verified payment outcome, without provider credentials
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/B5CGuestOrder' }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '422': *Invalid
+        default: *Unexpected
+  /guest/orders/{id}/resume:
+    parameters:
+      - { $ref: '#/components/parameters/ResourceId' }
+    post:
+      operationId: B5CResumeOrder
+      security: *writeAuth
+      responses:
+        '200':
+          description: Resume the same payable order, never a new purchase
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/B5COrder' }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
   /guest/offers:
     get:
       operationId: B5COffers
       parameters:
         - { $ref: '#/components/parameters/AfterId' }
         - { $ref: '#/components/parameters/PageLimit' }
+        - { in: query, name: resourceId, schema: { $ref: '#/components/schemas/Id' } }
+        - { in: query, name: offerId, schema: { $ref: '#/components/schemas/Id' } }
       responses:
         '200':
           description: Scoped result
@@ -2722,6 +2907,22 @@ paths:
         '422': *Invalid
         default: *Unexpected
   /guest/orders:
+    get:
+      operationId: B5COrders
+      parameters:
+        - { in: query, name: cursor, description: Exclusive last order ID in reverse creation order, schema: { $ref: '#/components/schemas/Id' } }
+        - { $ref: '#/components/parameters/PageLimit' }
+      responses:
+        '200':
+          description: Current binding's orders in reverse creation order
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/B5CGuestOrder' } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '422': *Invalid
+        default: *Unexpected
     post:
       operationId: B5COrder
       security: *writeAuth
@@ -3530,16 +3731,56 @@ components:
         contactResult: { type: string, maxLength: 4096 }
         feedback: { type: string, maxLength: 4096 }
         alert: { type: string, enum: [near, overdue] }
+    B2PlanningOptions:
+      type: object
+      additionalProperties: false
+      x-go-type: academic.PlanningOptions
+      x-go-type-import: { path: yanmingtong/backend/internal/academic, name: academic }
+      required: [majors, advisors]
+      properties:
+        majors:
+          type: array
+          items:
+            type: object
+            required: [id, name, code]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              name: { type: string }
+              code: { type: string }
+        advisors:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              name: { type: string }
+              majorId: { $ref: '#/components/schemas/Id' }
+        policy: { $ref: '#/components/schemas/B2Policy' }
+    B2Policy:
+      type: object
+      additionalProperties: false
+      required: [version, timezone, nearDays, overdueOnDeadline, open, completed, dueStatuses, weekStart]
+      properties:
+        version: { $ref: '#/components/schemas/Version' }
+        timezone: { type: string }
+        nearDays: { type: integer, minimum: 0 }
+        overdueOnDeadline: { type: boolean }
+        open: { type: array, items: { type: string } }
+        completed: { type: array, items: { type: string } }
+        dueStatuses: { type: array, items: { type: string }, description: Empty means all service statuses are in scope. }
+        weekStart: { type: integer, minimum: 1, maximum: 7 }
     B2Overview:
       type: object
       additionalProperties: false
       x-go-type: academic.Overview
       x-go-type-import: { path: yanmingtong/backend/internal/academic, name: academic }
-      required: [policyVersion, businessDate, nearDays, items]
+      required: [policyVersion, businessDate, nearDays, policy, items]
       properties:
         policyVersion: { $ref: '#/components/schemas/Version' }
         businessDate: { $ref: '#/components/schemas/CivilDate' }
         nearDays: { type: integer, minimum: 0 }
+        policy: { $ref: '#/components/schemas/B2Policy' }
         items: { type: array, items: { $ref: '#/components/schemas/B2OverviewItem' } }
     B2StudentRef:
       type: object
@@ -4522,15 +4763,39 @@ components:
       required: [items]
       properties:
         items: {type: array, items: { $ref: '#/components/schemas/B4LessonRate' }}
+    B4LessonCategories:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.LessonCategories
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [tracks, policies]
+      properties:
+        tracks:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [track, categories]
+            properties:
+              track: {type: string, enum: [design, engineering, management]}
+              categories:
+                type: array
+                items: {type: string, enum: [portfolio, design_software, gpa, paper, patent, competition, other]}
+        policies: {type: array, items: { $ref: '#/components/schemas/B4LessonRatePolicy' }}
     B4LessonRatePolicy:
       type: object
       additionalProperties: false
       x-go-type: finance.LessonRatePolicy
       x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
-      required: [id, category, version, approvalRef, validFrom, validUntil, currency, rate, minutesPerUnit]
+      required: [id, track, category, version, approvalRef, validFrom, validUntil, currency, rate, minutesPerUnit, digits, rounding, allowPartial, allowCrossMonth]
       properties:
         id: { $ref: '#/components/schemas/Id' }
+        track: {type: string, enum: [design, engineering, management]}
         category: {type: string}
+        digits: {type: integer, minimum: 0, maximum: 4}
+        rounding: {type: string, enum: [half_up, down]}
+        allowPartial: {type: boolean}
+        allowCrossMonth: {type: boolean}
         version: {type: string}
         approvalRef: {type: string}
         validFrom: { $ref: '#/components/schemas/CivilDate' }
@@ -4823,10 +5088,11 @@ components:
       additionalProperties: false
       x-go-type: finance.Dividend
       x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
-      required: [id, departmentId, currency, amount, evidenceRef]
+      required: [id, departmentId, departmentName, currency, amount]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         departmentId: { $ref: '#/components/schemas/Id' }
+        departmentName: { type: string }
         currency: { $ref: '#/components/schemas/Currency' }
         amount: {type: string, pattern: '^-?[0-9]+(\.[0-9]+)?$'}
         settledOn: { $ref: '#/components/schemas/CivilDate' }
@@ -4836,8 +5102,17 @@ components:
       additionalProperties: false
       x-go-type: finance.Dividends
       x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
-      required: [items, totals]
+      required: [items, totals, departments]
       properties:
+        departments:
+          type: array
+          items:
+            type: object
+            required: [id, name, code]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              name: { type: string }
+              code: { type: string }
         items: {type: array, items: { $ref: '#/components/schemas/B4Dividend' }}
         totals: {type: array, items: { $ref: '#/components/schemas/B4Sum' }}
     B4Sum:
@@ -4845,9 +5120,12 @@ components:
       additionalProperties: false
       x-go-type: finance.Sum
       x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
-      required: [currency, amount]
+      required: [currency, amount, settled, unsettled, count]
       properties:
         currency: { $ref: '#/components/schemas/Currency' }
+        count: { type: integer }
+        settled: { type: string }
+        unsettled: { type: string }
         amount: {type: string, pattern: '^-?[0-9]+(\.[0-9]+)?$'}
     B4Source:
       type: object
@@ -4888,6 +5166,50 @@ components:
         outstanding: { $ref: '#/components/schemas/FeeAmount' }
         dueOn: { $ref: '#/components/schemas/CivilDate' }
         items: {type: array, items: { $ref: '#/components/schemas/B4Receipt' }}
+    B5CSourceInput:
+      type: object
+      x-go-type: publishing.SourceInput
+      x-go-type-import: { path: yanmingtong/backend/internal/publishing, name: publishing }
+      additionalProperties: false
+      required: [url, kind, mode, policyRef, periodSeconds, reminderSeconds]
+      properties:
+        url: { type: string, minLength: 1, maxLength: 2048 }
+        kind: { type: string, enum: [summer_camp, pre_admission] }
+        mode: { type: string, enum: [document, feed] }
+        policyRef: { type: string, minLength: 1, maxLength: 512 }
+        periodSeconds: { type: integer, minimum: 60, maximum: 31536000 }
+        reminderSeconds: { type: integer, minimum: 1, maximum: 31536000 }
+    B5CScheduleInput:
+      type: object
+      x-go-type: publishing.ScheduleInput
+      x-go-type-import: { path: yanmingtong/backend/internal/publishing, name: publishing }
+      additionalProperties: false
+      required: [paused, periodSeconds, policyRef, expectedVersion, reason]
+      properties:
+        paused: { type: boolean }
+        periodSeconds: { type: integer, minimum: 60, maximum: 31536000 }
+        policyRef: { type: string, minLength: 1, maxLength: 512 }
+        expectedVersion: { type: integer, format: int64, minimum: 0 }
+        reason: { type: string, minLength: 1, maxLength: 1024 }
+    B5CSource:
+      type: object
+      x-go-type: publishing.Source
+      x-go-type-import: { path: yanmingtong/backend/internal/publishing, name: publishing }
+      additionalProperties: false
+      required: [id, url, kind, mode, policyRef, minimumPeriodSeconds, periodSeconds, reminderSeconds, enabled, paused, version, nextRun]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        url: { type: string }
+        kind: { type: string }
+        mode: { type: string, enum: [document, feed] }
+        policyRef: { type: string }
+        minimumPeriodSeconds: { type: integer }
+        periodSeconds: { type: integer }
+        reminderSeconds: { type: integer }
+        enabled: { type: boolean }
+        paused: { type: boolean }
+        version: { type: integer, format: int64 }
+        nextRun: { type: string, format: date-time }
     B5CBatch:
       type: object
       x-go-type: publishing.Batch
@@ -4908,8 +5230,13 @@ components:
       x-go-type: publishing.Candidate
       x-go-type-import: { path: yanmingtong/backend/internal/publishing, name: publishing }
       additionalProperties: false
-      required: [id, resourceId, batchId, sourceUrl, capturedAt, version, classifier, title, topic, school, body]
+      required: [id, resourceId, batchId, sourceUrl, capturedAt, version, classifier, title, topic, school, body, kind, latest, sourceActive, status]
       properties:
+        kind: { type: string }
+        latest: { type: boolean }
+        sourceActive: { type: boolean }
+        status: { type: string, enum: [pending, approved, rejected, published, withdrawn] }
+        feedUrl: { type: string }
         id: { $ref: '#/components/schemas/Id' }
         resourceId: { $ref: '#/components/schemas/Id' }
         batchId: { $ref: '#/components/schemas/Id' }
@@ -5047,13 +5374,47 @@ components:
       properties:
         id: { $ref: '#/components/schemas/Id' }
         enabled: { type: boolean }
-    B5COffer:
+    B5CGuestResource:
       type: object
-      x-go-type: publishing.Offer
+      x-go-type: publishing.GuestResource
       x-go-type-import: { path: yanmingtong/backend/internal/publishing, name: publishing }
       additionalProperties: false
-      required: [id, title, product, version, amount, currency, durationSeconds, resources]
+      required: [id, available, listed]
       properties:
+        id: { $ref: '#/components/schemas/Id' }
+        available: { type: boolean }
+        listed: { type: boolean }
+        title: { type: string }
+        kind: { type: string }
+    B5CGuestOrder:
+      type: object
+      x-go-type: publishing.GuestOrder
+      x-go-type-import: { path: yanmingtong/backend/internal/publishing, name: publishing }
+      additionalProperties: false
+      required: [id, offerId, title, amount, currency, durationSeconds, items, createdAt, status, canResume]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        offerId: { $ref: '#/components/schemas/Id' }
+        title: { type: string }
+        amount: { type: integer, format: int64 }
+        currency: { type: string }
+        durationSeconds: { type: integer, format: int64 }
+        items: { type: array, items: { $ref: '#/components/schemas/B5CGuestResource' } }
+        createdAt: { type: string, format: date-time }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        status: { type: string, enum: [pending, processing, failed, canceled, paid, revoked, expired, scheduled, unavailable] }
+        canResume: { type: boolean }
+    B5COffer:
+      type: object
+      x-go-type: publishing.GuestOffer
+      x-go-type-import: { path: yanmingtong/backend/internal/publishing, name: publishing }
+      additionalProperties: false
+      required: [id, title, product, version, amount, currency, durationSeconds, resources, items, renewable]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/B5CGuestResource' } }
+        latestOrderId: { $ref: '#/components/schemas/Id' }
+        renewable: { type: boolean }
         id: { $ref: '#/components/schemas/Id' }
         title: { type: string }
         product: { type: string }
@@ -5085,11 +5446,14 @@ components:
         publishableKey: { type: string }
     B5CEntitlement:
       type: object
-      x-go-type: publishing.Entitlement
+      x-go-type: publishing.GuestEntitlement
       x-go-type-import: { path: yanmingtong/backend/internal/publishing, name: publishing }
       additionalProperties: false
-      required: [orderId, offerId, resources, startsAt, endsAt, revoked]
+      required: [orderId, offerId, resources, startsAt, endsAt, revoked, title, items, accessible]
       properties:
+        title: { type: string }
+        items: { type: array, items: { $ref: '#/components/schemas/B5CGuestResource' } }
+        accessible: { type: boolean }
         orderId: { $ref: '#/components/schemas/Id' }
         offerId: { $ref: '#/components/schemas/Id' }
         resources: { type: array, items: { $ref: '#/components/schemas/Id' } }
@@ -5601,7 +5965,7 @@ components:
         admission: { $ref: '#/components/schemas/B5PAdmission' }
     Id: { type: string, format: uuid, x-go-type: string }
     Role: { type: string, enum: [sales, blogger, academic, advisor, teacher, finance, director, student, editor, guest] }
-    MaterialType: { type: string, enum: [application/pdf, image/png, image/jpeg] }
+    MaterialType: { type: string, enum: [application/pdf, image/png, image/jpeg, video/mp4] }
     LoginInput:
       type: object
       additionalProperties: false
@@ -5612,11 +5976,28 @@ components:
         bindingId: { $ref: '#/components/schemas/Id' }
     BindingChoice:
       type: object
-      required: [id, departmentId, role]
+      x-go-type: core.Binding
+      x-go-type-import: { path: yanmingtong/backend/internal/core, name: core }
+      required: [id, departmentId, departmentName, departmentCode, role]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         departmentId: { $ref: '#/components/schemas/Id' }
+        departmentName: { type: string }
+        departmentCode: { type: string }
+        majorName: { type: string }
+        majorCode: { type: string }
         role: { $ref: '#/components/schemas/Role' }
+    WorkIdentity:
+      x-go-type: identity.WorkIdentity
+      x-go-type-import: { path: yanmingtong/backend/internal/identity, name: identity }
+      allOf:
+        - { $ref: '#/components/schemas/BindingChoice' }
+        - type: object
+          required: [pendingLabel, unreadCount]
+          properties:
+            pendingCount: { type: integer, minimum: 0 }
+            pendingLabel: { type: string }
+            unreadCount: { type: integer, minimum: 0 }
     PreviewTarget:
       type: object
       additionalProperties: false
@@ -5732,6 +6113,9 @@ components:
         bindingId: { $ref: '#/components/schemas/Id' }
         departmentId: { $ref: '#/components/schemas/Id' }
         departmentName: { type: string }
+        majorName: { type: string }
+        majorCode: { type: string }
+        canSwitchIdentity: { type: boolean, description: 仅本人直接登录且另有有效员工岗位时返回 true，不作为授权依据。 }
         role: { $ref: '#/components/schemas/Role' }
         csrfToken: { type: string }
         expiresAt: { type: string, format: date-time }
@@ -5755,7 +6139,18 @@ components:
       type: object
       additionalProperties: false
       required: [departmentId, filename, contentType, sha256, size]
-      description: A contract original binds to its sales lead. Task evidence, student material, financial evidence and released educational material bind to a delivery, student, uploader or department respectively. A promotion_image (PNG or JPEG only) uses the blogger's user ID as resourceId and is private to the uploading binding. An announcement attachment uses the publishing department ID as resourceId and may be published once by its uploading binding. Staging grants no read authority.
+      description: A contract original binds to its sales lead. Task evidence, student material, financial evidence and released educational material bind to a delivery, student, uploader or department respectively. A promotion_image (PNG or JPEG only) uses the blogger's user ID as resourceId and is private to the uploading binding. An announcement attachment uses the publishing department ID as resourceId and may be published once by its uploading binding. Staging grants no read authority. Only course proof for task_evidence (assigned teacher, delivery ID) or lesson_evidence (system administrator, student ID) accepts MP4 video with a .mp4 filename up to 128 MiB. Attendance requires a separate PNG or JPEG. All non-video uploads remain limited to 10 MiB.
+      not:
+        anyOf:
+          - properties: { contentType: { enum: [video/mp4] } }
+            not:
+              required: [purpose]
+              properties:
+                purpose: { enum: [task_evidence, lesson_evidence] }
+                filename: { pattern: '\.[mM][pP]4$' }
+          - properties:
+              contentType: { enum: [application/pdf, image/png, image/jpeg] }
+              size: { minimum: 10485761 }
       oneOf:
         - properties: { purpose: { enum: [department_material] } }
           not: { anyOf: [{required: [leadId]}, {required: [resourceId]}] }
@@ -5776,7 +6171,7 @@ components:
         filename: { type: string, minLength: 1 }
         contentType: { $ref: '#/components/schemas/MaterialType' }
         sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
-        size: { type: integer, format: int64, minimum: 1, maximum: 10485760 }
+        size: { type: integer, format: int64, minimum: 1, maximum: 134217728 }
     UploadTicket:
       type: object
       required: [id, url, headers, expiresAt]
@@ -6305,6 +6700,55 @@ components:
         total: { $ref: '#/components/schemas/FeeAmount' }
         paid: { $ref: '#/components/schemas/FeeAmount' }
         unpaid: { $ref: '#/components/schemas/FeeAmount' }
+    CommissionPayee:
+      type: object
+      additionalProperties: false
+      x-go-type: acquisition.CommissionPayee
+      x-go-type-import: *acquisitionPackage
+      required: [payeeId, payeeName, studentCount, totals]
+      properties:
+        payeeId: { $ref: '#/components/schemas/Id' }
+        payeeName: { type: string }
+        studentCount: { type: integer, minimum: 0 }
+        totals: { $ref: '#/components/schemas/FeeTotals' }
+    CommissionSource:
+      type: object
+      additionalProperties: false
+      x-go-type: acquisition.CommissionSource
+      x-go-type-import: *acquisitionPackage
+      required: [payeeName, customerName, source]
+      properties:
+        payeeName: { type: string }
+        customerName: { type: string }
+        source: { $ref: '#/components/schemas/FeeSource' }
+    CommissionOverview:
+      type: object
+      additionalProperties: false
+      x-go-type: acquisition.CommissionOverview
+      x-go-type-import: *acquisitionPackage
+      required: [currencies, years, studentCount, sourceCount, overall, groups, payees, sources]
+      properties:
+        currency: { $ref: '#/components/schemas/Currency' }
+        currencies: { type: array, items: { $ref: '#/components/schemas/Currency' } }
+        years: { type: array, items: { type: string, pattern: '^[0-9]{4}$' } }
+        studentCount: { type: integer, minimum: 0 }
+        sourceCount: { type: integer, minimum: 0 }
+        overall: { $ref: '#/components/schemas/FeeTotals' }
+        groups: { type: array, items: { $ref: '#/components/schemas/FeeGroup' } }
+        payees:
+          type: object
+          additionalProperties: false
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/CommissionPayee' } }
+            nextCursor: { $ref: '#/components/schemas/Id' }
+        sources:
+          type: object
+          additionalProperties: false
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/CommissionSource' } }
+            nextCursor: { $ref: '#/components/schemas/Id' }
     FeeStatement:
       type: object
       additionalProperties: false

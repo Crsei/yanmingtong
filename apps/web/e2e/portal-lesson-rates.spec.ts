@@ -12,6 +12,14 @@ test('@portal 非本人复核教师专属单价，教师只读报价且仅在生
   const start = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
   const end = new Date(Date.now() - 13 * 86400000).toISOString().slice(0, 10);
   await loginPortal(page, 'finance');
+  await page.goto('/finance/categories');
+  const catalogue = page.getByRole('group', {name:'部门授课政策筛选'});
+  await catalogue.getByLabel('课时方向').selectOption('engineering');
+  await catalogue.getByLabel('授课类别').selectOption('paper');
+  await expect(page.getByRole('row').filter({hasText:'portal synthetic department'})).toContainText('每 60 分钟');
+  await portalPhoto(page, 'finance-category-history');
+  await catalogue.getByLabel('授课日期').fill('2000-01-01');
+  await expect(page.getByText('没有匹配的政策')).toBeVisible();
   await page.goto('/finance/lessons');
   await button('提出个人核价').click();
   await page.getByLabel('收款教师').selectOption({ index: 1 });

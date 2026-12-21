@@ -36,6 +36,11 @@ export function useBrowse() {
 export function useIntakes(cursor?: string) {
   const { api } = useWorkspace(); return useQuery({ queryKey: [...useKey(), 'intakes', cursor ?? ''], queryFn: async ({ signal }) => dataOrThrow(await api.GET('/academic/intakes', { params: { query: { cursor, limit: 25 } }, signal })) });
 }
+export function usePlanningOptions() {
+  const { api } = useWorkspace();
+  return useQuery({ queryKey: [...useKey(), 'planning-options'], queryFn: async ({signal}) =>
+    dataOrThrow(await api.GET('/academic/planning-options', {signal})) });
+}
 export function useOverview() {
   const { api } = useWorkspace(); return useQuery({ queryKey: [...useKey(), 'overview'], queryFn: async ({ signal }) => dataOrThrow(await api.GET('/academic/overview', { signal })) });
 }

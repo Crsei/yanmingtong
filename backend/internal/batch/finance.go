@@ -231,7 +231,7 @@ func (r *run) financePolicy(x *row) (string, error) {
 			return "", x.fail(field, "课时费必须填写，非课时费须留空")
 		}
 	}
-	if kind == "lesson" && ((category == "portfolio" || category == "design_software") && track != "design" || category == "gpa" && track == "design") {
+	if kind == "lesson" && !finance.PermitsLessonCategory(track, category) {
 		return "", x.fail("课时方向", "作品集、设计软件仅适用设计方向，绩点仅适用理工、经管")
 	}
 	if x.get("生效日") >= x.get("失效日") {
@@ -243,12 +243,16 @@ func (r *run) financePolicy(x *row) (string, error) {
 	err := r.tx.QueryRow(r.ctx, `INSERT INTO fin_policies(department_id,kind,category,track,version,approval_ref,
 		valid_from,valid_until,currency,rate,minutes_per_unit,digits,rounding,allow_partial,allow_cross_month)
 		SELECT $1,$2,$3,$4,$5,$6,$7::date,$8::date,$9,nullif($10,'')::numeric,nullif($11,'')::int,$12::text::int,$13,$14,$15
-		WHERE NOT EXISTS(SELECT FROM fin_policies WHERE department_id=$1 AND kind=$2 AND category=$3
-		AND ($2='lesson' OR currency=$9) AND daterange(valid_from,valid_until,'[)') && daterange($7::date,$8::date,'[)'))
+		WHERE NOT EXISTS(SELECT FROM fin_policies WHERE department_id=$1 AND kind=$2
+		AND ((category=$3 AND ($2='lesson' OR currency=$9)) OR ($2='lesson' AND track<>$4))
+		AND daterange(valid_from,valid_until,'[)') && daterange($7::date,$8::date,'[)'))
 		ON CONFLICT DO NOTHING RETURNING id::text`, r.dept, kind, category, track, x.get("版本编号"), x.get("审批依据"),
 		x.get("生效日"), x.get("失效日"), x.get("币种"), x.get("每课时单价"), x.get("标准分钟"), x.get("小数位"),
 		map[string]string{"四舍五入": "half_up", "向下截断": "down"}[x.get("舍入")], x.yes("允许部分付款"), x.yes("允许跨月")).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if kind == "lesson" {
+			return "", x.fail("版本编号", "课时费版本重复、同类别有效期重叠，或本部门同期已有其他课时方向")
+		}
 		return "", x.fail("版本编号", "费用标准版本重复或同一来源适用的有效期重叠")
 	}
 	return id, err

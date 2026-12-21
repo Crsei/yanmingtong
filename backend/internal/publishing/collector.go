@@ -111,28 +111,36 @@ func bounded(r io.Reader, max int64) ([]byte, error) {
 	}
 	return b, nil
 }
-func (c Collector) fetch(ctx context.Context, raw string) (string, error) {
-	if !c.allowed(raw) || c.SourceHTTP == nil {
-		return "", errors.New("source not allowlisted")
+func (c Collector) fetch(ctx context.Context, raw string, feed bool) (string, []byte, error) {
+	if !c.allowed(raw) || c.SourceHTTP == nil || !ValidSourceDocument(raw) {
+		return "", nil, errors.New("source not allowlisted")
 	}
 	req, e := http.NewRequestWithContext(ctx, "GET", raw, nil)
 	if e != nil {
-		return "", e
+		return "", nil, errors.New("invalid source request")
 	}
 	req.Header.Set("User-Agent", "Yanmingtong-ApprovedSource/1")
 	res, e := c.SourceHTTP.Do(req)
 	if e != nil {
-		return "", errors.New("source request failed")
+		return "", nil, errors.New("source request failed")
 	}
 	defer res.Body.Close()
 	mt, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
-	if res.StatusCode != 200 || (mt != "text/plain" && mt != "text/html") {
-		return "", errors.New("source status or media type rejected")
+	valid := mt == "text/plain" || mt == "text/html"
+	if feed {
+		valid = mt == "application/rss+xml" || mt == "application/atom+xml" || mt == "text/xml" || mt == "application/xml"
+	}
+	if res.StatusCode != 200 || !valid {
+		return "", nil, errors.New("source status or media type rejected")
 	}
 	b, e := bounded(res.Body, 1<<20)
 	if e != nil || !utf8.Valid(b) {
-		return "", errors.New("source encoding or size rejected")
+		return "", nil, errors.New("source encoding or size rejected")
 	}
+	return mt, b, nil
+}
+
+func documentText(mt string, b []byte) (string, error) {
 	var text string
 	if mt == "text/plain" {
 		text = string(b)
@@ -217,16 +225,33 @@ func (c Collector) classify(ctx context.Context, body, kind string) (classificat
 	}
 	dec := json.NewDecoder(strings.NewReader(v.Choices[0].Message.Content))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&out) != nil || dec.Decode(&struct{}{}) != io.EOF || strings.TrimSpace(out.Title) == "" || len(out.Title) > 1000 || len(out.Topic) > 1000 || len(out.School) > 1000 {
+	if dec.Decode(&out) != nil || dec.Decode(&struct{}{}) != io.EOF || strings.TrimSpace(out.Title) == "" {
+		return out, errors.New("invalid classifier result")
+	}
+	for _, field := range []string{out.Title, out.Topic, out.School} {
+		if strings.ContainsRune(field, 0) || utf8.RuneCountInString(field) > 250 {
+			return out, errors.New("invalid classifier result")
+		}
+	}
+	if out.Deadline != nil && out.Deadline.Year() < 1 {
 		return out, errors.New("invalid classifier result")
 	}
 	return out, nil
 }
 
 type collection struct {
-	id, source, resource, url, policy, kind string
-	previous                                []byte
+	id, source, root, url, policy, kind, mode, body string
+	feedBatch                                       *string
+	previous                                        []byte
 }
+
+// Entries inherit the active index's authorization, not a document permission.
+// Bind the snapshot to the exact approved URL and policy, including after a pause.
+const sourceAuthorized = `s.enabled AND NOT s.paused AND root.enabled AND NOT root.paused
+ AND root.department_id=s.department_id AND root.approval_ref=s.approval_ref
+ AND (s.feed_id IS NULL OR (root.mode='feed' AND EXISTS (
+   SELECT 1 FROM pub_batches snapshot WHERE snapshot.id=s.feed_batch
+   AND snapshot.source_id=root.id AND snapshot.url=root.canonical_url AND snapshot.policy_ref=root.approval_ref)))`
 
 // CollectOne claims a due approved source; leases expire after a crashed process and the abandoned batch is recorded.
 func (c Collector) CollectOne(ctx context.Context, s *domain.Store) (bool, error) {
@@ -236,9 +261,18 @@ func (c Collector) CollectOne(ctx context.Context, s *domain.Store) (bool, error
 // CollectSource limits a scheduled run to one source when an operator retries it.
 func (c Collector) CollectSource(ctx context.Context, s *domain.Store, sourceID string) (bool, error) {
 	var j collection
+	classifier := c.Model + "/classification-v1"
 	e := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		var expired *string
-		e := tx.QueryRow(ctx, `SELECT s.id::text,s.resource_id::text,s.canonical_url,s.approval_ref,p.kind,s.lease::text,(SELECT CASE WHEN b.url=s.canonical_url AND b.policy_ref=s.approval_ref AND c.classifier=$2 THEN c.fingerprint END FROM pub_candidates c JOIN pub_batches b ON b.id=c.batch_id WHERE c.source_id=s.id ORDER BY c.version DESC LIMIT 1) FROM pub_sources s JOIN pub_resources p ON p.id=s.resource_id WHERE s.enabled AND ($1='' OR s.id=NULLIF($1,'')::uuid) AND s.next_run<=now() AND (s.lease_until IS NULL OR s.lease_until<=now()) ORDER BY s.next_run,s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, sourceID, c.Model+"/classification-v1").Scan(&j.source, &j.resource, &j.url, &j.policy, &j.kind, &expired, &j.previous)
+		e := tx.QueryRow(ctx, `SELECT s.id::text,root.id::text,s.canonical_url,s.approval_ref,p.kind,s.mode,
+ s.feed_batch::text,coalesce(s.pending_body,''),s.lease::text,
+ (SELECT CASE WHEN b.url=s.canonical_url AND b.policy_ref=s.approval_ref AND c.classifier=$2 THEN c.fingerprint END
+ FROM pub_candidates c JOIN pub_batches b ON b.id=c.batch_id WHERE c.source_id=s.id ORDER BY c.version DESC LIMIT 1)
+ FROM pub_sources s JOIN pub_resources p ON p.id=s.resource_id JOIN pub_sources root ON root.id=coalesce(s.feed_id,s.id)
+ WHERE `+sourceAuthorized+` AND ($1='' OR s.id=NULLIF($1,'')::uuid) AND s.next_run<=now()
+ AND (s.mode<>'entry' OR s.pending_body IS NOT NULL)
+ AND (s.lease_until IS NULL OR s.lease_until<=now()) ORDER BY s.next_run,s.id LIMIT 1 FOR UPDATE OF root,s SKIP LOCKED`,
+			sourceID, classifier).Scan(&j.source, &j.root, &j.url, &j.policy, &j.kind, &j.mode, &j.feedBatch, &j.body, &expired, &j.previous)
 		if e != nil {
 			return e
 		}
@@ -247,7 +281,7 @@ func (c Collector) CollectSource(ctx context.Context, s *domain.Store, sourceID 
 				return e
 			}
 		}
-		e = tx.QueryRow(ctx, `INSERT INTO pub_batches(source_id,url,policy_ref,status) VALUES($1,$2,$3,'running') RETURNING id::text`, j.source, j.url, j.policy).Scan(&j.id)
+		e = tx.QueryRow(ctx, `INSERT INTO pub_batches(source_id,url,policy_ref,status,feed_batch) VALUES($1,$2,$3,'running',$4) RETURNING id::text`, j.source, j.url, j.policy, j.feedBatch).Scan(&j.id)
 		if e != nil {
 			return e
 		}
@@ -260,13 +294,34 @@ func (c Collector) CollectSource(ctx context.Context, s *domain.Store, sourceID 
 	if e != nil {
 		return false, e
 	}
-	body, workErr := c.fetch(ctx, j.url)
-	hash := sha256.Sum256([]byte(body))
+	var index notices
+	var workErr error
+	switch j.mode {
+	case "entry":
+		if !c.allowed(j.url) || !publicSourceURL(j.url) {
+			workErr = errors.New("source not allowlisted")
+		}
+	case "feed", "document":
+		var mt string
+		var data []byte
+		mt, data, workErr = c.fetch(ctx, j.url, j.mode == "feed")
+		if workErr == nil {
+			if j.mode == "feed" {
+				index, workErr = readFeed(j.url, data)
+			} else {
+				j.body, workErr = documentText(mt, data)
+			}
+		}
+	}
+	var hash [sha256.Size]byte
 	status := "unchanged"
 	var cl classification
-	if workErr == nil && !bytes.Equal(hash[:], j.previous) {
-		cl, workErr = c.classify(ctx, body, j.kind)
-		status = "collected"
+	if workErr == nil && j.mode != "feed" {
+		hash = sha256.Sum256([]byte(j.body))
+		if !bytes.Equal(hash[:], j.previous) {
+			cl, workErr = c.classify(ctx, j.body, j.kind)
+			status = "collected"
+		}
 	}
 	detail := ""
 	if workErr != nil {
@@ -274,17 +329,34 @@ func (c Collector) CollectSource(ctx context.Context, s *domain.Store, sourceID 
 		detail = workErr.Error()
 	}
 	e = pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
-		var approved bool
-		e := tx.QueryRow(ctx, `SELECT enabled AND canonical_url=$3 AND approval_ref=$4 FROM pub_sources WHERE id=$1 AND lease=$2 FOR UPDATE`, j.source, j.id, j.url, j.policy).Scan(&approved)
+		// Lock index before entry, in the same order as discovery. A newer
+		// snapshot supersedes in-flight work but must remain queued.
+		if j.root != j.source {
+			if _, err := tx.Exec(ctx, `SELECT id FROM pub_sources WHERE id=$1 FOR SHARE`, j.root); err != nil {
+				return err
+			}
+		}
+		var approved, superseded bool
+		e := tx.QueryRow(ctx, `SELECT (`+sourceAuthorized+`) AND s.canonical_url=$3 AND s.approval_ref=$4 AND s.mode=$5,
+ s.feed_batch IS DISTINCT FROM $6::uuid FROM pub_sources s JOIN pub_sources root ON root.id=coalesce(s.feed_id,s.id)
+ WHERE s.id=$1 AND s.lease=$2 FOR UPDATE OF s`, j.source, j.id, j.url, j.policy, j.mode, j.feedBatch).Scan(&approved, &superseded)
 		if e != nil {
 			return e
 		}
-		if !approved {
+		if !approved || superseded {
 			status = "failed"
-			detail = "source policy changed"
-		}
-		if status == "collected" {
-			_, e = tx.Exec(ctx, `INSERT INTO pub_candidates(source_id,batch_id,version,fingerprint,body,classifier,title,topic,school,deadline) SELECT $1,$2,coalesce(max(version),0)+1,$3,$4,$5,$6,$7,$8,$9 FROM pub_candidates WHERE source_id=$1`, j.source, j.id, hash[:], body, c.Model+"/classification-v1", cl.Title, cl.Topic, cl.School, cl.Deadline)
+			detail = "来源审批、调度或索引内容已变化，本次采集作废"
+		} else if j.mode == "feed" && status != "failed" {
+			count, err := index.queue(ctx, tx, j, classifier)
+			if err != nil {
+				return err
+			}
+			if count > 0 {
+				status = "collected"
+			}
+			detail = fmt.Sprintf("新增或更新 %d 条，重复或未变 %d 条，跳过不合规条目 %d 条", count, len(index.urls)-count, index.skipped)
+		} else if status == "collected" {
+			_, e = tx.Exec(ctx, `INSERT INTO pub_candidates(source_id,batch_id,version,fingerprint,body,classifier,title,topic,school,deadline) SELECT $1,$2,coalesce(max(version),0)+1,$3,$4,$5,$6,$7,$8,$9 FROM pub_candidates WHERE source_id=$1`, j.source, j.id, hash[:], j.body, classifier, cl.Title, cl.Topic, cl.School, cl.Deadline)
 			if e != nil {
 				return e
 			}
@@ -293,7 +365,11 @@ func (c Collector) CollectSource(ctx context.Context, s *domain.Store, sourceID 
 		if e != nil {
 			return e
 		}
-		_, e = tx.Exec(ctx, `UPDATE pub_sources SET lease=NULL,lease_until=NULL,next_run=now()+period_seconds*interval '1 second' WHERE id=$1`, j.source)
+		_, e = tx.Exec(ctx, `UPDATE pub_sources SET lease=NULL,lease_until=NULL,
+ pending_body=CASE WHEN $2 THEN NULL ELSE pending_body END,
+ next_run=CASE WHEN $3 THEN next_run WHEN mode='entry' AND $2 THEN 'infinity'::timestamptz
+ ELSE now()+greatest(period_seconds,schedule_seconds)*interval '1 second' END WHERE id=$1`,
+			j.source, status != "failed", superseded)
 		return e
 	})
 	if e != nil {
@@ -308,6 +384,21 @@ func Tick(ctx context.Context, s *domain.Store) error {
 	if e := Remind(ctx, s); e != nil {
 		return e
 	}
-	_, e := envCollector().CollectOne(ctx, s)
-	return e
+	// Drain due work between reminder scans; leave room for one bounded
+	// document request and classifier round trip before the worker timeout.
+	c := envCollector()
+	var firstErr error
+	for range 200 {
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < 50*time.Second {
+			break
+		}
+		claimed, err := c.CollectOne(ctx, s)
+		if firstErr == nil {
+			firstErr = err
+		}
+		if !claimed {
+			break
+		}
+	}
+	return firstErr
 }

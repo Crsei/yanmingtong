@@ -14,9 +14,9 @@ const privatePaths: Record<Session['role'], string[]> = {
   director: ['/management/operations', '/finance/expenses', '/tickets'],
   student: ['/student/tasks', '/student/admissions'],
   editor: ['/content/reviews'],
-  guest: ['/guest/offers', '/guest/entitlements'],
+  guest: ['/guest/offers', '/guest/orders', '/guest/orders/00000000-0000-4000-8000-000000000001', '/guest/entitlements'],
 };
-const publicPaths = ['/public/admissions', '/public/lectures', '/public/resources', '/public/items/00000000-0000-4000-8000-000000000001'];
+const publicPaths = ['/public', '/public/admissions', '/public/lectures', '/public/resources', '/public/items/00000000-0000-4000-8000-000000000001'];
 const allowed = ['/api/v1/me', '/api/v1/me/notifications', '/api/v1/me/notifications/stream'];
 
 async function publicGate(page: Page) {
@@ -78,7 +78,7 @@ test('@portal-gate 匿名访问不展示公开目录，受保护深链只回登�
     expect(identity.status()).toBe(401);
     await expect(page).toHaveURL(url => url.pathname === '/login');
     await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
-    await expect(page.locator('a[href^="/public/"], a[href^="/system/"]')).toHaveCount(0);
+    await expect(page.locator('a[href="/public"], a[href^="/public/"], a[href^="/system/"]')).toHaveCount(0);
     // Login checks only the public one-bit setup status, never the protected directory.
     expect(await setup.json()).toEqual({ available: false });
     expect([...new Set(reads)].sort()).toEqual(['/api/v1/me', '/api/v1/system/bootstrap']);

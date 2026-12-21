@@ -52,8 +52,19 @@ func TestB2Fulfillment(t *testing.T) {
 		must(t, e)
 	}
 	acad.call(t, "GET", "/academic/supervision", nil, nil, 409)
+	options := func(m member) academic.PlanningOptions {
+		return decodeB1[academic.PlanningOptions](t, m.call(t, "GET", "/academic/planning-options", nil, nil, 200))
+	}
+	owner.call(t, "GET", "/academic/planning-options", nil, nil, 403)
+	if o := options(acad); o.Policy != nil || len(o.Advisors) != 2 || len(o.Majors) == 0 {
+		t.Fatal("planning needs real department options even without a policy")
+	}
 	setPolicy(acad.dept, 1, "null")
 	setPolicy(foreign.dept, 1, "null")
+	if o := options(foreign); len(o.Advisors) != 0 || o.Policy == nil || o.Policy.Open[0] != "fixture-open" ||
+		o.Policy.DueStatuses[0] != "fixture-active" || o.Policy.OverdueOnDeadline {
+		t.Fatal("incorrect policy or cross-department advisor choices")
+	}
 	for _, binding := range []string{first.grant, next.grant} {
 		_, e = db.Exec(ctx, `CALL edu_set_teacher_eligibility($1,'paper',true,'isolated B2 acceptance')`, binding)
 		must(t, e)

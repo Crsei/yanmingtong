@@ -174,7 +174,7 @@ func (s *server) B4DividendAccess(ctx context.Context, _ B4DividendAccessRequest
 	return B4DividendAccess200JSONResponse(v), nil
 }
 func (s *server) B4DividendRegister(ctx context.Context, req B4DividendRegisterRequestObject) (B4DividendRegisterResponseObject, error) {
-	v, e := finance.DividendRegister(ctx, s.workflow, state(ctx).session.Actor, finance.Filter{DepartmentID: optionalString(req.Params.DepartmentId), Cursor: optionalString(req.Params.Cursor), Limit: req.Params.Limit})
+	v, e := finance.DividendRegister(ctx, s.workflow, state(ctx).session.Actor, finance.Filter{DepartmentID: optionalString(req.Params.DepartmentId), Cursor: optionalString(req.Params.Cursor), Limit: req.Params.Limit}, req.Params.Settled)
 	if e != nil {
 		return nil, e
 	}

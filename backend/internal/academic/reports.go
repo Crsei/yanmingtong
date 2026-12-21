@@ -30,6 +30,7 @@ func GetOverview(ctx context.Context, s *domain.Store, a core.Actor) (Overview, 
 		}
 		return domain.ScanJSON[Overview](tx.QueryRow(ctx, `SELECT jsonb_build_object(
  'policyVersion',c.version,'businessDate',(statement_timestamp() AT TIME ZONE c.timezone)::date,'nearDays',c.near_days,
+ 'policy',`+policyJSON+`,
  'items',(SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
     'delivery',`+deliveryJSON+`,'studentName',s.customer_name,'teacherName',teacher.display_name,'advisorName',advisor.display_name,
     'latestLesson',l.ended_at,'latestLessonOn',l.occurred_on,'latestFollowUp',w.occurred_on,'contactResult',w.contact_result,'feedback',w.feedback,

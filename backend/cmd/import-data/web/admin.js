@@ -7,6 +7,7 @@ const payees = { teacher:'教师', fixed:'固定人员', frontend:'前端人员'
 const advisorCapabilities = { register:'学生建档', assign:'新增派师', feeView:'查看课次费用' };
 const events = {
   'system.bootstrap':'初始化超级管理员', 'system.overview':'查看部门概览',
+  'system.offer':'登记游客报价', 'offer.publish':'游客商品上架', 'offer.withdraw':'游客商品下架',
   'system.student':'学生建档', 'system.assignment':'分配授课老师', 'system.lesson':'登记授课记录',
   'system.studentProfile':'更正学生档案', 'teaching.lesson.create':'教师登记授课', 'system.lessonCorrection':'授课更正说明',
   'system.lessonAttendance':'补交参会截图',
@@ -14,7 +15,7 @@ const events = {
   'edu.advisor_access.grant':'授予学管能力', 'edu.advisor_access.revoke':'撤销学管能力',
   'advising.student.create':'学管本人建档', 'advising.assignment.create':'学管新增派师', 'advising.profile.update':'学管完善档案',
   'system.workspace':'查看全局工作台', 'system.preview':'切换只读岗位', 'system.preview_end':'返回系统管理',
-  'session.login':'登录', 'session.logout':'退出', 'session.rotate':'轮换会话', 'session.preview':'切换预览',
+  'session.login':'登录', 'session.logout':'退出', 'session.rotate':'轮换会话', 'session.preview':'切换预览', 'session.switch':'切换工作身份',
   'account.provision':'开通账号', 'account.reset_password':'重置密码', 'account.change_password':'本人改密', 'account.disable':'停用账号',
   'account.enable':'恢复账号', 'account.rename':'修改姓名', 'department.create':'新建部门', 'department.rename':'部门更名',
   'major.create':'新建专业', 'major.rename':'专业更名', 'binding.grant':'授予岗位', 'binding.revoke':'撤销岗位',

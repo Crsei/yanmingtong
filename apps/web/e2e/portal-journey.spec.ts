@@ -110,7 +110,12 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
     await button(page, '新增服务').click();
     const custom = page.getByRole('dialog', { name: '新增服务' });
     await button(custom, '其他').click();
-    await fill(custom, { 交付内容: '选校方案复盘', 交付目标: '整理申请院校清单', '交付 DDL': nextDay(), 交付状态: 'open' });
+    await fill(custom, { 交付内容: '选校方案复盘', 交付目标: '整理申请院校清单', '交付 DDL': nextDay() });
+    await field(custom, '交付状态').selectOption('open');
+    await expect(custom).toContainText('提前 3 天提醒');
+    await field(custom, '交付状态').selectOption('done');
+    await expect(custom).toContainText('完成后不再自动提醒');
+    await field(custom, '交付状态').selectOption('open');
     await expect(field(custom, '教师绑定编号')).toHaveCount(0);
     await portalPhoto(page, 'academic-custom-service');
     await button(custom, '取消').click();
@@ -205,6 +210,21 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
     await expect(page.getByRole('region', { name: '费用来源单' })).toContainText(customer);
     await expect(button(page, '登记支付')).toHaveCount(0);
     await portalPhoto(page, 'sales-fee-blogger');
+    await link(page, '返回中介费总览').click();
+    await field(page, '搜索结算对象或关联客户').fill(customer);
+    const commissions = await result<'CommissionOverview'>(page, 'GET', '/sales/commissions', 200, () => button(page, '查询费用').click());
+    expect(commissions.studentCount).toBe(1);
+    const blogger = commissions.sources.items.find(row => row.source.group === 'blogger')!;
+    expect(blogger.source.studentId).toBe(record.studentId);
+    const payees = page.getByRole('region', { name: '结算对象汇总' });
+    await button(payees, blogger.payeeName).click();
+    const sources = page.getByRole('region', { name: '费用来源单' });
+    await expect(sources).toContainText(customer);
+    await expect(sources).toContainText(blogger.source.month);
+    await expect(button(page, '登记支付')).toHaveCount(0);
+    await link(sources, customer).first().click();
+    await expect(page.getByRole('heading', { name: '学生中介费明细' })).toBeVisible();
+    await expect(page.getByRole('region', { name: '收款明细' })).toContainText(record.contractId);
   });
   await test.step('经营报表按本届筛选实际收款而非报价', async () => {
     await loginPortal(page, 'director'); await page.goto('/management/operations');
@@ -725,6 +745,18 @@ test('@portal 编辑出版、匿名摘录、游客购买门禁和撤下', async 
   test.setTimeout(90_000);
   const title = `已核准资料-${short()}`, excerpt = '本版本仅公开这一段摘录。', source = '隔离候选正文：资料仅供本次验收';
   await loginPortal(page, 'editor'); await page.goto('/content/reviews');
+  await button(page, '来源管理').click();
+  await button(page, '登记来源').click();
+  await field(page, '资讯栏目').selectOption('summer_camp');
+  await field(page, '来源类型').selectOption('feed');
+  const url = `https://portal-source.invalid/notices-${short()}.xml`;
+  await fill(page, { '规范 HTTPS 网址': url, 提前提醒秒数: '3600', 采集间隔秒数: '86400', 审批依据: '隔离来源登记' });
+  await button(page, '提交登记').click();
+  const registered = page.getByRole('article').filter({hasText:url});
+  await expect(registered).toContainText('未启用');
+  await expect(registered.getByRole('button',{name:'调整调度'})).toHaveCount(0);
+  await portalPhoto(page, 'editor-source-control');
+  await button(page, '候选审核').click();
   await button(page, '审核候选：隔离验收资料候选').click();
   const anon = await browser.newPage({ baseURL: portalEnv('WEB_ORIGIN') });
   try {
@@ -749,10 +781,24 @@ test('@portal 编辑出版、匿名摘录、游客购买门禁和撤下', async 
     const [denied] = await Promise.all([anon.waitForResponse(r => new URL(r.url()).pathname === `/api/v1/public/library/${change.resourceId}/content`), button(anon, '查看公开全文').click()]);
     expect(denied.status()).toBe(404); await expect(anon.getByText(source)).toHaveCount(0);
     await portalPhoto(anon, 'public-preview');
-    await loginPortal(anon, 'guest'); await anon.goto('/guest/offers');
+    await loginPortal(anon, 'guest'); await anon.goto(`/public/items/${change.resourceId}`);
+    const [offers] = await Promise.all([
+      anon.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/guest/offers' && new URL(r.url()).searchParams.get('resourceId') === change.resourceId),
+      link(anon, '查看相关商品').click(),
+    ]);
+    expect(offers.status()).toBe(200);
     await expect(anon.getByText('验收资料通行证', { exact: true })).toBeVisible();
+    await expect(anon.getByText(/USD\s*17\.00/)).toBeVisible();
+    await expect(anon.getByText(/有效期 2 小时/)).toBeVisible();
+    await expect(link(anon,title)).toHaveAttribute('href',`/public/items/${change.resourceId}`);
     const [unavailable] = await Promise.all([anon.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/guest/orders'), button(anon, '创建订单').click()]);
     expect(unavailable.status()).toBe(503); // The isolated environment has no payment provider; never invent successful payment.
+    await expect(anon.getByRole('alert')).toContainText('支付渠道未就绪');
+    await link(anon,'查看我的订单').click();
+    await expect(anon.getByText('暂无订单',{exact:true})).toBeVisible();
+    await anon.goto(`/guest/orders/${change.resourceId}?redirect_status=succeeded`);
+    await expect(anon.getByRole('main').getByRole('alert')).toBeVisible();
+    await expect(anon.getByText('支付成功',{exact:true})).toHaveCount(0);
     await anon.goto('/guest/entitlements');
     expect((await anon.request.get(`/api/v1/resources/${change.resourceId}/content`)).status()).toBe(404);
     await expect(anon.getByText('暂无已确认权益', { exact: true })).toBeVisible();

@@ -106,7 +106,8 @@ test('two-tab logout clears the old identity; a dual-role account must explicitl
   const roles = group.getByRole('radio');
   await expect(roles).toHaveCount(2);
   for (const option of await roles.all()) await expect(option).not.toBeChecked();
-  await group.getByRole('radio', { name: new RegExp(`财务.*${finance.departmentId}`) }).check();
+  await expect(group).not.toContainText(finance.departmentId);
+  await group.getByRole('radio', { name: /E2EB.*财务/ }).check();
   await submit(second).click();
   await loggedIn(second, multi.name, '/home');
   const chosen = await session(second);

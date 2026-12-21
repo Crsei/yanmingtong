@@ -22,14 +22,6 @@ type LessonQuote struct {
 	MinutesPerUnit int    `json:"minutesPerUnit,omitempty"`
 }
 
-func lessonCategory(category string) bool {
-	switch category {
-	case "paper", "portfolio", "design_software", "gpa", "patent", "competition", "other":
-		return true
-	}
-	return false
-}
-
 // Legacy facts retain their original source-unit ceiling. Teacher form facts
 // carry a non-null snapshot and are billed from actual minutes, not that display.
 const lessonPricingSQL = `SELECT l.id,d.department_id,l.student_id,l.teacher_id,l.category,l.occurred_on,
@@ -108,15 +100,20 @@ type LessonRates struct {
 	Items []LessonRate `json:"items"`
 }
 type LessonRatePolicy struct {
-	ID             string `json:"id"`
-	Category       string `json:"category"`
-	Version        string `json:"version"`
-	ApprovalRef    string `json:"approvalRef"`
-	ValidFrom      string `json:"validFrom"`
-	ValidUntil     string `json:"validUntil"`
-	Currency       string `json:"currency"`
-	Rate           string `json:"rate"`
-	MinutesPerUnit int    `json:"minutesPerUnit"`
+	ID              string `json:"id"`
+	Track           string `json:"track"`
+	Category        string `json:"category"`
+	Digits          int    `json:"digits"`
+	Rounding        string `json:"rounding"`
+	AllowPartial    bool   `json:"allowPartial"`
+	AllowCrossMonth bool   `json:"allowCrossMonth"`
+	Version         string `json:"version"`
+	ApprovalRef     string `json:"approvalRef"`
+	ValidFrom       string `json:"validFrom"`
+	ValidUntil      string `json:"validUntil"`
+	Currency        string `json:"currency"`
+	Rate            string `json:"rate"`
+	MinutesPerUnit  int    `json:"minutesPerUnit"`
 }
 type LessonRateTeacher struct {
 	ID   string `json:"id"`
@@ -137,7 +134,7 @@ func RateOptions(ctx context.Context, s *domain.Store, a core.Actor) (LessonRate
 	return domain.Run(ctx, s, a, financeRoles, func(tx pgx.Tx) (LessonRateOptions, error) {
 		return domain.ScanJSON[LessonRateOptions](tx.QueryRow(ctx, `SELECT jsonb_build_object(
    'teachers',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',u.id,'name',u.display_name) ORDER BY u.display_name,u.id),'[]') FROM fin_payees y JOIN users u ON u.id=y.user_id AND u.disabled_at IS NULL WHERE y.department_id=$1 AND y.kind='teacher'),
-   'policies',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'category',p.category,'version',p.version,'approvalRef',p.approval_ref,'validFrom',p.valid_from,'validUntil',p.valid_until,'currency',p.currency,'rate',p.rate::text,'minutesPerUnit',p.minutes_per_unit) ORDER BY p.category,p.valid_from,p.version),'[]') FROM fin_policies p WHERE p.department_id=$1 AND p.kind='lesson'))`, a.DepartmentID))
+   'policies',(`+lessonPoliciesSQL+`))`, a.DepartmentID))
 	})
 }
 func ListLessonRates(ctx context.Context, s *domain.Store, a core.Actor, q Filter) (LessonRates, error) {

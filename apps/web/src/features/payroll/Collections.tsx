@@ -5,6 +5,7 @@ import { PageLink, PageTitle, Pager, Panel, QueryState } from '../../ui/Business
 import { Empty } from '../../ui/Feedback';
 import { Grid } from '../finance/shared';
 import { Evidence, Field, LessonFacts, PostingResult } from './ClaimView';
+import { LessonCategories } from './LessonCategories';
 import { ReviewRows, TeacherStatements } from './StatementTables';
 import { payeeLabel, studentLabel } from './display';
 import { categoryName, claimPath, draftable, kindName, states, useClaims, usePosting, useSources, type Claim, type FileView, type Source } from './data';
@@ -91,13 +92,12 @@ function CategoryList({rows}: {rows: (Claim|Source)[]}) {
   return groups.size ? <Grid heads={['费用类别','类型','类别代码','已使用政策版本']}>{Array.from(groups, ([key,g])=><tr key={key}><th scope="row">{categoryName(g.category)}</th><td>{kindName(g.kind)}</td><td>{g.category}</td><td>{Array.from(g.versions).join('、') || '—'}</td></tr>)}</Grid> : <Empty title="本页暂无费用类别">未返回可用于列示类别的授权记录。</Empty>;
 }
 export function Categories() {
-  const {session} = useWorkspace();
   const [s, setS] = useState<string>();
   const [c, setC] = useState<string>();
   const sources = useSources(false, s);
   const claims = useClaims(false, c);
-  return <><p className="biz-note">当前部门 {session.departmentId}。以下仅列出本部门来源或申报实际使用的类别，并非已发布政策的完整目录。费率、类别与生效版本须依批准件由独立运维发布。</p>
-    <Panel title="授课类别许可范围"><p>以下是系统支持的类别组合，不表示当前部门已批准某类课时费。</p><dl className="biz-facts"><dt>所有授课方向</dt><dd>论文、专利、竞赛、其他</dd><dt>设计方向可另设</dt><dd>作品集、设计软件课</dd><dt>理工或经管方向可另设</dt><dd>绩点课</dd></dl></Panel>
+  return <><LessonCategories/>
+    <p className="biz-note">下方按页汇总本部门各类费用来源和申报实际使用的类别。</p>
     <Panel title="待申报来源中的类别"><QueryState query={sources}>{p=><><CategoryList rows={p.items}/><Pager cursor={s} next={p.next} onChange={setS}/></>}</QueryState></Panel>
     <Panel title="申报使用的类别与政策"><QueryState query={claims}>{p=><><CategoryList rows={p.items}/><Pager cursor={c} next={p.next} onChange={setC}/></>}</QueryState></Panel></>;
 }

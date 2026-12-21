@@ -20,7 +20,11 @@ const SalesAreaView = lazy(() => import('./features/sales/SalesArea').then(m => 
 const SalesListView = lazy(() => import('./features/sales/SalesLeads').then(m => ({ default: m.SalesLeads })));
 const SalesDetailView = lazy(() => import('./features/sales/SalesLeadDetail').then(m => ({ default: m.SalesLeadDetail })));
 const PreviewConsole = workspacePreview ? lazy(() => import('./features/portal/PreviewConsole')) : undefined;
-type Landing = '/home' | '/inbox' | '/sales/leads' | '/preview' | '/system' | '/system/workspace';
+type GuestLanding = '/guest/offers' | '/guest/orders' | '/guest/entitlements';
+type Landing = '/home' | '/inbox' | '/sales/leads' | '/preview' | '/system' | '/system/workspace' | GuestLanding;
+function guestLanding(path: unknown): path is GuestLanding {
+  return workspacePreview && (path === '/guest/offers' || path === '/guest/orders' || path === '/guest/entitlements');
+}
 
 // A redirect belongs to the route that issued it. While the router replaces
 // the URL the old component can render again with the destination's search;
@@ -30,6 +34,7 @@ function Replace(props: { to: '/login'; returnTo?: Landing } | { to: Landing | '
   const navigate = useNavigate();
   useLayoutEffect(() => {
     if (target.to === '/login') void navigate({ to: '/login', search: { returnTo: target.returnTo }, replace: true });
+    else if (guestLanding(target.to)) void navigate({ href: target.to, replace: true });
     else void navigate({ to: target.to, search: {}, replace: true });
   }, [navigate, target]);
   return null;
@@ -39,7 +44,7 @@ function Replace(props: { to: '/login'; returnTo?: Landing } | { to: Landing | '
 // a previous account's cursor, resource ID or arbitrary data across a login.
 function loginSearch(raw: Record<string, unknown>): { returnTo?: Landing } {
   const value = raw.returnTo;
-  return { returnTo: value === '/inbox' || value === '/home' || (salesPreview && value === '/sales/leads') ? value : undefined };
+  return { returnTo: value === '/inbox' || value === '/home' || (salesPreview && value === '/sales/leads') || guestLanding(value) ? value : undefined };
 }
 function inboxSearch(raw: Record<string, unknown>): { cursor?: string; notice?: string } {
   const id = (value: unknown) => typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n ? value : undefined;
@@ -60,13 +65,14 @@ function LoginRoute() {
     if (auth.session.systemAdmin) return <Replace to="/system" />;
     if (auth.session.systemPreview) return <Replace to="/system/workspace" />;
     if (PreviewConsole && auth.session.previewAdminBindingId) return <Replace to="/preview" />;
+    if (auth.session.role === 'guest' && guestLanding(returnTo)) return <Replace to={returnTo} />;
     const sales = salesPreview && returnTo === '/sales/leads' && auth.session.role === 'sales';
     return <Replace to={sales ? '/sales/leads' : returnTo === '/inbox' ? '/inbox' : '/home'} />;
   }
   return <Suspense fallback={<main className="standalone"><Loading>正在加载登录页…</Loading></main>}>
     {auth.state === 'anonymous' && auth.passwordChanged && <p role="status" className="bg-emerald-50 px-4 py-3 text-center text-sm text-emerald-900">密码已修改，所有设备均已退出。请使用新密码登录。</p>}
     <LoginScreen onLogin={login} />
-    {workspacePreview && <a className="public-entry" href="/public/admissions">浏览公开资讯，无需登录</a>}
+    {workspacePreview && <a className="public-entry" href="/public">浏览公开资讯，无需登录</a>}
   </Suspense>;
 }
 const setup = createRoute({ getParentRoute: () => root, path: 'setup', component: SetupRoute });
@@ -90,6 +96,8 @@ function ProtectedWorkspace({ area = 'business' }: { area?: 'business' | 'passwo
   if (auth.state === 'unavailable') return <main className="standalone"><h1>暂时无法确认登录身份</h1><Failure error={auth.error} retry={() => void refreshSession('replace')} /><Link to="/login" search={{}}>返回登录</Link></main>;
   if (auth.state !== 'active' && auth.state !== 'verifying') {
     const sales = salesPreview && (path === '/sales/leads' || (path.startsWith('/sales/leads/') && isSalesId(path.slice('/sales/leads/'.length))));
+    if (guestLanding(path)) return <Replace to="/login" returnTo={path} />;
+    if (workspacePreview && path.startsWith('/guest/orders/')) return <Replace to="/login" returnTo="/guest/orders" />;
     return <Replace to="/login" returnTo={sales ? '/sales/leads' : path === '/inbox' ? '/inbox' : '/home'} />;
   }
   const owner = auth.session.previewAdminBindingId;
@@ -180,6 +188,7 @@ const privatePages = pages.filter(page => !page.anonymous).map(page => createRou
 }));
 const publicPages = pages.filter(page => page.anonymous).map(page => createRoute({
   getParentRoute: () => root, path: page.path.slice(1), component: () => <PublicScreen page={page}/>,
+  validateSearch: (raw: Record<string, unknown>) => ({ kind: page.screen === 'publicAdmissions' && raw.kind === 'pre_admission' ? 'pre_admission' : undefined }),
 }));
 export const router = createRouter({
   routeTree: root.addChildren([index, signIn, setup, password, system, directory, ...publicPages, privateLayout.addChildren([home, preview, inbox, salesLayout.addChildren([salesList, salesDetail]), ...privatePages])]),

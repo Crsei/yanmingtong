@@ -37,7 +37,7 @@ function Receipt({ lead, receipt }: { lead: Schema['Lead']; receipt?: Schema['Si
           <ul className="contract-outcomes">
             <li><div><strong>客户状态已更新为「已签单」</strong><p>客户编号 {lead.id}</p></div><span>已完成</span></li>
             {student && <li><div><strong>学生档案已关联</strong><p>学生编号 {student}</p></div><PageLink to={`/students/${student}/360`}>查看学生 360</PageLink></li>}
-            {contract && <li><div><strong>合同已登记</strong><p>合同编号 {contract}</p></div>{student && <PageLink to={`/sales/commissions/${student}`}>查看中介费明细</PageLink>}</li>}
+            {contract && <li><div><strong>合同已登记</strong><p>合同编号 {contract}</p></div>{student && <PageLink to={`/sales/commissions/${student}?currency=${lead.currency}`}>查看中介费明细</PageLink>}</li>}
           </ul>
         </section>
         <section><h3>合同与收款</h3>
@@ -119,6 +119,6 @@ export default function Screen({ screen, id }: { screen: string; id?: string }) 
   if (session.role !== 'sales') return <p role="alert">当前身份无权查看销售合同或中介费。</p>;
   const fees = screen === 'commissions';
   return <div className="biz-page sales-contracts">
-    {id ? (fees ? <Commissions key={id} id={id}/> : <Contract key={id} id={id}/>) : <SignedLeadPicker key={screen} forFees={fees}/>}
+    {fees ? <Commissions key={id} id={id}/> : id ? <Contract key={id} id={id}/> : <SignedLeadPicker/>}
   </div>;
 }

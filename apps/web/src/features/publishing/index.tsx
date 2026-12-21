@@ -1,11 +1,16 @@
 import { PageTitle } from '../../ui/Business';
 import { Editorial } from './Editorial';
 import { GuestOffers, Entitlements } from './Guest';
-import { PublicCatalogue, PublicItem } from './Public';
+import { GuestOrders, OrderResult } from './Orders';
+import { PublicCatalogue, PublicHome, PublicItem } from './Public';
+import './guest.css';
 
 export default function Publishing({screen,id}:{screen:string;id?:string}) {
   switch (screen) {
     case 'reviews': return <Editorial/>;
+    case 'publicHome': return <PublicHome/>;
+    case 'guestOrders': return <GuestOrders/>;
+    case 'guestOrder': if(id) return <OrderResult key={id} id={id}/>;break;
     case 'publicLectures': case 'publicResources': case 'publicAdmissions': return <PublicCatalogue key={screen} screen={screen}/>;
     case 'publicItem': if(id) return <PublicItem key={id} id={id}/>;break;
     case 'offers': return <GuestOffers/>;

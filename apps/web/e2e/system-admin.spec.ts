@@ -541,6 +541,13 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await save();
   await expect(page.getByText('1 版', { exact: true })).toBeVisible();
   await portalPhoto(page, 'admin-rules');
+  await button('游客商品').click();
+  await expect(page.getByText('暂无商品版本')).toBeVisible();
+  await button('登记商品版本').click();
+  await expect(page.getByText('没有可选资源')).toBeVisible();
+  await expect(button('登记未上架版本')).toBeDisabled();
+  await portalPhoto(page, 'admin-offers');
+  await button('返回商品列表').click();
   await button('部门概览').click();
   await department.selectOption('BRANCH');
   await expect(page.getByText(/已发布。可在/)).toBeVisible();

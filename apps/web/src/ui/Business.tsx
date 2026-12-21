@@ -4,6 +4,7 @@ import { useWorkspace } from '../lib/workspace';
 import { ApiFailure } from '../lib/api';
 import { Loading, Failure } from './Feedback';
 
+const publicPath = /^\/public(?:[/?#]|$)/;
 /** Internal resource links retain normal open-in-new-tab and keyboard behavior. */
 export function PageLink({ to, children, className, current }: { to: string; children: ReactNode; className?: string; current?: boolean }) {
   const router = useRouter();
@@ -11,7 +12,7 @@ export function PageLink({ to, children, className, current }: { to: string; chi
   return <a href={to} className={className} aria-current={current ? 'page' : undefined} onClick={e => {
     // Crossing into the anonymous catalogue discards the authenticated document,
     // including its identity rechecks, notification stream and private query cache.
-    if (to.startsWith('/public/') !== location.pathname.startsWith('/public/')) return;
+    if (publicPath.test(to) !== publicPath.test(location.pathname)) return;
     if (!e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
       e.preventDefault(); void router.navigate({ href: to });
     }
@@ -43,7 +44,7 @@ export function DownloadFile({ id, children = '下载附件' }: { id: string; ch
     try {
       const result = await api.GET('/files/{id}/access', {params:{path:{id}}, parseAs:'blob', cache:'no-store', signal:work.signal});
       if (result.error) throw new ApiFailure(result.response.status, result.error);
-      if (!result.response.ok || !result.data || !['application/pdf','image/png','image/jpeg'].includes(result.data.type)) throw new Error('未收到授权附件');
+      if (!result.response.ok || !result.data || !['application/pdf','image/png','image/jpeg','video/mp4'].includes(result.data.type)) throw new Error('未收到授权附件');
       const cd=result.response.headers.get('Content-Disposition') || '';
       const encoded=/filename\*=UTF-8''([^;]+)/i.exec(cd)?.[1];
       const name = encoded ? decodeURIComponent(encoded) : /filename="([^"]+)"|filename=([^;\s]+)/i.exec(cd)?.slice(1).find(Boolean);

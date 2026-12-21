@@ -178,10 +178,10 @@ func TestB0SystemWorkspace(t *testing.T) {
 	}
 	b.call(t, "GET", "/sales/leads/"+lead, nil, nil, 200)
 	b.call(t, "GET", "/academic/overview", nil, nil, 403)
-	for _, path := range []string{"/sessions/preview", "/system/admin/people", "/system/overview", "/me/dividend-access", "/finance/dividends", "/finance/dividends/" + sid, "/files/" + file + "/access", "/resources/" + sid + "/attachment"} {
+	for _, path := range []string{"/sessions/preview", "/me/work-identities", "/system/admin/people", "/system/overview", "/me/dividend-access", "/finance/dividends", "/finance/dividends/" + sid, "/files/" + file + "/access", "/resources/" + sid + "/attachment"} {
 		b.call(t, "GET", path, nil, nil, 403)
 	}
-	for _, path := range []string{"/sessions/preview", "/uploads", "/sales/leads", "/exports/workbook", "/me/password", "/system/admin/unit", "/system/imports"} {
+	for _, path := range []string{"/sessions/preview", "/sessions/switch", "/uploads", "/sales/leads", "/exports/workbook", "/me/password", "/system/admin/unit", "/system/imports"} {
 		b.call(t, "POST", path, fields{}, nil, 403)
 	}
 	b.call(t, "PUT", "/me/notifications/1/read", nil, nil, 403)

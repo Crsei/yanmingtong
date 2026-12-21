@@ -294,22 +294,33 @@ type Person struct {
 }
 
 type Dividend struct {
-	ID           string `json:"id"`
-	DepartmentID string `json:"departmentId"`
-	Currency     string `json:"currency"`
-	Amount       string `json:"amount"`
-	SettledOn    string `json:"settledOn,omitempty"`
-	EvidenceRef  string `json:"evidenceRef"`
+	ID             string `json:"id"`
+	DepartmentID   string `json:"departmentId"`
+	DepartmentName string `json:"departmentName"`
+	Currency       string `json:"currency"`
+	Amount         string `json:"amount"`
+	SettledOn      string `json:"settledOn,omitempty"`
+	EvidenceRef    string `json:"evidenceRef,omitempty"`
+}
+
+type DividendDepartment struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Code string `json:"code"`
 }
 
 type Dividends struct {
-	Items  []Dividend `json:"items"`
-	Totals []Sum      `json:"totals"`
+	Departments []DividendDepartment `json:"departments"`
+	Items       []Dividend           `json:"items"`
+	Totals      []Sum                `json:"totals"`
 }
 
 type Sum struct {
-	Currency string `json:"currency"`
-	Amount   string `json:"amount"`
+	Currency  string `json:"currency"`
+	Amount    string `json:"amount"`
+	Settled   string `json:"settled"`
+	Unsettled string `json:"unsettled"`
+	Count     int    `json:"count"`
 }
 
 type Source struct {

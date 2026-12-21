@@ -4,6 +4,10 @@ package integration_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -11,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	academics "yanmingtong/backend/internal/academic"
 	"yanmingtong/backend/internal/acquisition"
+	"yanmingtong/backend/internal/finance"
 	"yanmingtong/backend/internal/teaching"
 )
 
@@ -380,5 +385,93 @@ func TestB3Teaching(t *testing.T) {
 		if scalar(`SELECT count(*) FROM edu_patent_scope p JOIN edu_student_outcomes o USING(student_id,delivery_id) WHERE p.id=$1 AND p.student_id=$2 AND o.detail->>'status'='accepted'`, personal, mine) != 1 || scalar(`SELECT count(*) FROM edu_case_history WHERE delivery_id=$1`, personal) != 2 {
 			t.Fatal("patent accounting identity or outcomes missing revisions")
 		}
+	})
+	t.Run("lesson_recording_is_private_course_proof", func(t *testing.T) {
+		// A single 16x16 blue MPEG-4 frame, generated locally by ffmpeg.
+		video, err := base64.StdEncoding.DecodeString(`AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAvdtb292AAAAbG12aGQAAAAAAAAAAAAAAAAA
+AAPoAAAAKAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAA
+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACRnRyYWsAAABcdGtoZAAAAAMAAAAAAAAA
+AAAAAAEAAAAAAAAAKAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAA
+AAAAAEAAAAAAEAAAABAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAACgAAAAAAAEAAAAAAb5t
+ZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAADIAAAACAFXEAAAAAAAtaGRscgAAAAAAAAAAdmlkZQAA
+AAAAAAAAAAAAAFZpZGVvSGFuZGxlcgAAAAFpbWluZgAAABR2bWhkAAAAAQAAAAAAAAAAAAAAJGRp
+bmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAABKXN0YmwAAADFc3RzZAAAAAAAAAABAAAA
+tW1wNHYAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAEAAQAEgAAABIAAAAAAAAAAEAAAAAAAAAAAAA
+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAY//8AAABPZXNkcwAAAAADgICAPgABAASAgIAwIBEAAAAA
+Aw1AAAAPoAWAgIAeAAABsAEAAAG1iRMAAAEAAAABIADEjYgAzQCEAhRjBoCAgAECAAAAEHBhc3AA
+AAABAAAAAQAAABhzdHRzAAAAAAAAAAEAAAABAAACAAAAABxzdHNjAAAAAAAAAAEAAAABAAAAAQAA
+AAEAAAAUc3RzegAAAAAAAAAUAAAAAQAAABRzdGNvAAAAAAAAAAEAAAMjAAAAPXVkdGEAAAA1bWV0
+YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAIaWxzdAAAAAhmcmVlAAAA
+HG1kYXQAAAGzABAHAAABthBgUYKhtgeAWg==`)
+		must(t, err)
+		input := func(data []byte, purpose, parent string) map[string]any {
+			digest := sha256.Sum256(data)
+			return map[string]any{"purpose": purpose, "resourceId": parent, "departmentId": teacher.dept,
+				"filename": "课程录屏.MP4", "contentType": "video/mp4", "sha256": hex.EncodeToString(digest[:]), "size": len(data)}
+		}
+		teacher.call(t, "POST", "/uploads", input(video, "finance_evidence", teacher.UserID), idKey(nonce(t)), 422)
+		academic.call(t, "POST", "/uploads", input(video, "library_material", academic.dept), idKey(nonce(t)), 422)
+		student.call(t, "POST", "/uploads", input(video, "student_material", mine), idKey(nonce(t)), 422)
+		otherTeacher.call(t, "POST", "/uploads", input(video, "task_evidence", comp), idKey(nonce(t)), 404)
+		teacher.call(t, "POST", "/uploads", input(video, "lesson_evidence", mine), idKey(nonce(t)), 404)
+		start := func(data []byte, want int) string {
+			t.Helper()
+			in := input(data, "task_evidence", comp)
+			ticket := decodeB1[originalTicket](t, teacher.call(t, "POST", "/uploads", in, idKey(nonce(t)), 201))
+			req, err := http.NewRequestWithContext(ctx, "PUT", ticket.URL, bytes.NewReader(data))
+			must(t, err)
+			for key, value := range ticket.Headers {
+				req.Header.Set(key, value)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			must(t, err)
+			resp.Body.Close()
+			if resp.StatusCode != 200 {
+				t.Fatalf("recording staging PUT: %d", resp.StatusCode)
+			}
+			teacher.call(t, "POST", "/uploads/"+ticket.ID+"/complete", nil, nil, want)
+			return ticket.ID
+		}
+		for _, malformed := range [][]byte{video[:len(video)-1], bytes.Replace(video, []byte("vide"), []byte("soun"), 1)} {
+			id := start(malformed, 422)
+			teacher.call(t, "GET", "/files/"+id+"/access", nil, nil, 404)
+		}
+		proof := start(video, 200)
+		path := "/files/" + proof + "/access"
+		academic.call(t, "GET", path, nil, nil, 404)
+		lessonPath := "/teaching/tasks/" + comp + "/lessons"
+		cmd := teaching.LessonInput{OccurredOn: "2025-02-01", Minutes: 60, Category: "竞赛", Content: "竞赛复盘",
+			ProofURL: "https://example.invalid/recording", AttendanceFileID: proof}
+		teacher.call(t, "POST", lessonPath, cmd, nil, 422)
+		cmd.AttendanceFileID = studyPhoto(t, teacher.browser, teacher.dept, "task_evidence", comp)
+		cmd.ProofFileID, cmd.ProofURL = proof, ""
+		lesson := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", lessonPath, cmd, nil, 201))
+		read := func(who member) {
+			t.Helper()
+			r := who.call(t, "GET", path, nil, nil, 200)
+			if !bytes.Equal(r.data, video) || r.Header.Get("Content-Type") != "video/mp4" ||
+				!strings.HasPrefix(r.Header.Get("Content-Disposition"), "attachment;") || !strings.Contains(r.Header.Get("Cache-Control"), "no-store") {
+				t.Fatal("authorized download lost the recording or private attachment headers")
+			}
+		}
+		read(teacher)
+		read(academic)
+		read(advisor)
+		for _, who := range []member{student, otherTeacher, otherAdvisor} {
+			who.call(t, "GET", path, nil, nil, 404)
+		}
+		reviewer := provision(t, g, dept, "finance")
+		exec(`INSERT INTO fin_payees(department_id,user_id,kind,approval_ref) VALUES($1,$2,'teacher','recording test')`, teacher.dept, teacher.UserID)
+		exec(`INSERT INTO fin_policies(department_id,kind,category,track,version,approval_ref,valid_from,valid_until,currency,rate,digits,rounding,allow_partial,allow_cross_month,minutes_per_unit)
+			VALUES($1,'lesson','competition','engineering','recording-test','isolated fixture','2025-01-01','2026-01-01','CNY',90,2,'half_up',true,true,60)`, teacher.dept)
+		claim := finance.ClaimInput{Kind: "lesson", SourceID: lesson.ID, EvidenceID: proof, Description: "recording test"}
+		teacher.call(t, "POST", "/teaching/me/claims", claim, nil, 404)
+		claim.EvidenceID = b4File(t, teacher)
+		draft := decodeB1[finance.Claim](t, teacher.call(t, "POST", "/teaching/me/claims", claim, nil, 201))
+		reviewer.call(t, "GET", path, nil, nil, 404)
+		teacher.call(t, "POST", "/finance/claims/"+draft.ID+"/submit", finance.RevisionInput{Revision: 1}, nil, 200)
+		read(reviewer)
+		exec(`UPDATE edu_services SET teacher_binding_id=NULL,version=version+1 WHERE id=$1`, comp)
+		teacher.call(t, "GET", path, nil, nil, 404)
 	})
 }

@@ -46,12 +46,34 @@ func noRow(e error) error {
 }
 func Batches(ctx context.Context, s *domain.Store, a core.Actor, p Page) ([]Batch, error) {
 	return domain.Run(ctx, s, a, editors, func(tx pgx.Tx) ([]Batch, error) {
-		return list[Batch](ctx, tx, `SELECT b.id,b.source_id "sourceId",b.url,b.policy_ref "policyRef",b.started_at "startedAt",b.finished_at "finishedAt",b.status,b.detail FROM pub_batches b JOIN pub_sources s ON b.source_id=s.id WHERE s.department_id=$1 AND ($2='' OR b.id>NULLIF($2,'')::uuid) ORDER BY b.id LIMIT $3`, a.DepartmentID, p.After, p.Limit)
+		return list[Batch](ctx, tx, `SELECT b.id,b.source_id "sourceId",b.url,b.policy_ref "policyRef",b.started_at "startedAt",b.finished_at "finishedAt",b.status,b.detail
+ FROM pub_batches b JOIN pub_sources s ON b.source_id=s.id WHERE s.department_id=$1
+ AND ($2='' OR (b.started_at,b.id)<(SELECT x.started_at,x.id FROM pub_batches x JOIN pub_sources y ON y.id=x.source_id
+ WHERE x.id=NULLIF($2,'')::uuid AND y.department_id=$1)) ORDER BY b.started_at DESC,b.id DESC LIMIT $3`, a.DepartmentID, p.After, p.Limit)
 	})
 }
+
+const candidateActive = `(` + sourceAuthorized + ` AND b.policy_ref=s.approval_ref AND b.url=s.canonical_url)`
+const candidateLatest = `(s.pending_body IS NULL AND NOT EXISTS (SELECT 1 FROM pub_candidates newer WHERE newer.source_id=c.source_id AND newer.version>c.version))`
+const candidateJoins = ` FROM pub_candidates c JOIN pub_batches b ON b.id=c.batch_id
+ JOIN pub_sources s ON s.id=c.source_id JOIN pub_resources p ON p.id=s.resource_id
+ JOIN pub_sources root ON root.id=coalesce(s.feed_id,s.id)`
+
 func Candidates(ctx context.Context, s *domain.Store, a core.Actor, p Page) ([]Candidate, error) {
 	return domain.Run(ctx, s, a, editors, func(tx pgx.Tx) ([]Candidate, error) {
-		return list[Candidate](ctx, tx, `SELECT c.id,s.resource_id "resourceId",c.batch_id "batchId",b.url "sourceUrl",b.started_at "capturedAt",c.version,c.classifier,c.title,c.topic,c.school,c.deadline,c.body FROM pub_candidates c JOIN pub_batches b ON b.id=c.batch_id JOIN pub_sources s ON s.id=c.source_id WHERE s.department_id=$1 AND ($2='' OR c.id>NULLIF($2,'')::uuid) ORDER BY c.id LIMIT $3`, a.DepartmentID, p.After, p.Limit)
+		return list[Candidate](ctx, tx, `SELECT c.id,s.resource_id "resourceId",c.batch_id "batchId",b.url "sourceUrl",snapshot.url "feedUrl",
+ coalesce(snapshot.started_at,b.started_at) "capturedAt",c.version,c.classifier,c.title,c.topic,c.school,c.deadline,c.body,p.kind,
+ `+candidateActive+` "sourceActive",`+candidateLatest+` latest,
+ CASE WHEN EXISTS(SELECT 1 FROM pub_reviews WHERE id=p.active_review AND candidate_id=c.id) THEN 'published'
+ WHEN review.decision='reject' THEN 'rejected'
+ WHEN EXISTS(SELECT 1 FROM pub_history h WHERE h.resource_id=p.id AND h.revision=p.revision AND h.review_id=review.id AND h.action='withdraw') THEN 'withdrawn'
+ WHEN review.decision='approve' THEN 'approved' ELSE 'pending' END status
+ `+candidateJoins+`
+ LEFT JOIN pub_batches snapshot ON snapshot.id=b.feed_batch
+ LEFT JOIN LATERAL (SELECT id,decision FROM pub_reviews WHERE candidate_id=c.id ORDER BY seq DESC LIMIT 1) review ON true
+ WHERE s.department_id=$1 AND ($2='' OR (b.started_at,c.id)<(
+ SELECT x.started_at,y.id FROM pub_candidates y JOIN pub_batches x ON x.id=y.batch_id JOIN pub_sources z ON z.id=y.source_id
+ WHERE y.id=NULLIF($2,'')::uuid AND z.department_id=$1)) ORDER BY b.started_at DESC,c.id DESC LIMIT $3`, a.DepartmentID, p.After, p.Limit)
 	})
 }
 
@@ -71,7 +93,7 @@ func History(ctx context.Context, s *domain.Store, a core.Actor, id string, p Pa
 func ReviewCandidate(ctx context.Context, s *domain.Store, a core.Actor, id string, in ReviewInput) (Review, error) {
 	return domain.Run(ctx, s, a, editors, func(tx pgx.Tx) (Review, error) {
 		var kind string
-		e := tx.QueryRow(ctx, `SELECT p.kind FROM pub_candidates c JOIN pub_sources s ON s.id=c.source_id JOIN pub_resources p ON p.id=s.resource_id WHERE c.id=$1 AND s.department_id=$2 FOR UPDATE OF s`, id, a.DepartmentID).Scan(&kind)
+		e := tx.QueryRow(ctx, `SELECT p.kind`+candidateJoins+` WHERE c.id=$1 AND s.department_id=$2 AND `+candidateActive+` AND `+candidateLatest+` FOR UPDATE OF root,s`, id, a.DepartmentID).Scan(&kind)
 		if e != nil {
 			return Review{}, noRow(e)
 		}
@@ -113,10 +135,10 @@ func Publish(ctx context.Context, s *domain.Store, a core.Actor, id string, in P
 		if strings.TrimSpace(in.Reason) == "" {
 			return Change{}, domain.Invalid("reason")
 		}
-		var resource, source string
+		var resource string
 		var revision int64
 		var active *string
-		e := tx.QueryRow(ctx, `SELECT p.id::text,s.id::text,p.revision,p.active_review::text FROM pub_candidates c JOIN pub_sources s ON c.source_id=s.id JOIN pub_resources p ON p.id=s.resource_id WHERE c.id=$1 AND s.department_id=$2 AND s.enabled FOR UPDATE OF s,p`, id, a.DepartmentID).Scan(&resource, &source, &revision, &active)
+		e := tx.QueryRow(ctx, `SELECT p.id::text,p.revision,p.active_review::text`+candidateJoins+` WHERE c.id=$1 AND s.department_id=$2 AND `+candidateActive+` FOR UPDATE OF root,s,p`, id, a.DepartmentID).Scan(&resource, &revision, &active)
 		if e != nil {
 			return Change{}, noRow(e)
 		}
@@ -124,7 +146,9 @@ func Publish(ctx context.Context, s *domain.Store, a core.Actor, id string, in P
 			return Change{}, domain.Conflict("publication_changed", "Refresh the publication history.")
 		}
 		var ok bool
-		e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM pub_reviews r WHERE r.id=$1 AND r.candidate_id=$2 AND r.decision='approve' AND r.seq=(SELECT max(seq) FROM pub_reviews WHERE candidate_id=$2) AND $2=(SELECT id FROM pub_candidates WHERE source_id=$3 ORDER BY version DESC LIMIT 1))`, in.ReviewID, id, source).Scan(&ok)
+		e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pub_reviews r JOIN pub_candidates c ON c.id=r.candidate_id
+ JOIN pub_sources s ON s.id=c.source_id WHERE r.id=$1 AND r.candidate_id=$2 AND r.decision='approve'
+ AND r.seq=(SELECT max(seq) FROM pub_reviews WHERE candidate_id=$2) AND `+candidateLatest+`)`, in.ReviewID, id).Scan(&ok)
 		if e != nil {
 			return Change{}, e
 		}

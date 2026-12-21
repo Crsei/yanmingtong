@@ -18,7 +18,8 @@ function DocumentBody({ file, title }: { file: Blob; title: string }) {
   const [url, setUrl] = useState('');
   const [zoom, setZoom] = useState(100);
   const pdf = file.type === 'application/pdf';
-  const format = pdf ? 'PDF' : file.type === 'image/png' ? 'PNG' : 'JPEG';
+  const recording = file.type === 'video/mp4';
+  const format = recording ? 'MP4' : pdf ? 'PDF' : file.type === 'image/png' ? 'PNG' : 'JPEG';
   const [failed, setFailed] = useState(false);
   const size = file.size < 1024 ? `${file.size} B` : file.size < 1024 ** 2
     ? `${(file.size / 1024).toFixed(1)} KB` : `${(file.size / 1024 ** 2).toFixed(1)} MB`;
@@ -31,14 +32,15 @@ function DocumentBody({ file, title }: { file: Blob; title: string }) {
   return <>
     <div className="library-preview-tools">
       <span className="badge" data-tone="blue">{format} · 只读预览</span>
-      {pdf ? <span>在 PDF 阅读器中翻页、缩放</span> : !failed && <div role="group" aria-label="图片缩放">
+      {pdf ? <span>在 PDF 阅读器中翻页、缩放</span> : !recording && !failed && <div role="group" aria-label="图片缩放">
         <button type="button" aria-label="缩小预览" disabled={zoom <= 50} onClick={() => setZoom(z => z - 25)}>−</button>
         <button type="button" aria-label="重置缩放" title="恢复至 100%" disabled={zoom === 100} onClick={() => setZoom(100)}>{zoom}%</button>
         <button type="button" aria-label="放大预览" disabled={zoom >= 250} onClick={() => setZoom(z => z + 25)}>＋</button>
       </div>}
     </div>
     {pdf ? <iframe className="teach-preview" src={`${url}#view=FitH`} title={title} referrerPolicy="no-referrer" />
-      : failed ? <p role="alert">图片无法显示，请下载原件查看。</p>
+      : failed ? <p role="alert">{recording ? '浏览器无法播放此录屏，请下载原件查看。' : '图片无法显示，请下载原件查看。'}</p>
+      : recording ? <video className="teach-preview" aria-label={title} controls playsInline preload="metadata" src={url} onError={() => setFailed(true)} />
       : <div className="teach-preview" tabIndex={0} role="region" aria-label="图片预览">
         <img style={{ width: `${zoom}%`, height: `${zoom}%` }} src={url} alt={title} onError={() => setFailed(true)} />
       </div>}
@@ -51,7 +53,7 @@ export function Preview({ item, onDismiss }: { item: Material; onDismiss: () => 
 }
 
 export function FilePreview({ item, category, onDismiss }: {
-  item: Pick<Material, 'fileId' | 'title'>; category: string; onDismiss: () => void;
+  item: Pick<Material, 'fileId' | 'title'> & { category?: string }; category: string; onDismiss: () => void;
 }) {
   const { api, session } = useWorkspace();
   const query = useQuery({
@@ -62,7 +64,7 @@ export function FilePreview({ item, category, onDismiss }: {
       const file = dataOrThrow(await api.GET('/files/{id}/access', {
         params: { path: { id: item.fileId } }, parseAs: 'blob', cache: 'no-store', signal,
       }));
-      if (!['application/pdf', 'image/png', 'image/jpeg'].includes(file.type)) throw new Error('暂不支持预览该文件格式。');
+      if (!['application/pdf', 'image/png', 'image/jpeg'].includes(file.type) && !(item.category === 'lesson_evidence' && file.type === 'video/mp4')) throw new Error('暂不支持预览该文件格式。');
       return file;
     },
   });

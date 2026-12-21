@@ -17,7 +17,7 @@ function Expenses({ lead, student }: { lead: Lead; student: string }) {
   const fees = useQuery(feeRead(api, student, lead.currency, cursor));
   return <QueryState query={fees}>{data => <>
     <div className="panel-heading"><div><h2>学生关联支出</h2><strong className="fee-total">{money(data.overall.total, lead.currency)}</strong></div>
-      <PageLink className="button outline" to={`/sales/commissions/${student}`}>查看中介费明细</PageLink></div>
+      <PageLink className="button outline" to={`/sales/commissions/${student}?currency=${lead.currency}`}>查看中介费明细</PageLink></div>
     {data.sources.items.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="学生费用来源"><table>
       <thead><tr>{['项目 / 支出对象', '金额', '已支付', '未支付', '结算月份'].map(t => <th key={t} scope="col">{t}</th>)}</tr></thead>
       <tbody>{data.sources.items.map(row => <tr key={row.id}><th scope="row">{categories[row.category]}{row.contractId === lead.contractId && <span className="badge" data-tone="blue">本合同</span>}

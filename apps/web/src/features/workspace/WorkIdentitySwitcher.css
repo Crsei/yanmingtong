@@ -1,0 +1,53 @@
+.work-identity-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: var(--radius-control);
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.rail .work-identity-trigger { margin-bottom: 14px; background: #eef3ff; color: #34425a; }
+.rail .work-identity-trigger:hover { background: #e0ebff; }
+.rail .work-identity-action { color: #1853c5; }
+.work-identity-summary { display: grid; gap: 2px; min-width: 0; }
+.work-identity-summary > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.work-identity-summary strong { font-size: 13px; }
+.work-identity-action { flex: none; display: grid; justify-items: center; gap: 2px; }
+.work-identity-overlay { position: fixed; z-index: 40; inset: 0; background: rgb(10 14 26 / 40%); }
+.work-identity-dialog {
+  position: fixed;
+  z-index: 41;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: min(460px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: clamp(14px, 4vw, 22px);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 40px #0a0e1a26;
+  font-size: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.work-identity-dialog .panel-heading { margin-bottom: 4px; }
+.work-identity-dialog > p, .work-identity-major { color: #55657c; font-size: 13px; }
+.work-identity-list { display: grid; gap: 10px; margin-top: 16px; }
+.work-identity-list button { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-control); text-align: left; }
+.work-identity-list button:enabled:hover { border-color: var(--primary); }
+.work-identity-list button[aria-current] { cursor: default; background: #f1f6ff; border-color: #bed3ff; }
+.work-identity-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.work-identity-heading > span { flex: none; color: #1853c5; font-size: 13px; font-weight: 600; }
+.work-identity-counts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 4px; color: #55657c; font-size: 13px; }
+.work-identity-counts strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+@media (max-width: 740px) {
+  .rail .work-identity-trigger { margin-bottom: 4px; }
+}
+@media (max-width: 860px) {
+  .work-identity-trigger { min-height: 38px; padding-block: 6px; }
+  .work-identity-summary, .work-identity-action { display: flex; gap: 8px; align-items: center; }
+}

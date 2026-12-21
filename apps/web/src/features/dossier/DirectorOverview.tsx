@@ -35,7 +35,7 @@ function Summary({ totals, programs }: { totals: Overview['totals']; programs: S
           ['结算情况', costs ? `未付 ${money(costs.unpaid)}${costs.settling != null ? ` · 其中结算中 ${money(costs.settling)}` : ''}` : '暂无结算依据'],
         ]} />
       </article>) : <p>暂无合同收款或已核实成本记录。</p>}
-    <p className="biz-note">按原币种汇总，成本仅含已核实金额，已扣除冲回。</p>
+    <p className="biz-note">仅汇总本部门该学生的收支，按原币种列示。成本已扣除冲回，不提供个人报酬明细、收款账户或付款凭证。</p>
   </Panel>;
 }
 

@@ -37,6 +37,7 @@ type storage struct {
 	publicOptions  minio.Options
 	mu             sync.Mutex
 	signer         *minio.Client
+	largeSnapshot  sync.Mutex
 }
 
 func newStorage(cfg Config) (*storage, error) {
@@ -152,6 +153,14 @@ func (s *storage) presign(ctx context.Context, id, storageID, contentType string
 }
 
 func (s *storage) promote(ctx context.Context, storageID string, f File, digest []byte) error {
+	// Only one large in-memory snapshot per API process. Do not queue behind
+	// another recording while holding the caller's database locks.
+	if f.Size > maxFileSize {
+		if !s.largeSnapshot.TryLock() {
+			return core.Fail(503, "upload_busy", "正在校验其他大文件，请稍后重试确认，无需重新上传。")
+		}
+		defer s.largeSnapshot.Unlock()
+	}
 	// One GET supplies both metadata and bytes from the same object snapshot.
 	// A HEAD followed by CopyObject would let the PUT holder swap the object
 	// after validation. Only the bounded, verified buffer can enter materials/.

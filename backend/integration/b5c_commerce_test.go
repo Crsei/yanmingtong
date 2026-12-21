@@ -94,6 +94,15 @@ func TestB5CCommerce(t *testing.T) {
 	invalid := offer(3600, false)
 	guest.call(t, "POST", "/guest/orders", publishing.OrderInput{OfferID: invalid}, idKey(nonce(t)), 404)
 	valid := offer(7200, true)
+	offers := func(query string) []publishing.GuestOffer {
+		return decodeB1[[]publishing.GuestOffer](t, guest.call(t, "GET", "/guest/offers?"+query, nil, nil, 200))
+	}
+	if rows := offers("resourceId=" + f.resource); len(rows) != 1 || rows[0].ID != valid || len(rows[0].Items) != 1 || !rows[0].Items[0].Listed || rows[0].Items[0].Title == "" {
+		t.Fatal("preview does not resolve to the approved offer and public metadata")
+	}
+	if len(offers("offerId="+invalid)) != 0 {
+		t.Fatal("inactive offer is available for renewal")
+	}
 	checkout := func(id string) publishing.Order {
 		key := nonce(t)
 		in := publishing.OrderInput{OfferID: id}
@@ -106,6 +115,27 @@ func TestB5CCommerce(t *testing.T) {
 		return o
 	}
 	o := checkout(valid)
+	status := func(order publishing.Order, want string, payable bool) {
+		t.Helper()
+		r := guest.call(t, "GET", "/guest/orders/"+order.ID, nil, nil, 200)
+		state := decodeB1[publishing.GuestOrder](t, r)
+		if state.ID != order.ID || state.Status != want || state.CanResume != payable || state.Amount != order.Amount || len(state.Items) != 1 || state.Items[0].ID != f.resource {
+			t.Fatalf("unexpected order status %+v; want %s, payable %v", state, want, payable)
+		}
+		if bytes.Contains(r.data, []byte("secret")) || bytes.Contains(r.data, []byte(pk)) || bytes.Contains(r.data, []byte("pi_"+order.ID)) {
+			t.Fatal("status leaked payment credentials")
+		}
+	}
+	orders := "/guest/orders"
+	detail := orders + "/" + o.ID
+	anon.call(t, "GET", detail, nil, nil, 401)
+	ed.call(t, "GET", orders, nil, nil, 403)
+	other.call(t, "GET", detail, nil, nil, 404)
+	other.call(t, "POST", detail+"/resume", nil, nil, 404)
+	if got := decodeB1[[]publishing.GuestOrder](t, other.call(t, "GET", orders, nil, nil, 200)); len(got) != 0 {
+		t.Fatal("order list crossed bindings")
+	}
+	status(o, "pending", true)
 	guest.call(t, "GET", unpaidBody, nil, nil, 404)
 	ev := func(order publishing.Order, paid bool, created int64) map[string]any {
 		kind, obj := "payment_intent.succeeded", "payment_intent"
@@ -143,8 +173,32 @@ func TestB5CCommerce(t *testing.T) {
 	bad = ev(o, true, now)
 	object(bad)["status"] = "processing"
 	b5cWebhook(t, anon, bad, secret, now, 422)
+	status(o, "pending", true)
+	transition := func(order publishing.Order, kind, status string, created int64) map[string]any {
+		v := ev(order, true, created)
+		v["type"] = "payment_intent." + kind
+		object(v)["status"] = status
+		object(v)["amount_received"] = 0
+		return v
+	}
+	b5cWebhook(t, anon, transition(o, "payment_failed", "succeeded", now), secret, now, 422)
+	failure := transition(o, "payment_failed", "requires_payment_method", now)
+	b5cWebhook(t, anon, failure, secret, now, 204)
+	b5cWebhook(t, anon, failure, secret, now, 204)
+	status(o, "failed", true)
+	resumed := decodeB1[publishing.Order](t, guest.call(t, "POST", detail+"/resume", nil, nil, 200))
+	if resumed.ID != o.ID || resumed.ClientSecret != o.ClientSecret {
+		t.Fatal("failure retry changed payment intent")
+	}
+	b5cWebhook(t, anon, transition(o, "processing", "processing", now+1), secret, now, 204)
+	b5cWebhook(t, anon, transition(o, "payment_failed", "requires_payment_method", now-1), secret, now, 204)
+	status(o, "processing", false)
+	guest.call(t, "POST", detail+"/resume", nil, nil, 409)
 	guest.call(t, "GET", attachment, nil, nil, 404)
 	b5cWebhook(t, anon, event, secret, now, 204)
+	b5cWebhook(t, anon, transition(o, "payment_failed", "requires_payment_method", now+2), secret, now, 204)
+	status(o, "paid", false)
+	guest.call(t, "POST", detail+"/resume", nil, nil, 409)
 	list := func() []publishing.Entitlement {
 		return decodeB1[[]publishing.Entitlement](t, guest.call(t, "GET", "/guest/entitlements", nil, nil, 200))
 	}
@@ -172,11 +226,13 @@ func TestB5CCommerce(t *testing.T) {
 	if !list()[0].Revoked {
 		t.Fatal("verified refund not recorded")
 	}
+	status(o, "revoked", false)
 	guest.call(t, "GET", attachment, nil, nil, 404)
 	guest.call(t, "GET", unpaidBody, nil, nil, 404)
 	older := checkout(valid)
 	b5cWebhook(t, anon, ev(older, false, now), secret, now, 204)
 	b5cWebhook(t, anon, ev(older, true, now), secret, now, 204)
+	status(older, "revoked", false)
 	guest.call(t, "GET", attachment, nil, nil, 404)
 	short := checkout(offer(1, true))
 	b5cWebhook(t, anon, ev(short, true, now-3), secret, now, 204)
@@ -191,6 +247,34 @@ func TestB5CCommerce(t *testing.T) {
 	}
 	if !expired {
 		t.Fatal("short purchase did not create the expected expired entitlement")
+	}
+	status(short, "expired", false)
+	if rows := offers("offerId=" + short.OfferID); len(rows) != 1 || !rows[0].Renewable || rows[0].LatestOrderID != short.ID {
+		t.Fatal("expired entitlement did not lead to its own renewal offer")
+	}
+	canceled := checkout(valid)
+	b5cWebhook(t, anon, transition(canceled, "canceled", "canceled", now), secret, now, 204)
+	b5cWebhook(t, anon, transition(canceled, "payment_failed", "requires_payment_method", now+1), secret, now, 204)
+	status(canceled, "canceled", false)
+	guest.call(t, "POST", orders+"/"+canceled.ID+"/resume", nil, nil, 409)
+	page := func(cursor string) []publishing.GuestOrder {
+		return decodeB1[[]publishing.GuestOrder](t, guest.call(t, "GET", orders+"?limit=2"+cursor, nil, nil, 200))
+	}
+	if rows := page(""); len(rows) != 2 || rows[0].ID != canceled.ID || rows[1].ID != short.ID {
+		t.Fatal("order page not newest first")
+	}
+	if rows := page("&cursor=" + short.ID); len(rows) != 2 || rows[0].ID != older.ID || rows[1].ID != o.ID {
+		t.Fatal("order cursor dropped or repeated an order")
+	}
+	privateTitle := "unlisted-" + nonce(t)
+	review := decodeB1[publishing.Review](t, ed.call(t, "POST", "/editorial/candidates/"+cand.ID+"/reviews", publishing.ReviewInput{
+		Decision: "approve", Reason: "isolated unlisted edition", Title: privateTitle, Preview: "not listed", AssetID: &asset,
+	}, nil, 200))
+	f.publish(t, cand, review, 1)
+	for _, path := range []string{"/guest/offers?offerId=" + valid, "/guest/entitlements", detail, orders} {
+		if bytes.Contains(guest.call(t, "GET", path, nil, nil, 200).data, []byte(privateTitle)) {
+			t.Fatalf("%s disclosed an unlisted title without active access", path)
+		}
 	}
 	guest.call(t, "GET", attachment, nil, nil, 404)
 	guest.call(t, "GET", unpaidBody, nil, nil, 404)

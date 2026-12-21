@@ -140,7 +140,7 @@ func (s *server) B5CLectures(ctx context.Context, req B5CLecturesRequestObject) 
 	return B5CLectures200JSONResponse(v), nil
 }
 func (s *server) B5COffers(ctx context.Context, req B5COffersRequestObject) (B5COffersResponseObject, error) {
-	v, err := publishing.Offers(ctx, s.workflow, state(ctx).session.Actor, b5cPage(req.Params.Cursor, req.Params.Limit))
+	v, err := publishing.Offers(ctx, s.workflow, state(ctx).session.Actor, b5cPage(req.Params.Cursor, req.Params.Limit), optionalString(req.Params.ResourceId), optionalString(req.Params.OfferId))
 	if err != nil {
 		return nil, err
 	}

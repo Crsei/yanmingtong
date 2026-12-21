@@ -258,11 +258,11 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
     <label>课时费原金额（元）<input name="fee" type="text" inputMode="decimal" maxLength={24} value={fee} onChange={e => setFee(e.target.value)} placeholder="有时薪可留空" /></label>
     {priceError ? <p role="alert" className={styles.warning}>{priceError}</p>
       : <p className={styles.summary} aria-live="polite">{amount ? <strong>折算课时费 ¥{amount} · </strong> : '时薪、原金额均可留空。'}仅登记原始金额，不直接入账，另由财务审核。</p>}
-    <label className={styles.wide}>录屏链接<input name="proofUrl" type="url" maxLength={2048} value={url} onChange={e => setUrl(e.target.value)} placeholder="https:// 录屏链接或授课附件至少提供一项" /></label>
+    <label className={styles.wide}>录屏链接<input name="proofUrl" type="url" maxLength={2048} value={url} onChange={e => setUrl(e.target.value)} placeholder="https:// 录屏或网盘链接" /></label>
     {invalidUrl && <p role="alert" className={styles.warning}>请使用不含用户名和密码的 HTTP(S) 录屏链接。</p>}
     <PrivateUpload {...upload} label="授课附件" onReady={file => setProof(file?.id)} onPendingChange={setProofPending} />
     <PrivateUpload {...upload} imageOnly label="参会时间截图" onReady={file => setAttendance(file?.id)} onPendingChange={setAttendancePending} />
-    <p className={`${styles.wide} ${styles.note}`}>{waiting ? '请完成上传，或移除未确认的文件。' : '录屏链接、授课附件至少提供一项；另须上传 PNG 或 JPEG 参会时间截图。'}</p>
+    <p className={`${styles.wide} ${styles.note}`}>{waiting ? '请完成上传，或移除未确认的文件。' : '请提供录屏或网盘链接，或上传本地录屏、授课凭证；另须上传 PNG 或 JPEG 参会时间截图。'}</p>
   </EntryForm>;
 }
 

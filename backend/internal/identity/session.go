@@ -27,6 +27,8 @@ func New(pool *pgxpool.Pool) *Service {
 type Session struct {
 	Actor                       core.Actor
 	DisplayName, DepartmentName string
+	MajorName, MajorCode        string
+	CanSwitchIdentity           bool
 	CSRFToken, Token            string
 	ExpiresAt                   time.Time
 	PreviewAdminID              string // Original binding, never inferred from the active business role.
@@ -48,10 +50,24 @@ func selectBinding(rows []idstore.ActiveBindingsRow, requested string) (idstore.
 		return rows[0], nil
 	}
 	if requested == "" && len(rows) > 1 {
+		// Automatic choice must not strand an account that also has a login-only role.
+		var preferred idstore.ActiveBindingsRow
+		for _, row := range rows {
+			if !row.WorkIdentity {
+				preferred = none
+				break
+			}
+			if row.Preferred {
+				preferred = row
+			}
+		}
+		if preferred.BindingID != "" {
+			return preferred, nil
+		}
 		p := core.Fail(409, "binding_required", "请选择本次登录使用的身份")
 		p.Bindings = make([]core.Binding, len(rows))
 		for i, row := range rows {
-			p.Bindings[i] = core.Binding{ID: row.BindingID, DepartmentID: row.DepartmentID, Role: row.Role}
+			p.Bindings[i] = bindingChoice(row)
 		}
 		return none, p
 	}
@@ -113,6 +129,11 @@ func (s *Service) Login(ctx context.Context, raw, password, bindingID, previousT
 	if err != nil {
 		return none, err
 	}
+	if u.MustChangePassword {
+		for i := range rows {
+			rows[i].Preferred = false
+		}
+	}
 	binding, choiceErr := selectBinding(rows, bindingID)
 	if choiceErr != nil {
 		if err = tx.Commit(ctx); err != nil {
@@ -138,13 +159,21 @@ func (s *Service) Login(ctx context.Context, raw, password, bindingID, previousT
 			return none, err
 		}
 	}
+	canSwitch := !u.MustChangePassword && binding.WorkIdentity && hasOtherWorkBinding(rows, binding.BindingID)
+	if canSwitch && !binding.Preferred {
+		if err = q.RememberWorkIdentity(ctx, idstore.RememberWorkIdentityParams{UserID: actor.UserID, BindingID: actor.BindingID}); err != nil {
+			return none, err
+		}
+	}
 	if err = core.Audit(ctx, tx, actor, "session.login", "session", issued.SessionID, "密码验证并选择有效身份", 1); err != nil {
 		return none, err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return none, err
 	}
-	session := Session{Actor: actor, DisplayName: u.DisplayName, DepartmentName: binding.DepartmentName, Token: token.encode(), CSRFToken: token.csrf(), ExpiresAt: issued.ExpiresAt.Time, MustChangePassword: u.MustChangePassword}
+	session := Session{Actor: actor, DisplayName: u.DisplayName, DepartmentName: binding.DepartmentName,
+		MajorName: binding.MajorName, MajorCode: binding.MajorCode, CanSwitchIdentity: canSwitch,
+		Token: token.encode(), CSRFToken: token.csrf(), ExpiresAt: issued.ExpiresAt.Time, MustChangePassword: u.MustChangePassword}
 	if binding.PreviewAdmin {
 		session.PreviewAdminID = binding.BindingID
 	} else {
@@ -173,6 +202,10 @@ func authenticate(ctx context.Context, q *idstore.Queries, t tokenMaterial, toke
 		Actor:       core.Actor{UserID: r.UserID, BindingID: r.BindingID, DepartmentID: r.DepartmentID, Role: r.Role},
 		DisplayName: r.DisplayName, DepartmentName: r.DepartmentName, CSRFToken: t.csrf(), Token: token, ExpiresAt: r.ExpiresAt.Time,
 		PreviewAdminID: r.PreviewAdminID, MustChangePassword: r.MustChangePassword, SystemAdmin: r.SystemAdmin && r.PreviewAdminID == "",
+	}
+	if directEmployee(session) {
+		session.CanSwitchIdentity = r.OtherWorkIdentity
+		session.MajorName, session.MajorCode = r.MajorName, r.MajorCode
 	}
 	if r.SystemPreview {
 		session.SystemOwner = session.Actor

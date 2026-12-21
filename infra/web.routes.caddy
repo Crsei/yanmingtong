@@ -3,6 +3,16 @@
 	path /ymt-private/staging/*
 }
 handle @upload {
+	# The presigned PUT also binds the exact MIME and length. Only local
+	# lesson recordings can receive a signature above the document limit.
+	@recording header Content-Type video/mp4
+	@documentUpload not header Content-Type video/mp4
+	request_body @recording {
+		max_size 134217728
+	}
+	request_body @documentUpload {
+		max_size 10485760
+	}
 	reverse_proxy {args[1]} {
 		header_up Host {http.request.hostport}
 	}
