@@ -2,12 +2,18 @@ import { useQuery } from '@tanstack/react-query';
 import { useRef, useState, type ReactNode } from 'react';
 import { DownloadFile } from '../../ui/Business';
 import { Empty, Loading } from '../../ui/Feedback';
+import { stateLabel } from '../finance/shared';
 import { ExternalLink, kindName } from '../teaching/common';
 import EntryEditor, { type AdminRequest, type Entry, type Lesson, type Plan, type Unit } from './EntryEditor';
 import styles from './DirectEntry.module.css';
 
+type Balance = {
+  currency: string; contractAmount?: string; received?: string; lessonCost?: string;
+  unverifiedLessonCost: string; verifiedCost?: string; estimatedProfit?: string;
+};
 type Student = {
   id: string; name: string; code: string; salesName?: string; bloggerName?: string; plans: Plan[];
+  lessonCount: number; lessonMinutes: number; pendingProofCount: number; unknownLessonCount: number; balances: Balance[];
 };
 const pageSize = 30;
 const tabs = { students: '学生档案', lessons: '授课明细' };
@@ -28,13 +34,47 @@ function Records<T>({ request, route, revision, children }: {
   return <>{children(result.data)}</>;
 }
 
-function StudentRow({ student, unit, edit }: { student: Student; unit: Unit; edit: (entry: Entry) => void }) {
+function money(currency: string, amount: string) {
+  return currency === 'CNY' ? `¥${amount}` : `${currency} ${amount}`;
+}
+
+function StudentBalances({ student }: { student: Student }) {
+  return <section className={styles.balances} aria-label="累计收支">
+    <h3>累计收支</h3>
+    {!student.balances.length && <p>暂无合同、收款或已登记金额，暂不计算利润。</p>}
+    {student.balances.map(b => {
+      const amount = (value: string | undefined, missing: string) => value == null ? missing : money(b.currency, value);
+      return <dl key={b.currency} className={styles.amounts} aria-label={b.currency}>
+        <div><dt>合同金额</dt><dd>{amount(b.contractAmount, '暂无合同')}</dd></div>
+        <div><dt>已收款</dt><dd>{amount(b.received, '暂无收款')}</dd></div>
+        <div><dt>登记授课成本</dt><dd>{amount(b.lessonCost, '无登记金额')}</dd></div>
+        <div><dt>其中未核验</dt><dd>{b.lessonCost ? amount(b.unverifiedLessonCost, '') : '—'}</dd></div>
+        <div><dt>已核验成本</dt><dd>{amount(b.verifiedCost, '暂无核验记录')}</dd></div>
+        <div><dt>预计利润</dt><dd>{amount(b.estimatedProfit, b.contractAmount ? '成本待确认' : '暂无合同')}</dd></div>
+      </dl>;
+    })}
+    {student.unknownLessonCount > 0 && <p className={styles.warning}>{student.unknownLessonCount} 次授课尚无登记金额或核验结果，暂不计算利润。</p>}
+    <p className={styles.note}>预计利润 = 合同金额 − 已核验成本 − 未核验课时费，按币种分别计算。已核验成本含其他费用及冲补差，不代表已付款。课时费按原金额或登记时预估值统计，核验后只按核验结果扣减。</p>
+  </section>;
+}
+
+function StudentRow({ student, unit, edit, open }: {
+  student: Student; unit: Unit; edit: (entry: Entry) => void; open?: () => void;
+}) {
   return <article className={styles.student} aria-label={`${student.name} ${student.code}`}>
     <div>
       <h3>{student.name}</h3><p className={styles.note}>学号 {student.code}</p>
       <p>销售：{student.salesName || '未关联'}</p><p>博主：{student.bloggerName || '未关联'}</p>
+      {open && <button type="button" className="button outline" onClick={open}>学生详情</button>}
     </div>
-    <div>{student.plans.map((plan, index) => {
+    <div>
+      <div className={styles.lessonSummary}>
+        <strong>累计授课 {student.lessonCount} 次 · {student.lessonMinutes} 分钟{!open && ` · ${(student.lessonMinutes / 60).toFixed(2)} 小时`}</strong>
+        {student.balances.map(b => b.lessonCost && <span key={b.currency}>登记授课成本 {money(b.currency, b.lessonCost)}</span>)}
+        {student.unknownLessonCount > 0 && <span>{student.unknownLessonCount} 次金额待确认</span>}
+        {student.pendingProofCount > 0 && <span className={styles.pending}>凭证待补 {student.pendingProofCount} 次</span>}
+      </div>
+      {student.plans.map((plan, index) => {
       const major = unit.majors.find(m => m.code === plan.major)?.name || plan.major || '未指定专业';
       const label = [student.plans.length > 1 && `计划 ${index + 1}`, major, plan.classType, plan.targetSchool].filter(Boolean).join(' · ');
       const target = { studentId: student.id, name: student.name, code: student.code, plan, label };
@@ -63,7 +103,7 @@ function LessonRow({ lesson: l, edit }: { lesson: Lesson; edit: (entry: Entry) =
       <h3>{l.studentName} · {l.category}</h3>
       <p>授课教师：{l.teacherName}</p>
       <p className={styles.note}>授课日期：{l.occurredOn}</p>
-      <p className={styles.note}>{l.quote ? '教师登记' : l.correctedFrom ? '管理员更正' : '管理员代录'}</p>
+      <p className={styles.note}>{l.legacy ? '历史授课' : l.quote ? '教师登记' : l.imported ? '表格导入' : '管理员代录'}{l.correctedFrom && ' · 已更正'}</p>
       {l.startedAt && <p className={styles.note}>{dateTime.format(new Date(l.startedAt))}{l.endedAt && ` 至 ${dateTime.format(new Date(l.endedAt))}`}</p>}
     </div>
     <div>
@@ -72,15 +112,24 @@ function LessonRow({ lesson: l, edit }: { lesson: Lesson; edit: (entry: Entry) =
         {l.proofUrl && <ExternalLink url={l.proofUrl}>查看录屏</ExternalLink>}
         {l.proofFileId && <DownloadFile id={l.proofFileId}>下载授课附件</DownloadFile>}
         {l.attendanceFileId && <DownloadFile id={l.attendanceFileId}>下载参会时间截图</DownloadFile>}
+        {l.attendancePending && <>
+          <span className={styles.pending}>凭证待补 · 暂不可结算</span>
+          <button type="button" className="button outline" onClick={() => edit({ action: 'lessonAttendance', original: l })}>补传参会截图</button>
+        </>}
       </div>
     </div>
     <div className={styles.total}>
       <strong>{l.units} 课时 · {l.minutes} 分钟</strong>
-      <p>{l.quote ? l.quote.amount ? `登记时预估 ${l.quote.currency} ${l.quote.amount}` : '登记时未核价' : l.fee ? `课时费 ¥${l.fee}` : '未登记金额'}</p>
-      {l.hourlyRate ? <p className={styles.note}>时薪 ¥{l.hourlyRate} / 60 分钟</p> : l.fee && <p className={styles.note}>手填原金额</p>}
-      {l.claimed ? <p className={styles.note}>已进入申报，请走财务复核</p> : l.teacherId
+      <p className={styles.note}>实际时长 {(l.minutes / 60).toFixed(2)} 小时</p>
+      <p>{l.quote ? l.quote.amount ? `登记时预估 ${l.quote.currency} ${l.quote.amount}` : '登记时未核价' : l.fee ? `原课时费 ¥${l.fee}` : '未登记金额'}</p>
+      {l.hourlyRate && <p className={styles.note}>时薪 ¥{l.hourlyRate} / 60 分钟</p>}
+      {l.claimState ? <p>申报{l.claimAmount && l.claimCurrency && ` ${money(l.claimCurrency, l.claimAmount)}`} · {stateLabel(l.claimState)}</p>
+        : l.imported && l.fee && /[1-9]/.test(l.fee)
+          ? <p className={styles.note}>{l.attendancePending ? '财务待办 · 待补凭证' : '财务待审核'}</p>
+          : <p className={styles.note}>未申报</p>}
+      {!l.claimed && !l.legacy && (l.teacherId
         ? <button type="button" className="text-action" onClick={() => edit({ action: 'lessonCorrection', original: l })}>更正课次</button>
-        : <p className={styles.note}>原派师已变更，课次只读</p>}
+        : <p className={styles.note}>原派师已变更，课次只读</p>)}
     </div>
   </article>;
 }
@@ -89,25 +138,38 @@ function Department({ request, unit }: { request: AdminRequest; unit: Unit }) {
   const [tab, setTab] = useState<Tab>('students');
   const [keyword, setKeyword] = useState('');
   const [q, setQuery] = useState('');
-  const [offset, setOffset] = useState(0);
+  const [listOffset, setListOffset] = useState(0);
+  const [detail, setDetail] = useState<{ id: string; offset: number }>();
+  const offset = detail?.offset ?? listOffset;
   const [revision, refresh] = useState(0);
   const [entry, edit] = useState<Entry>();
   const [receipt, setReceipt] = useState('');
   const results = useRef<HTMLDivElement>(null);
   const params = new URLSearchParams({ department: unit.code, offset: String(offset) });
-  if (q) params.set('q', q);
+  if (detail) params.set('studentId', detail.id);
+  else if (q) params.set('q', q);
   function search(next: Tab, text: string, message = '') {
-    setTab(next); setOffset(0); setKeyword(text); setQuery(text); setReceipt(message);
+    setTab(next); setListOffset(0); setKeyword(text); setQuery(text); setReceipt(message);
     refresh(n => n + 1);
   }
-  function page(next: number) {
-    setOffset(next); setReceipt('');
+  function focusResults() {
     results.current?.scrollIntoView({ block: 'start' });
     results.current?.focus({ preventScroll: true });
   }
+  function showDetail(id?: string) {
+    setDetail(id ? { id, offset: 0 } : undefined);
+    setReceipt(''); focusResults();
+  }
+  function page(next: number) {
+    if (detail) setDetail({ id: detail.id, offset: next });
+    else setListOffset(next);
+    setReceipt(''); focusResults();
+  }
   function list<T>(rows: T[], render: (row: T) => ReactNode) {
     return <>
-      {rows.length ? rows.map((row, index) => index < pageSize && render(row)) : <Empty title={q ? '没有符合条件的记录' : `暂无${tabs[tab]}`}>
+      {rows.length ? rows.map((row, index) => index < pageSize && render(row)) : detail
+        ? <Empty title="暂无授课记录">可在上方服务计划中登记授课，或通过「批量导入」导入课次。</Empty>
+        : <Empty title={q ? '没有符合条件的记录' : `暂无${tabs[tab]}`}>
         {q ? '请更换关键词或重置搜索。' : tab === 'students' ? '点击「添加学生」即可建档，无需先签合同。' : '在「学生档案」中选择学生和服务计划，点击「登记授课」。'}
       </Empty>}
       {(offset > 0 || rows.length > pageSize) && <nav className={styles.pager} aria-label="记录分页">
@@ -118,7 +180,7 @@ function Department({ request, unit }: { request: AdminRequest; unit: Unit }) {
     </>;
   }
   return <>
-    <div className={styles.toolbar}>
+    {!detail && <div className={styles.toolbar}>
       <div className={styles.tabs} role="group" aria-label="记录类型">
         <button type="button" aria-pressed={tab === 'students'} onClick={() => search('students', '')}>学生档案</button>
         <button type="button" aria-pressed={tab === 'lessons'} onClick={() => search('lessons', '')}>授课明细</button>
@@ -130,16 +192,34 @@ function Department({ request, unit }: { request: AdminRequest; unit: Unit }) {
         {(keyword || q) && <button type="button" className="text-action" onClick={() => search(tab, '')}>重置</button>}
       </form>
       <button type="button" className={styles.primary} onClick={() => edit({ action: 'student' })}>添加学生</button>
-    </div>
-    <div ref={results} tabIndex={-1} className={styles.results}>
+    </div>}
+    <div ref={results} tabIndex={-1} className={styles.results} role={detail ? 'region' : undefined} aria-label={detail && '学生详情'}>
+      {detail && <div className={styles.detailHeading}>
+        <h2>学生详情</h2>
+        <button type="button" className="button outline" onClick={() => showDetail()}>返回学生档案</button>
+      </div>}
       {receipt && <p className={styles.success} role="status">{receipt} 可前往「操作日志」核对。</p>}
-      {tab === 'students'
-        ? <Records<Student> revision={revision} request={request} route={`admin/students?${params}`}>{rows => list(rows, s => <StudentRow key={s.id} student={s} unit={unit} edit={edit} />)}</Records>
+      {detail && <>
+        <Records<Student> revision={revision} request={request} route={`admin/students?department=${unit.code}&studentId=${detail.id}`}>{([student]) =>
+          student ? <>
+            <StudentRow student={student} unit={unit} edit={edit} />
+            <StudentBalances student={student} />
+          </> : <Empty title="找不到该生的档案">请返回学生档案重新选择。</Empty>
+        }</Records>
+        <h3>授课记录</h3>
+      </>}
+      {tab === 'students' && !detail
+        ? <Records<Student> revision={revision} request={request} route={`admin/students?${params}`}>{rows => list(rows, s =>
+          <StudentRow key={s.id} student={s} unit={unit} edit={edit} open={() => showDetail(s.id)} />)}</Records>
         : <Records<Lesson> revision={revision} request={request} route={`admin/lessons?${params}`}>{rows => list(rows, l => <LessonRow key={l.id} lesson={l} edit={edit} />)}</Records>}
     </div>
     {entry && <EntryEditor request={request} unit={unit} entry={entry} close={() => edit(undefined)} saved={(name, message) => {
-      edit(undefined); search(entry.action === 'lesson' || entry.action === 'lessonCorrection' ? 'lessons' : 'students', name, message);
-      results.current?.scrollIntoView({ block: 'start' });
+      edit(undefined);
+      if (detail || entry.action === 'lessonAttendance') {
+        if (detail && (entry.action === 'lesson' || entry.action === 'lessonCorrection')) setDetail({ id: detail.id, offset: 0 });
+        setReceipt(message); refresh(n => n + 1);
+      } else search(entry.action === 'lesson' || entry.action === 'lessonCorrection' ? 'lessons' : 'students', name, message);
+      focusResults();
     }} />}
   </>;
 }

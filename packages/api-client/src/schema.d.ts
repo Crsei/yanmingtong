@@ -1432,6 +1432,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/finance/import-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["b4ImportReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/finance/import-reviews/{id}/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["b4QueueImportReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/finance/shared-departments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前财务岗位明确获准只读的业务部门，不含预览身份 */
+        get: operations["b4SharedDepartments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/finance/shared-departments/{id}/students": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /** 授权部门学生和分币种账目（只读） */
+        get: operations["b4SharedStudents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/finance/shared-departments/{id}/lessons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /** 授权部门单个学生的授课和费用状态（不含附件、录屏或下载权限） */
+        get: operations["b4SharedLessons"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/finance/lesson-rate-options": {
         parameters: {
             query?: never;
@@ -3028,6 +3117,13 @@ export interface components {
             units: string;
             /** @description 授课内容或当前身份允许的公开摘录，不含教师备注。 */
             content: string;
+            attendancePending: boolean;
+            /** @description 仅限获单独费用授权的本人负责学管，优先显示核验后金额，否则为原始课时费。 */
+            cost?: {
+                amount: string;
+                currency: string;
+                verified: boolean;
+            };
             proofFileId?: components["schemas"]["Id"];
             /** Format: uri */
             proofUrl?: string;
@@ -3312,6 +3408,79 @@ export interface components {
         B4Book: {
             id: components["schemas"]["Id"];
             name: components["schemas"]["ShortText"];
+        };
+        B4ImportReviews: {
+            items: components["schemas"]["B4ImportReview"][];
+        };
+        B4ImportReview: {
+            id: components["schemas"]["Id"];
+            reference: string;
+            studentName: string;
+            teacherName: string;
+            occurredOn: components["schemas"]["CivilDate"];
+            category: string;
+            minutes: number;
+            /** @description Original CNY fee */
+            amount: string;
+            approvedAmount?: string;
+            approvedCurrency?: components["schemas"]["Currency"];
+            /** @enum {string} */
+            state: "blocked" | "ready" | "rejected";
+            blockers: ("attendance" | "held" | "payee" | "policy" | "currency" | "amount")[];
+            claimId?: components["schemas"]["Id"];
+            /** Format: int64 */
+            revision: number;
+            reason?: string;
+            canQueue: boolean;
+        };
+        B4ImportQueueInput: {
+            /** Format: int64 */
+            revision: number;
+            reason?: components["schemas"]["LongText"];
+            evidenceId?: components["schemas"]["Id"];
+        };
+        B4SharedDepartments: {
+            items: {
+                id: components["schemas"]["Id"];
+                code: string;
+                name: string;
+            }[];
+        };
+        B4SharedStudents: {
+            items: {
+                id: components["schemas"]["Id"];
+                code: string;
+                name: string;
+                lessonCount: number;
+                minutes: number;
+                missingProofCount: number;
+                balances: {
+                    currency: string;
+                    contractAmount: string;
+                    received: string;
+                    lessonCost: string;
+                    verifiedCost: string;
+                    unverifiedLessonCost: string;
+                    estimatedProfit?: string;
+                }[];
+            }[];
+        };
+        B4SharedLessons: {
+            items: {
+                id: components["schemas"]["Id"];
+                occurredOn: components["schemas"]["CivilDate"];
+                teacherName: string;
+                course: string;
+                minutes: number;
+                originalFee?: string;
+                originalCurrency?: string;
+                missingProof: boolean;
+                awaitingReview: boolean;
+                /** @enum {string} */
+                claimState?: "draft" | "pending" | "rejected" | "verified" | "settling" | "settled";
+                claimAmount?: string;
+                claimCurrency?: string;
+            }[];
         };
         B4Claim: {
             canSubmit: boolean;
@@ -4144,6 +4313,8 @@ export interface components {
         SystemImportResult: {
             created: number;
             skipped: number;
+            pendingAttendance: number;
+            supplemented: number;
             digest?: string;
             batchId?: string;
             rows: {
@@ -4151,6 +4322,8 @@ export interface components {
                 row: number;
                 summary: string;
                 skipped: boolean;
+                /** @enum {string} */
+                attendance?: "pending" | "supplemented";
             }[];
             issues: {
                 sheet: string;
@@ -5093,10 +5266,10 @@ export interface operations {
             content: {
                 "multipart/form-data": {
                     /**
-                     * @description roster 仅处理部门与专业、员工、学生
+                     * @description roster 仅处理前三张名单表，lessons 仅导入课次或补证。参会截图可后补，录屏或授课凭证仍必填。
                      * @enum {string}
                      */
-                    scope: "all" | "roster";
+                    scope: "all" | "roster" | "lessons";
                     /**
                      * Format: binary
                      * @description 单份 XLSX，最多 4 MiB
@@ -5131,6 +5304,8 @@ export interface operations {
     readAdministration: {
         parameters: {
             query?: {
+                /** @description 仅限学生档案和授课明细，精确匹配学生编号 */
+                studentId?: string;
                 q?: string;
                 department?: string;
                 role?: string;
@@ -5142,7 +5317,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                section: "units" | "people" | "rules" | "audit" | "entryStaff" | "students" | "lessons";
+                section: "units" | "people" | "rules" | "audit" | "entryStaff" | "students" | "lessons" | "financeAccess";
             };
             cookie?: never;
         };
@@ -5171,7 +5346,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection";
+                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection" | "lessonAttendance" | "financeAccess";
             };
             cookie?: never;
         };
@@ -7723,6 +7898,150 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    b4ImportReviews: {
+        parameters: {
+            query?: {
+                cursor?: components["schemas"]["Id"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current department imported lesson fees awaiting prerequisites or revision. Contains no proof files or URLs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B4ImportReviews"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    b4QueueImportReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["B4ImportQueueInput"];
+            };
+        };
+        responses: {
+            /** @description Pending claim for this lesson. Revision zero starts a new claim; a rejected revision requires a reason and a new finance evidence file. Neither operation verifies or pays a claim. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B4Claim"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    b4SharedDepartments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅当前有效绑定获授权的部门；默认空列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B4SharedDepartments"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    b4SharedStudents: {
+        parameters: {
+            query?: {
+                q?: string;
+                cursor?: components["schemas"]["Id"];
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 含未签约学生；无同币种合同或成本不全时不返回预计利润。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B4SharedStudents"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    b4SharedLessons: {
+        parameters: {
+            query: {
+                studentId: components["schemas"]["Id"];
+                cursor?: components["schemas"]["Id"];
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按授课日期倒序；原课费与实际费用单分别展示，缺凭证不视为已提交。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B4SharedLessons"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["Invalid"];
             default: components["responses"]["Unexpected"];
         };

@@ -30,9 +30,12 @@ export function LessonLedger({ planId }: { planId: string }) {
             {lesson.startedAt && lesson.endedAt ? <small><time dateTime={lesson.startedAt}>{clock.format(new Date(lesson.startedAt))}</time>–<time dateTime={lesson.endedAt}>{clock.format(new Date(lesson.endedAt))}</time>（北京时间）</small> : <small>未登记具体时间</small>}</td>
           <td data-label="授课教师">{lesson.teacherName}</td>
           <td data-label="课程类别">{lesson.entryCategory || lessonKinds[lesson.category as keyof typeof lessonKinds] || '其他课程'}</td>
-          <td data-label="分钟 / 课时">{lesson.minutes} 分钟<small>{Number(lesson.units).toFixed(2)} 课时</small></td>
+          <td data-label="分钟 / 课时">{lesson.minutes} 分钟<small>{Number(lesson.units).toFixed(2)} 课时</small>
+            {lesson.cost && <small>{lesson.cost.verified ? '已核验费用' : '登记课时费'} {lesson.cost.currency} {lesson.cost.amount}</small>}
+          </td>
           <td data-label="授课内容" className="lesson-ledger-content">{lesson.content || '未登记授课内容'}</td>
           <td data-label="凭证 / 录屏"><div className="lesson-ledger-links">
+            {lesson.attendancePending && <span className="badge" data-tone="orange">凭证待补</span>}
             {preview && (lesson.proofFileId || lesson.proofUrl) ? <span className="biz-note">预览中不可打开附件或录屏</span> : <>
               {lesson.proofFileId && <DownloadFile id={lesson.proofFileId}>下载授课凭证</DownloadFile>}
               {lesson.proofUrl && <ExternalLink url={lesson.proofUrl}>查看课程录屏</ExternalLink>}

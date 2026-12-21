@@ -4,12 +4,13 @@ import { ApiFailure, explain, type Problem } from '../../lib/api';
 import { refreshSession } from '../../lib/session';
 import styles from './ManagerImport.module.css';
 
-type Scope = 'all' | 'roster';
+const scopes = { all: '全部数据', roster: '仅导入名单', lessons: '仅导入授课' } as const;
+type Scope = keyof typeof scopes;
 type Report = components['schemas']['SystemImportResult'];
 type Outcome =
   | { kind: 'preview'; report: Report }
   | { kind: 'error'; message: string }
-  | { kind: 'success'; created: number; skipped: number; batchId?: string };
+  | { kind: 'success'; report: Report; scope: Scope };
 
 const MiB = 1024 * 1024;
 function fileProblem(workbook: File | undefined, attachments: File[]) {
@@ -79,18 +80,28 @@ function Picker({ multiple = false, files, onChange }: {
   </div>;
 }
 
+function AttendanceNotice({ count }: { count: number }) {
+  if (!count) return null;
+  return <div className={styles.warning}>
+    <strong>{count} 节课凭证待补</strong>。课次、授课老师和原始费用会保留，补齐参会截图并核验前不能结算。
+    可在「学生与授课 → 授课明细」逐节补传，或选「仅导入授课」用原表和同名截图批量补交。
+  </div>;
+}
+
 function Preview({ report }: { report: Report }) {
-  const { rows, issues, created, skipped } = report;
-  const counts = new Map<string, { added: number; skipped: number }>();
+  const { rows, issues, created, skipped, pendingAttendance, supplemented } = report;
+  const counts = new Map<string, { added: number; skipped: number; supplemented: number }>();
   for (const row of rows) {
-    const count = counts.get(row.sheet) ?? { added: 0, skipped: 0 };
+    const count = counts.get(row.sheet) ?? { added: 0, skipped: 0, supplemented: 0 };
     if (row.skipped) count.skipped++;
+    else if (row.attendance === 'supplemented') count.supplemented++;
     else count.added++;
     counts.set(row.sheet, count);
   }
   return <>
-    <h2>{issues.length ? '预检未通过' : created ? '预检通过' : '全部跳过'}</h2>
-    <p>待新增 {created} 条，跳过 {skipped} 条。{!issues.length && !created && '没有需要导入的新记录。'}</p>
+    <h2>{issues.length ? '预检未通过' : report.digest ? '预检通过' : '全部跳过'}</h2>
+    <p>待新增 {created} 条，跳过 {skipped} 条。{!!supplemented && `待补交 ${supplemented} 张参会截图，不新增课次。`}</p>
+    <AttendanceNotice count={pendingAttendance} />
     {!!issues.length && <div className={styles.warning} role="alert">
       <strong>发现 {issues.length} 个问题，未写入任何数据。请修正后重新选择文件并预检。</strong>
       <ul className={styles.scroll} tabIndex={0} aria-label="预检问题">
@@ -101,12 +112,12 @@ function Preview({ report }: { report: Report }) {
     </div>}
     {!!rows.length && <>
       <ul className={styles.counts} aria-label="各表统计">
-        {Array.from(counts, ([sheet, count]) => <li key={sheet}><b>{sheet}</b>　新增 {count.added} · 跳过 {count.skipped}</li>)}
+        {Array.from(counts, ([sheet, count]) => <li key={sheet}><b>{sheet}</b>　新增 {count.added} · 跳过 {count.skipped}{!!count.supplemented && ` · 补证 ${count.supplemented}`}</li>)}
       </ul>
       <ul className={styles.scroll} tabIndex={0} aria-label="逐行预览">
-        {rows.map(({ sheet, row, summary, skipped }, i) => <li className={styles.row} key={i}>
+        {rows.map(({ sheet, row, summary, skipped, attendance }, i) => <li className={styles.row} key={i}>
           <span>{sheet} · 第 {row} 行</span>
-          <span className={skipped ? 'badge' : 'badge unread'}>{skipped ? '跳过' : '待新增'}</span>
+          <span className={skipped ? 'badge' : 'badge unread'}>{skipped ? '跳过' : attendance === 'supplemented' ? '补证' : '待新增'}</span>
           <span>{summary}</span>
         </li>)}
       </ul>
@@ -124,8 +135,8 @@ export default function ManagerImport({ csrfToken }: { csrfToken: string }) {
   const feedback = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const report = outcome?.kind === 'preview' ? outcome.report : undefined;
-  const digest = report && !report.issues.length && report.created > 0 ? report.digest : undefined;
-  const skipped = report && !report.issues.length && !report.created;
+  const digest = report?.digest;
+  const skipped = report && !report.issues.length && !digest;
   const problem = fileProblem(workbook, attachments);
 
   useLayoutEffect(() => () => request.current?.abort(), []);
@@ -162,14 +173,14 @@ export default function ManagerImport({ csrfToken }: { csrfToken: string }) {
     const body = new FormData();
     body.set('scope', scope);
     body.set('workbook', workbook);
-    if (scope === 'all') for (const file of attachments) body.append('attachment', file);
+    if (scope !== 'roster') for (const file of attachments) body.append('attachment', file);
     if (commit && digest) body.set('digest', digest);
     try {
       const result = await postImport(body, csrfToken, controller.signal);
       if (controller.signal.aborted) return;
       if (commit && !result.issues.length) {
         clearFiles();
-        setOutcome({ kind: 'success', created: result.created, skipped: result.skipped, batchId: result.batchId });
+        setOutcome({ kind: 'success', report: result, scope });
       } else setOutcome({ kind: 'preview', report: result });
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -196,18 +207,20 @@ export default function ManagerImport({ csrfToken }: { csrfToken: string }) {
     {outcome?.kind !== 'success' && <fieldset disabled={!!pending} className={styles.inputs}>
       <div className={styles.scope} role="radiogroup" aria-label="导入范围">
         <strong>导入范围</strong>
-        {(['all', 'roster'] as const).map(value => <label key={value}>
+        {(Object.keys(scopes) as Scope[]).map(value => <label key={value}>
           <input type="radio" name="importScope" value={value} checked={scope === value} onChange={() => {
-            setOutcome(undefined); setScope(value); setAttachments([]);
-          }} />{value === 'all' ? '全部数据' : '仅导入名单'}
+            setOutcome(undefined); setScope(value); if (value === 'roster') setAttachments([]);
+          }} />{scopes[value]}
         </label>)}
       </div>
-      <p className={styles.note}>{scope === 'all'
-        ? '按需填写「部门与专业」「员工」「学生」「授课」，不用的表可留空。工作簿与附件合计 ≤ 64 MiB。'
-        : '只读取「部门与专业」「员工」「学生」，忽略「授课」及附件。尚未备齐截图时可先导入名单。'}</p>
+      <p className={styles.note}>{scope === 'roster'
+        ? '只读取部门与专业、员工、学生，不会导入任何课次或费用。'
+        : scope === 'lessons' ? '名单已导入？用原表补录课次或补交截图，不变更员工和学生。请保留原课次编号。'
+        : '导入部门、员工、学生与课次，未使用的工作表可留空。已填课时费的课次会进入财务核验流程。'}</p>
+      {scope !== 'roster' && <p className={styles.note}>须有录屏链接或授课凭证。参会截图可后补；工作簿与附件合计 ≤ 64 MiB。</p>}
       <div className={styles.pickers}>
         <Picker files={workbook ? [workbook] : []} onChange={files => { setOutcome(undefined); setWorkbook(files[0]); }} />
-        {scope === 'all' && <Picker multiple files={attachments} onChange={files => { setOutcome(undefined); setAttachments(files); }} />}
+        {scope !== 'roster' && <Picker multiple files={attachments} onChange={files => { setOutcome(undefined); setAttachments(files); }} />}
       </div>
       {problem && <p className="error-panel" role="alert">{problem}</p>}
     </fieldset>}
@@ -215,9 +228,12 @@ export default function ManagerImport({ csrfToken }: { csrfToken: string }) {
       {outcome.kind === 'error' ? <p className="error-panel" role="alert">{outcome.message}</p>
         : outcome.kind === 'preview' ? <Preview report={outcome.report} />
         : <div role="status" className={styles.success}>
-          <h2>{outcome.created ? '导入成功' : '全部跳过'}</h2>
-          <p>新增 {outcome.created} 条，跳过 {outcome.skipped} 条。{outcome.batchId && `批次编号：${outcome.batchId}`}</p>
-          {!!outcome.created && <p>如有新员工，请到「员工与权限」重置首次登录密码，并单独告知本人。</p>}
+          <h2>导入成功</h2>
+          <p>新增 {outcome.report.created} 条，跳过 {outcome.report.skipped} 条。{!!outcome.report.supplemented && `补交了 ${outcome.report.supplemented} 张参会截图。`}批次编号：{outcome.report.batchId}</p>
+          {outcome.scope === 'roster' && <p>本次未导入授课和费用。要补录课次，请继续导入，选择「仅导入授课」并上传原表。</p>}
+          {outcome.report.rows.some(r => r.sheet === '员工' && !r.skipped) && <p>请到「员工与权限」重置新员工的首次登录密码，并单独告知本人。</p>}
+          {outcome.report.rows.some(r => r.sheet === '授课') && <p>到「学生与授课」选择业务部门，打开「学生详情」核对课次和费用。</p>}
+          <AttendanceNotice count={outcome.report.pendingAttendance} />
         </div>}
     </div>}
     <footer className={styles.line}>

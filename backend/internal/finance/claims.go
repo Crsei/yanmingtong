@@ -24,8 +24,10 @@ const claimJSON = `jsonb_strip_nulls(jsonb_build_object('id',c.id,'revision',c.r
 // by the browser. The commands below still lock and recheck on every write.
 const scopedClaimJSON = claimJSON + ` || jsonb_build_object(
  'canSubmit',c.state='draft' AND owner.creator_binding_id=f.actor_binding,
- 'canResubmit',c.state='rejected' AND owner.creator_binding_id=f.actor_binding,
- 'canReview',c.state='pending' AND f.actor_role='finance' AND c.creator_id<>f.actor_user AND c.payee_id<>f.actor_user)`
+ 'canResubmit',c.state='rejected' AND owner.creator_binding_id=f.actor_binding
+  AND NOT EXISTS(SELECT FROM fin_revisions r WHERE (r.claim_id,r.revision)=(c.id,c.revision) AND r.import_submitter_id IS NOT NULL),
+ 'canReview',c.state='pending' AND f.actor_role='finance' AND c.creator_id<>f.actor_user AND c.payee_id<>f.actor_user
+  AND NOT EXISTS(SELECT FROM fin_revisions r WHERE (r.claim_id,r.revision)=(c.id,c.revision) AND r.import_submitter_id=f.actor_user))`
 
 func claim(ctx context.Context, tx pgx.Tx, a core.Actor, id string) (Claim, error) {
 	return domain.ScanJSON[Claim](tx.QueryRow(ctx, `SELECT `+scopedClaimJSON+` FROM fin_fact_balances c JOIN fin_claims owner ON owner.id=c.id JOIN fin_policies p ON p.id=c.policy_id CROSS JOIN (SELECT $2::uuid actor_binding,$3::uuid actor_user,$4::text actor_role) f WHERE c.id=$1 AND c.department_id=$5`, id, a.BindingID, a.UserID, a.Role, a.DepartmentID))
@@ -64,7 +66,7 @@ func draft(ctx context.Context, s *domain.Store, a core.Actor, in ClaimInput, ex
 			if err != nil {
 				return z, err
 			}
-			if err = appendRevision(ctx, tx, id, 1, in.Units, in.Description, in.EvidenceID); err != nil {
+			if err = appendRevision(ctx, tx, id, 1, in.Units, in.Description, in.EvidenceID, ""); err != nil {
 				return z, err
 			}
 			if err = domain.Audit(ctx, tx, a, "finance.draft", "claim", id, "", 1); err != nil {
@@ -89,7 +91,7 @@ func draft(ctx context.Context, s *domain.Store, a core.Actor, in ClaimInput, ex
 		if err != nil {
 			return z, check(err)
 		}
-		if err = appendRevision(ctx, tx, id, 1, in.Units, in.Description, in.EvidenceID); err != nil {
+		if err = appendRevision(ctx, tx, id, 1, in.Units, in.Description, in.EvidenceID, ""); err != nil {
 			return z, err
 		}
 		if err = domain.Audit(ctx, tx, a, "finance.draft", "claim", id, "", 1); err != nil {
@@ -98,8 +100,12 @@ func draft(ctx context.Context, s *domain.Store, a core.Actor, in ClaimInput, ex
 		return claim(ctx, tx, a, id)
 	})
 }
-func appendRevision(ctx context.Context, tx pgx.Tx, id string, rev int64, qty, description, evidence string) error {
-	tag, e := tx.Exec(ctx, `INSERT INTO fin_revisions(claim_id,revision,units,amount,description,evidence_id) SELECT c.id,$2,x.qty,CASE WHEN x.qty=c.base_units AND q.claim_id IS NOT NULL THEN q.amount ELSE fin_amount(c.kind,x.qty,c.unit_rate,p.digits,p.rounding) END,$4,$5 FROM fin_claims c JOIN fin_policies p ON c.policy_id=p.id LEFT JOIN fin_lesson_claim_quotes q ON q.claim_id=c.id CROSS JOIN LATERAL(SELECT coalesce(nullif($3,'')::numeric,c.base_units) qty)x WHERE c.id=$1 AND x.qty>0 AND x.qty<=c.base_units AND (c.kind='lesson' OR nullif($3,'') IS NULL)`, id, rev, qty, description, evidence)
+func appendRevision(ctx context.Context, tx pgx.Tx, id string, rev int64, qty, description, evidence, importSubmitter string) error {
+	tag, e := tx.Exec(ctx, `INSERT INTO fin_revisions(claim_id,revision,units,amount,description,evidence_id,import_submitter_id)
+ SELECT c.id,$2,x.qty,CASE WHEN x.qty=c.base_units AND q.claim_id IS NOT NULL THEN q.amount ELSE fin_amount(c.kind,x.qty,c.unit_rate,p.digits,p.rounding) END,$4,$5,nullif($6,'')::uuid
+ FROM fin_claims c JOIN fin_policies p ON c.policy_id=p.id LEFT JOIN fin_lesson_claim_quotes q ON q.claim_id=c.id
+ CROSS JOIN LATERAL(SELECT coalesce(nullif($3,'')::numeric,c.base_units) qty)x
+ WHERE c.id=$1 AND x.qty>0 AND x.qty<=c.base_units AND (c.kind='lesson' OR nullif($3,'') IS NULL)`, id, rev, qty, description, evidence, importSubmitter)
 	if e != nil {
 		return check(e)
 	}
@@ -119,7 +125,9 @@ func advance(ctx context.Context, s *domain.Store, a core.Actor, id string, rev 
 		var z Claim
 		var state string
 		var current int64
-		err := tx.QueryRow(ctx, `SELECT state,revision FROM fin_claims WHERE id=$1 AND department_id=$2 AND creator_binding_id=$3 FOR UPDATE`, id, a.DepartmentID, a.BindingID).Scan(&state, &current)
+		err := tx.QueryRow(ctx, `SELECT state,revision FROM fin_claims c WHERE id=$1 AND department_id=$2 AND creator_binding_id=$3
+ AND NOT EXISTS(SELECT FROM fin_revisions r WHERE (r.claim_id,r.revision)=(c.id,c.revision) AND r.import_submitter_id IS NOT NULL)
+ FOR UPDATE`, id, a.DepartmentID, a.BindingID).Scan(&state, &current)
 		if err != nil {
 			return z, check(err)
 		}
@@ -134,7 +142,7 @@ func advance(ctx context.Context, s *domain.Store, a core.Actor, id string, rev 
 				return z, err
 			}
 			rev++
-			if err = appendRevision(ctx, tx, id, rev, in.Units, in.Description, in.EvidenceID); err != nil {
+			if err = appendRevision(ctx, tx, id, rev, in.Units, in.Description, in.EvidenceID, ""); err != nil {
 				return z, err
 			}
 		}
@@ -150,16 +158,18 @@ func advance(ctx context.Context, s *domain.Store, a core.Actor, id string, rev 
 func ReviewClaim(ctx context.Context, s *domain.Store, a core.Actor, id string, in ReviewInput) (Claim, error) {
 	return domain.Run(ctx, s, a, financeRoles, func(tx pgx.Tx) (Claim, error) {
 		var z Claim
-		var st, owner, payee string
+		var st, owner, payee, submitter string
 		var rev int64
-		e := tx.QueryRow(ctx, `SELECT state,revision,creator_id,payee_id FROM fin_claims WHERE id=$1 AND department_id=$2 FOR UPDATE`, id, a.DepartmentID).Scan(&st, &rev, &owner, &payee)
+		e := tx.QueryRow(ctx, `SELECT c.state,c.revision,c.creator_id,c.payee_id,coalesce(r.import_submitter_id::text,'')
+ FROM fin_claims c JOIN fin_revisions r ON (r.claim_id,r.revision)=(c.id,c.revision)
+ WHERE c.id=$1 AND c.department_id=$2 FOR UPDATE OF c`, id, a.DepartmentID).Scan(&st, &rev, &owner, &payee, &submitter)
 		if e != nil {
 			return z, check(e)
 		}
 		if st != "pending" || rev != in.Revision {
 			return z, wrongState()
 		}
-		if owner == a.UserID || payee == a.UserID {
+		if owner == a.UserID || payee == a.UserID || submitter == a.UserID {
 			return z, core.Fail(403, "self_review", "An independent finance reviewer is required")
 		}
 		next := "rejected"
@@ -175,6 +185,15 @@ func ReviewClaim(ctx context.Context, s *domain.Store, a core.Actor, id string, 
 			}
 			if e = file(ctx, tx, a, in.EvidenceID); e != nil {
 				return z, e
+			}
+			if submitter != "" {
+				// Policies and submitted evidence are immutable. Account disabling
+				// can still invalidate the payee between submission and review.
+				if e = tx.QueryRow(ctx, `SELECT u.id FROM users u WHERE u.id=$1 AND u.disabled_at IS NULL FOR SHARE`, payee).Scan(&payee); errors.Is(e, pgx.ErrNoRows) {
+					return z, policyGate()
+				} else if e != nil {
+					return z, e
+				}
 			}
 			var matches bool
 			e = tx.QueryRow(ctx, `SELECT r.amount=CASE WHEN r.units=c.base_units AND q.claim_id IS NOT NULL THEN q.amount ELSE fin_amount(c.kind,r.units,c.unit_rate,p.digits,p.rounding) END AND r.amount=$2::numeric AND r.units<=c.base_units FROM fin_claims c JOIN fin_revisions r ON (r.claim_id,r.revision)=(c.id,c.revision) JOIN fin_policies p ON p.id=c.policy_id LEFT JOIN fin_lesson_claim_quotes q ON q.claim_id=c.id WHERE c.id=$1`, id, in.Amount).Scan(&matches)

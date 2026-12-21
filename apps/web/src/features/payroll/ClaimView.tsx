@@ -19,6 +19,11 @@ export function Evidence({ label, set, disabled }: { label: string; set: (file: 
   const { session } = useWorkspace();
   return <PrivateUpload label={label} purpose="finance_evidence" resourceId={session.userId} onReady={set} disabled={disabled} />;
 }
+// Imported claims use the original attendance image as first-version evidence.
+// This is one file, not two attachments or a teacher-owned upload.
+function importedClaim(c: Claim) {
+  return !!c.lesson?.attendanceFileId && c.revisions[0]?.evidenceId === c.lesson.attendanceFileId;
+}
 function ProofLink({url}: {url: string}) {
   try {
     const link = new URL(url);
@@ -27,6 +32,7 @@ function ProofLink({url}: {url: string}) {
   return <span>证明链接格式不受支持</span>;
 }
 export function LessonFacts({claim}: {claim: Claim | Source}) {
+  const { session } = useWorkspace();
   const l = claim.lesson;
   if (!l) return null;
   return <div className="biz-card"><strong>授课记录 · {categoryName(claim.category)}</strong><dl className="biz-facts">
@@ -34,7 +40,7 @@ export function LessonFacts({claim}: {claim: Claim | Source}) {
     {'unitRate' in claim && <><dt>申报课时 / 批准单价</dt><dd>{claim.units} 课时 · {claim.unitRate} {claim.currency}{l.minutesPerUnit && ` / ${l.minutesPerUnit} 分钟`}；金额按批准政策计算，不按显示课时反算。</dd></>}<dt>教学进度</dt><dd>{l.progress}% · {l.content}</dd>
     <dt>交付 / 进度记录</dt><dd>{l.deliveryId} / {l.progressId}</dd><dt>老师 / 学员</dt><dd>{l.teacherName || `老师编号 ${l.teacherId.slice(0,8)}`} / {studentLabel(claim)}</dd>
     {l.quote && <><dt>当前核价依据</dt><dd>{l.quote.amount ? `${l.minutes} 分钟 ÷ ${l.quote.minutesPerUnit} 分钟 × ${l.quote.rate} ${l.quote.currency}；按政策取舍金额 ${l.quote.amount} ${l.quote.currency} · ${l.quote.version}` : l.quote.message}</dd></>}
-    {'revision' in claim && claim.state !== 'draft' && <><dt>原表单类别</dt><dd>{l.entryCategory ? categoryName(l.entryCategory) : categoryName(claim.category)}</dd><dt>授课备注</dt><dd>{l.teacherNote || '未填写'}</dd><dt>参会截图</dt><dd>{l.attendanceFileId ? <DownloadFile id={l.attendanceFileId}>查看独立参会截图</DownloadFile> : '未附参会截图'}</dd></>}
+    {'revision' in claim && claim.state !== 'draft' && <><dt>原表单类别</dt><dd>{l.entryCategory ? categoryName(l.entryCategory) : categoryName(claim.category)}</dd><dt>授课备注</dt><dd>{l.teacherNote || '未填写'}</dd><dt>参会截图</dt><dd>{!l.attendanceFileId ? '未附参会截图' : session.role === 'teacher' && importedClaim(claim) ? '已提交财务核验' : <DownloadFile id={l.attendanceFileId}>查看独立参会截图</DownloadFile>}</dd></>}
     <dt>授课证明</dt><dd>{'revision' in claim && claim.state !== 'draft' ? <>{l.proofFileId && <DownloadFile id={l.proofFileId}>下载授课文件</DownloadFile>} {l.proofUrl && <ProofLink url={l.proofUrl}/>} {!l.proofFileId && !l.proofUrl && '未附授课证明'}</> : '提交申报后，在有权查看的核验详情中核对证明。'}</dd>
   </dl></div>;
 }
@@ -48,6 +54,7 @@ export function AllocationList({ claim }: {claim: Claim}) {
 }
 export function ClaimFacts({ claim: c, teacher }: {claim: Claim; teacher: boolean}) {
   const o = c.origin;
+  const imported = importedClaim(c);
   return <>
     <Metrics items={[
       {label:`申报金额 · ${directionName(c.direction)}`,value:`${c.currency} ${c.amount}`,note:`第 ${c.revision} 版`},
@@ -57,16 +64,17 @@ export function ClaimFacts({ claim: c, teacher }: {claim: Claim; teacher: boolea
     <Panel title="申报明细" actions={<Status state={c.state}>{stateName(c.state)}</Status>}><dl className="biz-facts"><dt>申报编号</dt><dd>{c.id}</dd>
     <dt>发生日期</dt><dd>{c.occurredOn}</dd><dt>类型 / 类别</dt><dd>{kindName(c.kind)} / {categoryName(c.category)}</dd>
     <dt>工作内容</dt><dd>{c.description}</dd><dt>收款对象</dt><dd>{payeeLabel(c)}<small className="money-note">编号：{c.payeeId}</small></dd>{c.studentId && <><dt>关联学员</dt><dd>{studentLabel(c)}<small className="money-note">编号：{c.studentId}</small></dd></>}
-    <dt>核准政策版本</dt><dd>{c.policyVersion}</dd><dt>来源编号</dt><dd>{c.sourceId}</dd><dt>申报凭证</dt><dd><DownloadFile id={c.evidenceId}>查看申报凭证</DownloadFile></dd>
+    <dt>核准政策版本</dt><dd>{c.policyVersion}</dd><dt>来源编号</dt><dd>{c.sourceId}</dd><dt>申报凭证</dt><dd>{imported && (teacher || c.revision === 1) ? '导入授课记录及参会截图' : <DownloadFile id={c.evidenceId}>查看申报凭证</DownloadFile>}</dd>
     {c.settlementId && <><dt>所属月结单</dt><dd>{teacher ? c.settlementId : <PageLink to={settlementPath(c.settlementId)}>{c.settlementId}</PageLink>}</dd></>}</dl>
     <LessonFacts claim={c}/>{o && <dl className="biz-facts"><dt>原始费用</dt><dd>{o.name} · {categoryName(o.group)}</dd><dt>来源依据</dt><dd>{o.reference}</dd>
       <dt>{c.kind === 'frontend' ? '计提基数 / 费率' : '批准额度'}</dt><dd>{o.basis} {c.currency}{c.kind === 'frontend' && ` / ${o.rate}`}</dd>
       {o.patentId && <><dt>专利档案</dt><dd>{o.patentName} · {o.patentType} · {o.patentId}</dd></>}{o.bookId && <><dt>账本</dt><dd>{o.bookId}</dd></>}{o.originalClaimId && <><dt>冲补原申请</dt><dd><PageLink to={claimPath(teacher, o.originalClaimId)}>{o.originalClaimId}</PageLink></dd></>}
     </dl>}</Panel>
+    {imported && c.state === 'rejected' && <Notice tone="warning">请由财务在{teacher ? '导入课时待处理' : <PageLink to="/finance/lessons">导入课时待处理</PageLink>}中补充材料，无需教师重新申报。</Notice>}
     {c.canReview && <Panel title={`独立核验 · 第 ${c.revision} 版`}><ReviewForm key={`${c.id}:${c.revision}`} claim={c}/></Panel>}
     {(c.canSubmit || c.canResubmit) && <ClaimActions key={`${c.id}:${c.revision}:${c.state}`} claim={c}/>}
     <div className="money-columns">
-      <Panel title="修订与核验记录"><ol className="money-records">{c.revisions.map(r => <li key={r.revision}><strong>第 {r.revision} 版</strong> · {r.createdAt} · {r.amount} {c.currency}{c.kind === 'lesson' && ` · ${r.units} 课时`}<p>{r.description} · <DownloadFile id={r.evidenceId}>查看本版凭证</DownloadFile></p></li>)}</ol>
+      <Panel title="修订与核验记录"><ol className="money-records">{c.revisions.map(r => <li key={r.revision}><strong>第 {r.revision} 版</strong> · {r.createdAt} · {r.amount} {c.currency}{c.kind === 'lesson' && ` · ${r.units} 课时`}<p>{r.description}{!(teacher && imported) && <> · <DownloadFile id={r.evidenceId}>查看本版凭证</DownloadFile></>}</p></li>)}</ol>
         {c.reviews.length ? <ol className="money-records">{c.reviews.map(r => <li key={r.revision}><strong>第 {r.revision} 版 · {r.decision === 'verify' ? '已核验' : r.decision === 'reject' ? '已驳回' : r.decision}</strong> · {r.reviewedAt}<p>审核人：{r.reviewerId}</p>{r.reason && <p>驳回原因：{r.reason}</p>}{!teacher && r.evidenceId && <DownloadFile id={r.evidenceId}>查看核验凭证</DownloadFile>}</li>)}</ol> : <p>尚无财务审核记录。</p>}
       </Panel>
       <Panel title="历史发放与分摊"><AllocationList claim={c}/></Panel>
@@ -130,7 +138,7 @@ export function ReviewForm({claim:c, close}: {claim: Claim; close?:()=>void}) {
         <dt>时长确认</dt><dd>原始 {unitsText(l.recordedUnits)} 课时 · 申报 {unitsText(c.units)} 课时</dd>
         <dt>核算依据</dt><dd>批准单价 {amountText(c.currency,c.unitRate)}{l.minutesPerUnit && ` / ${l.minutesPerUnit} 分钟`}；按实际分钟及批准上限核算，不按显示课时反算。<strong className="pay-balance">{amountText(c.currency,c.amount)}</strong></dd></>}
       {!l && <><dt>申请金额</dt><dd>{amountText(c.currency,c.amount)}</dd></>}
-      {close && <><dt>附件 / 截图</dt><dd className="pay-proofs"><DownloadFile id={c.evidenceId}>查看申报凭证</DownloadFile>
+      {close && <><dt>附件 / 截图</dt><dd className="pay-proofs">{c.evidenceId !== l?.attendanceFileId && <DownloadFile id={c.evidenceId}>查看申报凭证</DownloadFile>}
         {l && c.state!=='draft' && <> {l.proofFileId && <DownloadFile id={l.proofFileId}>下载授课文件</DownloadFile>} {l.proofUrl && <ProofLink url={l.proofUrl}/>} {l.attendanceFileId && <DownloadFile id={l.attendanceFileId}>查看独立参会截图</DownloadFile>}</>}
       </dd></>}
     </dl>

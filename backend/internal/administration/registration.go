@@ -28,12 +28,15 @@ const entryStaffQuery = `SELECT json_build_object('id',b.id,'name',u.display_nam
 // original contract supplies attribution, never a replacement employee grant.
 const registrationQuery = `WITH page AS (
  SELECT s.* FROM acq_students s JOIN departments d ON d.id=s.department_id
- WHERE d.code=$1 AND ($2='' OR strpos(lower(s.customer_name),lower($2))>0
+ WHERE d.code=$1 AND ($4='' OR s.id=nullif($4,'')::uuid)
+ AND ($2='' OR strpos(lower(s.customer_name),lower($2))>0
  OR strpos(lower(s.student_code),lower($2))>0 OR s.id::text=lower($2))
  ORDER BY s.created_at DESC,s.id LIMIT 31 OFFSET $3)
  SELECT jsonb_strip_nulls(jsonb_build_object('id',s.id,'name',s.customer_name,'code',s.student_code,'department',$1::text,
  'salesId',coalesce(s.sales_binding_id,original.binding_id),'salesName',seller.display_name,
  'bloggerId',s.blogger_binding_id,'bloggerName',blogger.display_name,
+ 'lessonCount',totals.lesson_count,'lessonMinutes',totals.lesson_minutes,'pendingProofCount',totals.pending_proof_count,
+ 'unknownLessonCount',totals.unknown_lesson_count,'balances',totals.balances,
  'plans',ARRAY(SELECT jsonb_build_object('id',p.lead_id,'major',coalesce(m.code,''),'advisorId',CASE WHEN p.advisor_id IS NOT NULL THEN p.advisor_binding_id END,
  'advisorName',advisor.display_name,'serviceStatus',p.service_status,'classType',p.class_type,'targetSchool',p.target_school,
  'version',p.version,'level',p.level,'destination',p.destination,'entryDate',p.entry_date,'cohort',p.cohort,
@@ -47,6 +50,17 @@ const registrationQuery = `WITH page AS (
  LEFT JOIN acq_referrals r ON r.id=l.referral_id WHERE c.department_id=s.department_id AND c.student_id=s.id AND c.sales_id=s.sales_id
  ORDER BY c.created_at,c.id LIMIT 1) original ON true
  LEFT JOIN users blogger ON blogger.id=coalesce(blog.user_id,original.blogger_id)
+ CROSS JOIN LATERAL (
+ SELECT coalesce(sum(lesson_count),0) lesson_count,coalesce(sum(lesson_minutes),0) lesson_minutes,
+ coalesce(sum(pending_proof_count),0) pending_proof_count,coalesce(max(unknown_lesson_count),0) unknown_lesson_count,
+ coalesce(jsonb_agg(jsonb_build_object('currency',currency,'contractAmount',nullif(contract_amount,0)::text,
+ 'received',CASE WHEN contract_amount>0 THEN received::text END,
+ 'lessonCost',CASE WHEN priced_count>0 THEN lesson_cost::text END,
+ 'verifiedCost',CASE WHEN verified_count>0 THEN verified_cost::text END,
+ 'unverifiedLessonCost',unverified_lesson_cost::text,'estimatedProfit',estimated_profit::text)
+ ORDER BY currency) FILTER (WHERE currency IS NOT NULL),'[]') balances
+ FROM fin_student_balance_groups WHERE department_id=s.department_id AND student_id=s.id
+ ) totals
  ORDER BY s.created_at DESC,s.id`
 
 func registrationRows(ctx context.Context, tx pgx.Tx, view string, q url.Values) ([]json.RawMessage, error) {
@@ -64,7 +78,11 @@ func registrationRows(ctx context.Context, tx pgx.Tx, view string, q url.Values)
 		if offset < 0 || (q.Get("offset") != "" && parseErr != nil) {
 			return nil, rejected("页码不正确")
 		}
-		rows, err = tx.Query(ctx, registrationQuery, dept, keyword, offset)
+		studentID := q.Get("studentId")
+		if studentID != "" && !registrationID(studentID) {
+			return nil, rejected("请选择有效的学生。")
+		}
+		rows, err = tx.Query(ctx, registrationQuery, dept, keyword, offset, studentID)
 	default:
 		return nil, rejected("没有此学籍视图。")
 	}

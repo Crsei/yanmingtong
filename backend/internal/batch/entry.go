@@ -15,7 +15,7 @@ var entrySheets = func() []sheetSpec {
 		{Name: "部门与专业", Columns: "*部门编码|*部门名称|专业编码|专业名称"},
 		{Name: "员工", Columns: "*登录标识|*姓名|*部门编码|公司职务|*系统岗位|专业编码|授课资格|学管权限", Unique: []int{0}},
 		{Name: "学生", Columns: "*学号|*学生姓名|*部门编码|专业编码|学管登录标识|销售登录标识|博主登录标识|班型|目标院校|服务状态"},
-		{Name: "授课", Columns: "*课次编号|*日期:entryDate|*部门编码|*学号|*学生姓名|*老师登录标识|*内容|*类别|开始时间:clock|结束时间:clock|*实际分钟:posint|实际课时:units|时薪（元）:yuan|课时费（元）:yuan|录屏或网盘链接:url|授课凭证文件名|*参会时间截图文件名"},
+		{Name: "授课", Columns: "*课次编号|*日期:entryDate|*部门编码|*学号|*学生姓名|*老师登录标识|*内容|*类别|开始时间:clock|结束时间:clock|*实际分钟:posint|实际课时:units|时薪（元）:yuan|课时费（元）:yuan|录屏或网盘链接:url|授课凭证文件名|参会时间截图文件名"},
 	}
 	for i := range sheets {
 		sheets[i].Book = entryBook
@@ -51,7 +51,7 @@ type EntryRow struct {
 
 // The direct-entry template reuses the offline desk's OOXML reader, not its
 // authority to import contracts, accounting history or policy approvals.
-func ReadEntries(data []byte, rosterOnly bool) ([]EntryRow, []Issue) {
+func ReadEntries(data []byte, scope string) ([]EntryRow, []Issue) {
 	invalid := func(message string) ([]EntryRow, []Issue) {
 		return nil, []Issue{{Field: "Excel 工作簿", Message: message}}
 	}
@@ -75,7 +75,7 @@ func ReadEntries(data []byte, rosterOnly bool) ([]EntryRow, []Issue) {
 		if parts.sheets[sheet.Name] == nil {
 			return invalid("缺少工作表「" + sheet.Name + "」，请勿更改表名。")
 		}
-		if rosterOnly && sheet.Name == "授课" {
+		if (scope == "roster" && sheet.Name == "授课") || (scope == "lessons" && sheet.Name != "授课") {
 			continue
 		}
 		if err := w.sheet(parts, sheet); err != nil {
@@ -103,7 +103,7 @@ func ReadEntries(data []byte, rosterOnly bool) ([]EntryRow, []Issue) {
 				w.issue(x.Sheet, x.Line, "系统岗位", "请选择有效的员工岗位，公司职务不能作为系统授权。")
 			}
 			v["role"] = role
-			for field, choices := range map[string]map[string]string{"授课资格": taskKinds, "学管权限": {"学生建档": "register", "新增派师": "assign"}} {
+			for field, choices := range map[string]map[string]string{"授课资格": taskKinds, "学管权限": {"学生建档": "register", "新增派师": "assign", "查看课次费用": "feeView"}} {
 				if v[field] == "" {
 					continue
 				}

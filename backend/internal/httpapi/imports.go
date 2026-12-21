@@ -60,7 +60,7 @@ func readImportForm(reader *multipart.Reader) (administration.ImportInput, error
 		var limit int
 		switch {
 		case field == "scope" && name == "" && in.Scope == "":
-			limit = 6
+			limit = len("lessons")
 		case field == "digest" && name == "" && in.Digest == "":
 			limit = 200
 		case field == "workbook" && strings.EqualFold(path.Ext(name), ".xlsx") && in.Workbook == nil:
@@ -93,7 +93,7 @@ func readImportForm(reader *multipart.Reader) (administration.ImportInput, error
 			remaining -= len(value)
 		}
 	}
-	if in.Workbook == nil || (in.Scope != "all" && in.Scope != "roster") || (in.Scope == "roster" && len(in.Attachments) != 0) {
+	if in.Workbook == nil || (in.Scope != "all" && in.Scope != "roster" && in.Scope != "lessons") || (in.Scope == "roster" && len(in.Attachments) != 0) {
 		return in, bad
 	}
 	return in, nil

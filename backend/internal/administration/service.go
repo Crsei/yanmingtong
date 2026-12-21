@@ -98,6 +98,8 @@ var systemOnly = map[string]operation{
 	"assignment":       typed("管理员指派教师", (*Service).assignment),
 	"lesson":           typed("管理员登记授课", (*Service).lesson),
 	"lessonCorrection": typed("管理员更正授课记录", (*Service).lessonCorrection),
+	"lessonAttendance": typed("管理员补交参会时间截图", (*Service).lessonAttendance),
+	"financeAccess":    typed("调整财务跨部门只读权限", (*Service).financeAccess),
 }
 
 func decode(r io.Reader, dst any) bool {

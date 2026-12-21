@@ -4,11 +4,13 @@ const staff = { director:'部门负责人', academic:'教务', advisor:'学管',
 const roles = { ...staff, student:'学生', guest:'游客' };
 const lessons = { paper:'论文', portfolio:'作品集', competition:'竞赛', patent:'专利', writing:'文书', interview:'面试', other:'其他' };
 const payees = { teacher:'教师', fixed:'固定人员', frontend:'前端人员', vendor:'供应商' };
-const advisorCapabilities = { register:'学生建档', assign:'新增派师' };
+const advisorCapabilities = { register:'学生建档', assign:'新增派师', feeView:'查看课次费用' };
 const events = {
   'system.bootstrap':'初始化超级管理员', 'system.overview':'查看部门概览',
   'system.student':'学生建档', 'system.assignment':'分配授课老师', 'system.lesson':'登记授课记录',
   'system.studentProfile':'更正学生档案', 'teaching.lesson.create':'教师登记授课', 'system.lessonCorrection':'授课更正说明',
+  'system.lessonAttendance':'补交参会截图',
+  'finance.read_access.grant':'授予跨部门只读权限', 'finance.read_access.revoke':'撤销跨部门只读权限',
   'edu.advisor_access.grant':'授予学管能力', 'edu.advisor_access.revoke':'撤销学管能力',
   'advising.student.create':'学管本人建档', 'advising.assignment.create':'学管新增派师', 'advising.profile.update':'学管完善档案',
   'system.workspace':'查看全局工作台', 'system.preview':'切换只读岗位', 'system.preview_end':'返回系统管理',
@@ -261,6 +263,34 @@ export function createAdmin({ request, root, actor }) {
     const enabled=!previous?.enabled;
     edit((enabled?'授予':'撤销')+advisorCapabilities[capability],`${u.name} · ${b.departmentName} · ${b.major || '整个部门'}。仅作用于此在岗绑定；撤销立即生效，不影响周跟进和本人负责计划的非敏感档案维护。`,'advisorAccess',()=>()=>({id:u.id,version:u.version,binding:b.id,capability,enabled,revision:previous?.revision??0}));
   }
+  function financeAccess(u,b) {
+    const status=node('p'); status.role='status';
+    const choices=line();
+    const load=button('跨部门只读授权',async()=>{
+      load.disabled=true; status.textContent='正在读取授权…'; choices.replaceChildren();
+      try {
+        const departments=await read('financeAccess',{q:b.id});
+        if (!load.isConnected) return;
+        status.textContent=departments.length ? '仅查看所选部门的学生账目与课次，不含附件、录屏、分红或办理权限。' : '没有其他可授权的部门或岗位已失效。';
+        for (const d of departments) {
+          const label=`${d.name} · ${d.code}`;
+          const action=d.enabled?'撤销只读':'授予只读';
+          const toggle=button(`${label} · ${d.enabled?'已授权':'未授权'}`,()=>{
+            const scope=`${u.name}（${u.identifiers[0]}）· ${b.departmentName} 财务岗位。`;
+            edit(`${action} · ${label}`,scope+(d.enabled?'撤销后此岗位不能再查询该部门账目。':'仅可查看该部门所有学生的账目和授课费用，不可审核、收付款、下载附件或查看录屏与分红。'),
+              'financeAccess',()=>()=>({id:u.id,version:u.version,binding:b.id,department:d.code,enabled:!d.enabled,revision:d.revision}));
+          });
+          toggle.setAttribute('aria-pressed',String(d.enabled)); choices.append(toggle);
+        }
+        load.textContent='刷新跨部门只读授权';
+      } catch (error) {
+        status.textContent=error.message;
+      } finally {
+        load.disabled=false;
+      }
+    });
+    return box('admin-unit',line(load),status,choices);
+  }
   function person(u) {
     const current=u.bindings.filter(b=>b.state==='current');
     const editable = canManage(u);
@@ -302,6 +332,7 @@ export function createAdmin({ request, root, actor }) {
         }
         row.append(rights);
       }
+      if (actor && b.role==='finance' && b.state==='current' && !u.disabled && editable) row.append(financeAccess(u,b));
       x.append(row);
     }
     return x;

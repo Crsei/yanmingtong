@@ -40,12 +40,15 @@ func advisorCapabilityName(capability string) string {
 	if capability == "assign" {
 		return "新增派师"
 	}
+	if capability == "feeView" {
+		return "查看课次费用"
+	}
 	return "未识别能力"
 }
 
 func setAdvisorAccess(ctx context.Context, tx pgx.Tx, binding, capability string, enabled bool, expected int64, reason string) error {
-	if capability != "register" && capability != "assign" {
-		return rejected("请选择建档或派师能力。")
+	if capability != "register" && capability != "assign" && capability != "feeView" {
+		return rejected("请选择有效的学管权限。")
 	}
 	var id string
 	if err := tx.QueryRow(ctx, `SELECT id::text FROM edu_entry_bindings WHERE id=$1 AND role='advisor' FOR UPDATE`, binding).Scan(&id); err != nil {

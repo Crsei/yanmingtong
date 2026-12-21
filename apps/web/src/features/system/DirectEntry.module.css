@@ -23,6 +23,18 @@
 .student, .lesson { display: grid; grid-template-columns: minmax(155px, 21%) minmax(0, 1fr); gap: 16px; padding: 18px 20px; border: 1px solid #dbe3ee; border-radius: 12px; background: white; }
 .student h3, .lesson h3 { font-size: 16px; font-weight: 650; }
 .student > div:first-child, .lesson > div:first-child { border-right: 1px solid #e5ebf3; padding-right: 14px; }
+.student > div:first-child button { margin-top: 10px; }
+.detailHeading, .lessonSummary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
+.detailHeading { justify-content: space-between; }
+.detailHeading h2 { font-size: 19px; }
+.lessonSummary { margin-bottom: 12px; color: #365479; }
+.lessonSummary strong { color: #174ebc; }
+.pending { padding: 2px 8px; color: #8b4314; background: #fff2dd; border-radius: 6px; font-weight: 600; font-size: 13px; }
+.balances { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 16px 20px; background: white; border: 1px solid #dbe3ee; border-radius: 12px; }
+.amounts { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; background: #f2f6fc; padding: 14px; border-radius: 8px; margin: 0; }
+.amounts dt { color: #546981; font-size: 13px; }
+.amounts dd { margin: 4px 0 0; font-size: 16px; font-weight: 650; }
+.amounts div:last-child dd { color: #174ebc; }
 .plan { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
 .plan + .plan { padding-top: 14px; margin-top: 14px; border-top: 1px solid #e5ebf3; }
 .plan li { margin-top: 4px; color: #465b77; }
@@ -59,10 +71,15 @@ body:has(.dialog[open]) { overflow: hidden; }
 .fields :global(.biz-upload) p { font-size: 13px; margin-top: 4px; }
 .operator { border-top: 1px solid var(--line); padding-top: 12px; }
 .footer { padding: 2px 0 20px; }
+@media (max-width: 1040px) {
+  .amounts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 800px) {
   .search { order: 1; flex-basis: 100%; max-width: none; }
   .toolbar { justify-content: space-between; gap: 10px; }
   .student, .lesson { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px; }
+  .student > div:first-child button { margin: 4px 0 0 auto; }
+  .balances { padding: 14px; }
   .student > div:first-child, .lesson > div:first-child { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; border: 0; padding: 0 0 10px; border-bottom: 1px solid #e5ebf3; }
   .total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; text-align: left; }
 }
@@ -70,6 +87,8 @@ body:has(.dialog[open]) { overflow: hidden; }
   .scope { gap: 6px; margin-bottom: 12px; }
   .scope label { width: 100%; }
   .tabs button, .root .primary { padding-inline: 10px; }
+  .amounts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px; padding: 10px; }
+  .amounts dd { font-size: 15px; }
   .plan, .fields { grid-template-columns: minmax(0, 1fr); }
   .plan .actions button { flex: 1; justify-content: center; }
   .dialog { padding: 0 14px; }

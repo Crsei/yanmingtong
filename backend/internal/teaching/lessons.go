@@ -47,7 +47,7 @@ func lessonCategory(day, label string, minutes int) (string, error) {
 	return kind, nil
 }
 
-func (in *LessonInput) Prepare() (string, error) {
+func (in *LessonInput) Prepare(imported bool) (string, error) {
 	code, err := lessonCategory(in.OccurredOn, in.Category, in.Minutes)
 	if err != nil {
 		return "", err
@@ -66,7 +66,7 @@ func (in *LessonInput) Prepare() (string, error) {
 	if in.Percent != nil && (*in.Percent < 0 || *in.Percent > 100) {
 		return "", domain.Invalid("percent")
 	}
-	if in.AttendanceFileID == "" || strings.EqualFold(in.AttendanceFileID, in.ProofFileID) || (in.ProofFileID == "" && in.ProofURL == "") {
+	if (!imported && in.AttendanceFileID == "") || (in.AttendanceFileID != "" && strings.EqualFold(in.AttendanceFileID, in.ProofFileID)) || (in.ProofFileID == "" && in.ProofURL == "") {
 		return "", core.Fail(422, "invalid_input", "请提供录屏链接或授课凭证，并单独上传参会时间截图。")
 	}
 	if in.ProofURL != "" {
@@ -97,7 +97,7 @@ func GetLessonQuote(ctx context.Context, store *domain.Store, a core.Actor, deli
 
 func RecordTeachingLesson(ctx context.Context, store *domain.Store, a core.Actor, deliveryID string, in LessonInput) (Receipt, error) {
 	return domain.Run(ctx, store, a, teacher, func(tx pgx.Tx) (Receipt, error) {
-		code, err := in.Prepare()
+		code, err := in.Prepare(false)
 		if err != nil {
 			return Receipt{}, err
 		}
@@ -125,34 +125,52 @@ type LessonSource struct {
 	Quote                                                          *finance.LessonQuote
 }
 
+// Supplemental evidence follows the same uploader, purpose, student, file
+// type and single-use rules as the screenshot provided at registration.
+func CheckAttendance(ctx context.Context, tx pgx.Tx, department, student, file string) error {
+	return (LessonInput{AttendanceFileID: file}).checkFiles(ctx, tx, LessonSource{DepartmentID: department, StudentID: student})
+}
+
 func (in LessonInput) checkFiles(ctx context.Context, tx pgx.Tx, s LessonSource) error {
 	purpose, resource := "task_evidence", s.DeliveryID
 	if s.TeacherBinding == "" {
 		purpose, resource = "lesson_evidence", s.StudentID
 	}
+	expected := 0
+	if in.AttendanceFileID != "" {
+		expected++
+	}
+	if in.ProofFileID != "" {
+		expected++
+	}
+	if expected == 0 {
+		// URL-only import. Prepare and the deferred import constraint guard it.
+		return nil
+	}
 	var n int
 	var image bool
-	err := tx.QueryRow(ctx, `SELECT count(*),coalesce(bool_or(id=$1 AND content_type IN ('image/png','image/jpeg')),false) FROM (
+	err := tx.QueryRow(ctx, `SELECT count(*),coalesce(bool_or(id=nullif($1,'')::uuid AND content_type IN ('image/png','image/jpeg')),false) FROM (
 		SELECT f.id,f.content_type FROM private_files f JOIN file_upload_keys k USING(id)
 		WHERE k.binding_id=coalesce(nullif($3,''),nullif(current_setting('ymt.system_binding',true),''))::uuid
 		AND f.verified_department_id=$4 AND f.purpose=$5 AND f.workflow_resource_id=$6
-		AND f.id IN ($1,nullif($2,'')::uuid) ORDER BY f.id FOR UPDATE OF f
+		AND f.id IN (nullif($1,'')::uuid,nullif($2,'')::uuid) ORDER BY f.id FOR UPDATE OF f
 	) verified`, in.AttendanceFileID, in.ProofFileID, s.TeacherBinding, s.DepartmentID, purpose, resource).Scan(&n, &image)
 	if err != nil {
 		return err
 	}
-	if n == 0 || (in.ProofFileID != "" && n != 2) {
+	if n != expected {
 		if s.TeacherBinding != "" {
 			return domain.NotFound()
 		}
 		return core.Fail(422, "invalid_input", "请使用本人为该学生上传并验证成功的凭证。")
 	}
-	if !image {
+	if in.AttendanceFileID != "" && !image {
 		return core.Fail(422, "invalid_input", "参会时间截图仅接受 PNG 或 JPEG。")
 	}
 	var used bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM edu_lesson_facts
-		WHERE attendance_file_id IN ($1,nullif($2,'')::uuid) OR proof_file_id IN ($1,nullif($2,'')::uuid))`, in.AttendanceFileID, in.ProofFileID).Scan(&used)
+		WHERE attendance_file_id IN (nullif($1,'')::uuid,nullif($2,'')::uuid) OR proof_file_id IN (nullif($1,'')::uuid,nullif($2,'')::uuid))
+		OR EXISTS(SELECT FROM edu_lesson_attendance_supplements WHERE file_id IN (nullif($1,'')::uuid,nullif($2,'')::uuid))`, in.AttendanceFileID, in.ProofFileID).Scan(&used)
 	if used {
 		return domain.Conflict("duplicate", "本次上传的凭证已关联授课记录，请先核对记录。")
 	}
@@ -191,7 +209,7 @@ func (in LessonInput) Save(ctx context.Context, tx pgx.Tx, s LessonSource) (stri
 	INSERT INTO edu_lesson_facts(delivery_id,student_id,teacher_id,occurred_on,started_at,ended_at,minutes,units,category,progress_id,
 		proof_file_id,proof_url,attendance_file_id,entry_hourly_rate,entry_fee,entry_category,entry_binding_id,recorded_by_teacher,teacher_quote,teacher_note)
 	SELECT $1,$2,$3,$4,started,started+minutes*interval '1 minute',minutes,coalesce((quote->>'units')::numeric,trunc(minutes::numeric/60,8)),$7,progress.id,
-		nullif($11,'')::uuid,nullif($12,''),$13,rate,coalesce(fee,round(rate*minutes/60,2)),$16,nullif(current_setting('ymt.system_binding',true),'')::uuid,
+		nullif($11,'')::uuid,nullif($12,''),nullif($13,'')::uuid,rate,coalesce(fee,round(rate*minutes/60,2)),$16,nullif(current_setting('ymt.system_binding',true),'')::uuid,
 		nullif($17,'')::uuid,quote,nullif($19,'') FROM input CROSS JOIN progress RETURNING id::text`, s.DeliveryID, s.StudentID, s.TeacherID, in.OccurredOn, in.StartedAt, in.Minutes, lessonKinds[in.Category], in.Percent, in.Content, in.ServiceProgress, in.ProofFileID, in.ProofURL, in.AttendanceFileID, s.HourlyRate, s.Fee, in.Category, s.TeacherBinding, s.Quote, in.Remark).Scan(&lesson)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", core.Fail(422, "invalid_input", "课时费与时薪按实际分钟折算的金额不符，请核对或只填原始课时费。")

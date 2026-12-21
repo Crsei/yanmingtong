@@ -81,6 +81,8 @@ func (s *Service) Read(ctx context.Context, session identity.Session, view strin
 		}
 		var err error
 		switch view {
+		case "financeAccess":
+			items, err = financeAccessRows(ctx, tx, q)
 		case "entryStaff", "students":
 			items, err = registrationRows(ctx, tx, view, q)
 		case "lessons":

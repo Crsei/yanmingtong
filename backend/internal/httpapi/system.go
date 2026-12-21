@@ -29,10 +29,13 @@ func (s *server) BootstrapSystem(ctx context.Context, req BootstrapSystemRequest
 
 func (s *server) ReadAdministration(ctx context.Context, req ReadAdministrationRequestObject) (ReadAdministrationResponseObject, error) {
 	p := req.Params
+	if p.StudentId != nil && req.Section != "lessons" && req.Section != "students" {
+		return nil, invalidInput()
+	}
 	filters := url.Values{}
 	for key, value := range map[string]*string{
 		"q": p.Q, "department": p.Department, "role": p.Role, "offset": p.Offset,
-		"cursor": p.Cursor, "from": p.From, "until": p.Until, "action": p.Action,
+		"cursor": p.Cursor, "from": p.From, "until": p.Until, "action": p.Action, "studentId": p.StudentId,
 	} {
 		if value != nil {
 			filters.Set(key, *value)

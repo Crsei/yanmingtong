@@ -18,5 +18,12 @@ func (s *server) GetAcademicPlanLessons(ctx context.Context, req GetAcademicPlan
 	if err != nil {
 		return nil, err
 	}
+	if session := state(ctx).session; session.SystemPreview || session.PreviewAdminID != "" {
+		for i := range page.Items {
+			page.Items[i].Cost = nil
+			page.Items[i].ProofURL = nil
+			page.Items[i].ProofFileID = nil
+		}
+	}
 	return GetAcademicPlanLessons200JSONResponse(page), nil
 }

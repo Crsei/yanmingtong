@@ -97,8 +97,8 @@ func (r *importRun) checkRows(rows []batch.EntryRow) []batch.Issue {
 				issue(field, "参会时间截图仅接受 PNG 或 JPEG。")
 			case used[name] != 0:
 				issue(field, fmt.Sprintf("文件已用于第 %d 行，请为每份证明单独选择原件。", used[name]))
-			case r.input.Attachments[name] == nil:
-				issue(field, "未选择「"+name+"」。请补选同名附件，缺截图可先选「仅导入名单」。")
+			case field == proofName && r.input.Attachments[name] == nil:
+				issue(field, "未选择「"+name+"」。请补选授课凭证，或仅填录屏链接并清空凭证文件名。")
 			}
 			used[name] = row.Line
 		}
@@ -140,6 +140,29 @@ func (src *lessonImport) findTask(ctx context.Context, tx pgx.Tx, in lessonInput
 	}
 }
 
+// A deferred screenshot is the only mutable part of a submitted row. Keep it
+// out of the business fingerprint; the original proof is always bound to it.
+func lessonFingerprint(v map[string]string, attendance, proof [32]byte) [32]byte {
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	enc.Encode(v)
+	enc.Encode(attendance)
+	enc.Encode(proof)
+	var digest [32]byte
+	h.Sum(digest[:0])
+	return digest
+}
+
+func (r *importRun) attachLesson(e enrollment, field, name string) (string, error) {
+	r.field = field
+	id, f, err := r.objects.PrepareImport(r.ctx, r.tx, r.actor, e.dept, "lesson_evidence", e.student, name, r.input.Attachments[name])
+	if err != nil {
+		return "", err
+	}
+	r.uploads = append(r.uploads, f)
+	return id, nil
+}
+
 func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
 	r.field = "学号"
 	e, err := r.enrollment(v["部门编码"], v["学号"])
@@ -156,24 +179,57 @@ func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
 		return "", false, err
 	}
 	r.field = "课次编号"
-	source := &lessonImport{reference: strings.ToLower(v["课次编号"])}
-	h := sha256.New()
-	enc := json.NewEncoder(h)
-	enc.Encode(v)
-	enc.Encode(r.checksums[v[attendanceName]])
-	enc.Encode(r.checksums[v[proofName]])
-	h.Sum(source.digest[:0])
+	screenshot := v[attendanceName]
+	delete(v, attendanceName)
+	photo, supplied := r.checksums[screenshot]
+	proof := r.checksums[v[proofName]]
+	source := &lessonImport{reference: strings.ToLower(v["课次编号"]), digest: lessonFingerprint(v, [32]byte{}, proof)}
 	summary := fmt.Sprintf("%s · %s · %s（%s） · %s · %s · %s 分钟", v["部门编码"], v["日期"], e.name, v["学号"], v["老师登录标识"], v["类别"], v["实际分钟"])
 	if v["课时费（元）"] != "" {
 		summary += " · ¥" + v["课时费（元）"]
 	}
-	var existing []byte
-	err = r.tx.QueryRow(r.ctx, `SELECT digest FROM edu_lesson_imports WHERE department_id=$1 AND reference=$2`, e.dept, source.reference).Scan(&existing)
+	var existing, savedPhoto []byte
+	var originalID, originalName string
+	var corrected bool
+	err = r.tx.QueryRow(r.ctx, `SELECT i.digest,i.lesson_id::text,f.sha256,coalesce(f.filename,''),c.original_id IS NOT NULL
+	 FROM edu_lesson_imports i JOIN edu_lesson_facts l ON l.id=i.lesson_id
+	 LEFT JOIN edu_lesson_attendance_supplements a ON a.lesson_id=l.id
+	 LEFT JOIN private_files f ON f.id=coalesce(l.attendance_file_id,a.file_id)
+	 LEFT JOIN edu_lesson_corrections c ON c.original_id=l.id
+	 WHERE i.department_id=$1 AND i.reference=$2 FOR NO KEY UPDATE OF l`, e.dept, source.reference).Scan(&existing, &originalID, &savedPhoto, &originalName, &corrected)
 	if err == nil {
-		if !bytes.Equal(existing, source.digest[:]) {
+		r.remember(originalID)
+		matches := bytes.Equal(existing, source.digest[:])
+		if !matches && len(savedPhoto) == 32 {
+			// Previously imported workbooks included the original filename and
+			// digest. Reconstruct them from the immutable file, not user input.
+			v[attendanceName] = originalName
+			old := lessonFingerprint(v, [32]byte(savedPhoto), proof)
+			delete(v, attendanceName)
+			matches = bytes.Equal(existing, old[:])
+		}
+		if !matches || supplied && len(savedPhoto) != 0 && !bytes.Equal(savedPhoto, photo[:]) {
 			return "", false, rejected("已使用该课次编号，但授课数据或附件不同，不覆盖原课次。请在授课明细中核对并更正。")
 		}
-		return summary, true, nil
+		if corrected {
+			return summary + " · 已更正，保留更正结果", true, nil
+		}
+		if len(savedPhoto) != 0 {
+			return summary, true, nil
+		}
+		if !supplied {
+			r.attendance = "pending"
+			return summary + " · 凭证待补", true, nil
+		}
+		id, err := r.attachLesson(e, attendanceName, screenshot)
+		if err != nil {
+			return "", false, err
+		}
+		if err = r.lessonAttendance(r.ctx, r.tx, lessonAttendanceInput{LessonID: originalID, AttendanceFileID: id}, importReason); err != nil {
+			return "", false, err
+		}
+		r.attendance = "supplemented"
+		return summary + " · 仅补交参会截图", false, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", false, err
@@ -184,21 +240,23 @@ func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
 	if v["开始时间"] != "" {
 		in.StartedAt = in.OccurredOn + "T" + v["开始时间"] + ":00+08:00"
 	}
-	for _, attachment := range []struct {
-		key string
-		id  *string
-	}{{attendanceName, &in.AttendanceFileID}, {proofName, &in.ProofFileID}} {
-		name := v[attachment.key]
-		if name == "" {
-			continue
-		}
-		r.field = attachment.key
-		id, f, err := r.objects.PrepareImport(r.ctx, r.tx, r.actor, e.dept, "lesson_evidence", e.student, name, r.input.Attachments[name])
+	if supplied {
+		in.AttendanceFileID, err = r.attachLesson(e, attendanceName, screenshot)
 		if err != nil {
 			return "", false, err
 		}
-		*attachment.id = id
-		r.uploads = append(r.uploads, f)
+	} else {
+		r.attendance = "pending"
+		summary += " · 凭证待补"
+		if screenshot != "" {
+			summary += "（" + screenshot + "）"
+		}
+	}
+	if v[proofName] != "" {
+		in.ProofFileID, err = r.attachLesson(e, proofName, v[proofName])
+		if err != nil {
+			return "", false, err
+		}
 	}
 	r.field = "授课记录"
 	if err = saveLesson(r.ctx, r.tx, in, importReason, ""); err != nil {

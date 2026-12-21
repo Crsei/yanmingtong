@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"yanmingtong/backend/internal/core"
+	"yanmingtong/backend/internal/finance"
 	"yanmingtong/backend/internal/teaching"
 )
 
@@ -40,7 +41,7 @@ func (s *Service) lessonCorrection(ctx context.Context, tx pgx.Tx, in lessonCorr
 }
 
 func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original string) error {
-	category, err := in.Prepare()
+	category, err := in.Prepare(in.source != nil)
 	if err != nil {
 		return err
 	}
@@ -123,6 +124,11 @@ func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original
 		action = "system.lessonCorrection"
 		summary += " · 原课次 " + original
 	}
+	if in.source != nil || original != "" {
+		if err := finance.QueueImportedLesson(ctx, tx, lesson); err != nil {
+			return err
+		}
+	}
 	if err = summarize(ctx, tx, summary); err != nil {
 		return err
 	}
@@ -130,24 +136,37 @@ func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original
 }
 
 func lessonRows(ctx context.Context, tx pgx.Tx, q url.Values) ([]json.RawMessage, error) {
+	student := q.Get("studentId")
+	if student != "" && !registrationID(student) {
+		return nil, rejected("请选择有效的学生。")
+	}
 	offset, err := strconv.ParseInt(q.Get("offset"), 10, 32)
 	if !unitCode.MatchString(q.Get("department")) || offset < 0 || (err != nil && q.Get("offset") != "") {
 		return nil, rejected("请选择部门并核对页码。")
 	}
 	rows, err := tx.Query(ctx, `SELECT jsonb_strip_nulls(jsonb_build_object(
 		'id',l.id,'studentId',l.student_id,'studentName',s.customer_name,'studentCode',s.student_code,'planId',v.lead_id,'deliveryId',l.delivery_id,
-		'teacherName',t.display_name,'teacherId',v.teacher_binding_id,'category',l.entry_category,'content',p.description,'serviceProgress',p.service_progress,
+		'teacherName',t.display_name,'teacherId',CASE WHEN l.entry_category IS NOT NULL THEN v.teacher_binding_id END,
+		'category',coalesce(l.entry_category,CASE l.category WHEN 'paper' THEN '论文' WHEN 'portfolio' THEN '作品集' WHEN 'competition' THEN '竞赛'
+			WHEN 'patent' THEN '专利' WHEN 'gpa' THEN '绩点辅导' WHEN 'design_software' THEN '设计软件' ELSE '其他' END),
+		'content',CASE WHEN l.entry_category IS NULL THEN p.service_progress ELSE p.description END,'serviceProgress',p.service_progress,
 		'occurredOn',l.occurred_on,'startedAt',l.started_at,'endedAt',l.ended_at,'minutes',l.minutes,'units',round(l.units,2)::text,
-		'fee',l.entry_fee::text,'hourlyRate',l.entry_hourly_rate::text,'proofUrl',l.proof_url,'quote',l.teacher_quote,
+		'fee',l.entry_fee::text,'hourlyRate',l.entry_hourly_rate::text,'proofUrl',CASE WHEN l.entry_category IS NOT NULL THEN l.proof_url END,'quote',l.teacher_quote,
+		'attendancePending',l.entry_binding_id IS NOT NULL AND l.attendance_file_id IS NULL,'imported',i.lesson_id IS NOT NULL,'legacy',l.entry_category IS NULL,
+		'claimState',c.state,'claimAmount',c.amount::text,'claimCurrency',c.currency,
 		'proofFileId',CASE WHEN l.entry_binding_id IS NOT NULL THEN l.proof_file_id END,
 		'attendanceFileId',CASE WHEN l.entry_binding_id IS NOT NULL THEN l.attendance_file_id END,
-		'correctedFrom',r.original_id,'claimed',EXISTS(SELECT FROM fin_claims c WHERE c.kind='lesson' AND c.source_id=l.id)))
+		'correctedFrom',r.original_id,'claimed',c.id IS NOT NULL))
 		FROM edu_recorded_lessons l JOIN edu_progress_facts p ON p.id=l.progress_id JOIN users t ON t.id=l.teacher_id
 		JOIN acq_students s ON s.id=l.student_id JOIN departments d ON d.id=s.department_id
 		LEFT JOIN edu_delivery_scope v ON v.id=l.delivery_id AND v.teacher_id=l.teacher_id AND v.student_id=s.id
 		LEFT JOIN edu_lesson_corrections r ON r.replacement_id=l.id
-		WHERE l.entry_category IS NOT NULL AND d.code=$1 AND ($2='' OR strpos(lower(concat_ws(' ',s.customer_name,s.student_code,t.display_name,p.description,l.entry_category)),lower($2))>0)
-		ORDER BY l.occurred_on DESC,l.created_at DESC,l.id DESC LIMIT 31 OFFSET $3`, q.Get("department"), strings.TrimSpace(q.Get("q")), offset)
+		LEFT JOIN edu_current_lesson_imports i ON i.lesson_id=l.id AND i.department_id=d.id
+		LEFT JOIN fin_fact_balances c ON c.kind='lesson' AND c.source_id=l.id AND c.department_id=d.id AND c.student_id=l.student_id
+		WHERE d.code=$1 AND (l.entry_category IS NOT NULL OR $4<>'') AND ($4='' OR l.student_id=nullif($4,'')::uuid)
+		AND ($2='' OR strpos(lower(concat_ws(' ',s.customer_name,s.student_code,t.display_name,
+			CASE WHEN l.entry_category IS NULL THEN p.service_progress ELSE p.description END,l.entry_category)),lower($2))>0)
+		ORDER BY l.occurred_on DESC,l.created_at DESC,l.id DESC LIMIT 31 OFFSET $3`, q.Get("department"), strings.TrimSpace(q.Get("q")), offset, student)
 	if err != nil {
 		return nil, err
 	}

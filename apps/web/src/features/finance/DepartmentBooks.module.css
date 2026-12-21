@@ -1,0 +1,41 @@
+.filters, .account header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.filters { align-items: end; margin-bottom: 12px; }
+.filters label { flex: 1 1 180px; min-width: 0; max-width: 360px; }
+.filters :is(input,select) { display: block; width: 100%; min-width: 0; }
+.account {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.account header { margin-bottom: 10px; }
+.account header strong { font-size: 15px; }
+.account header button { margin-left: auto; }
+.balance, .lesson {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  line-height: 1.65;
+}
+.balance { margin: 0 0 6px; background: #f4f7fc; border-radius: 6px; }
+.balance dt, .lesson small { display: block; font-size: 12px; color: var(--muted); }
+.balance dd { margin: 0; font-weight: 600; }
+.balance div:last-child dd { color: var(--primary); }
+.lesson { grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; }
+.lesson + .lesson { border-top: 1px solid var(--line); }
+@media (max-width: 1050px) {
+  .balance { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .balance, .lesson { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px; }
+  .account header strong { flex-basis: 100%; }
+  .lesson div:last-child { grid-column: 1 / -1; }
+}

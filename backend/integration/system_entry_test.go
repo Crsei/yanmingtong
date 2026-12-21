@@ -222,6 +222,31 @@ func TestB0SystemEntry(t *testing.T) {
 	if len(want) != 0 || len(studentBy(one.Code).Plans[0].Deliveries) != 2 {
 		t.Fatal("missing courses or multiple-teacher assignment")
 	}
+	t.Run("student fees require an explicit advisor grant", func(t *testing.T) {
+		path := "/academic/plans/" + one.Plans[0].ID + "/lessons"
+		canSee := func(want bool) {
+			t.Helper()
+			var page struct {
+				Items []struct{ Cost *struct{ Amount string } }
+			}
+			advisor.call(t, "GET", path, nil, nil, 200).decode(t, &page)
+			if len(page.Items) != 2 {
+				t.Fatal("missing assigned student history")
+			}
+			for _, item := range page.Items {
+				if (item.Cost != nil) != want || want && item.Cost.Amount == "" {
+					t.Fatal("wrong lesson fee visibility")
+				}
+			}
+		}
+		var version int64
+		must(t, db.QueryRow(ctx, `SELECT version FROM users WHERE id=$1`, advisor.UserID).Scan(&version))
+		canSee(false)
+		for rev, enabled := range []bool{true, false} {
+			write("advisorAccess", fields{"id": advisor.UserID, "binding": advisor.grant, "version": version, "capability": "feeView", "enabled": enabled, "revision": rev}, 204)
+			canSee(enabled)
+		}
+	})
 	firstTeacher := newBrowser(t, g)
 	acc := account{Identifier: "TEACHER-A", UserID: staff[0].ID}
 	firstTeacher.login(t, acc, teacherPassword, "")

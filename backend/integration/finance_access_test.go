@@ -1,0 +1,158 @@
+//go:build integration
+
+package integration_test
+
+import (
+	"bytes"
+	"os"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"yanmingtong/backend/internal/finance"
+	"yanmingtong/backend/internal/identity"
+)
+
+func TestB4FinanceReadAccess(t *testing.T) {
+	type fields = map[string]any
+	ctx := t.Context()
+	db := pilotDatabase(t)
+	pool, err := pgxpool.New(ctx, os.Getenv("B0_TEST_DATABASE_URL"))
+	must(t, err)
+	t.Cleanup(pool.Close)
+	auth := identity.New(pool)
+	boot, err := auth.IssueBootstrap(ctx)
+	must(t, err)
+	first, password := nonce(t), nonce(t)
+	owner := account{Identifier: "ACCESS-ADMIN"}
+	must(t, auth.Bootstrap(ctx, identity.BootstrapInput{Code: boot, Identifier: owner.Identifier, Name: "授权管理员", Department: "ADMIN", DepartmentName: "总部", Password: first}))
+	var ownerBinding string
+	must(t, db.QueryRow(ctx, `SELECT user_id,id FROM role_bindings`).Scan(&owner.UserID, &ownerBinding))
+	g := endpoint(t)
+	admin := newBrowser(t, g)
+	admin.login(t, owner, first, "")
+	admin.call(t, "POST", "/me/password", fields{"oldPassword": first, "newPassword": password}, nil, 204)
+	admin.login(t, owner, password, "")
+	command := func(action string, data fields, status int) {
+		t.Helper()
+		admin.call(t, "POST", "/system/admin/"+action, fields{"data": data}, nil, status)
+	}
+	fin := provision(t, g, "FIN", "finance")
+	alternate := fin.addRole(t, g, "ADMIN", "finance")
+	peer := provision(t, g, "FIN", "finance")
+	seller := provision(t, g, "DESIGN", "sales")
+	teacher := provision(t, g, "DESIGN", "teacher")
+	seedPilot(t, db, seller, teacher, 1, 1)
+	var contract, file, signed string
+	must(t, db.QueryRow(ctx, `SELECT id,original_file_id,student_id FROM acq_contracts`).Scan(&contract, &file, &signed))
+	command("student", fields{"department": "DESIGN", "name": "未签约学生", "code": "D-01", "major": "STUDY"}, 204)
+	var student, plan string
+	must(t, db.QueryRow(ctx, `SELECT s.id,p.lead_id FROM acq_students s JOIN edu_plans p ON p.student_id=s.id WHERE s.student_number='D-01'`).Scan(&student, &plan))
+	command("assignment", fields{"department": "DESIGN", "studentId": student, "planId": plan, "teacherId": teacher.grant, "kind": "paper", "content": "论文辅导"}, 204)
+	_, err = db.Exec(ctx, `WITH progress AS (
+ INSERT INTO edu_progress_facts(delivery_id,teacher_id,percent,description,service_progress)
+ SELECT d.id,$1,n,'private-notes','开题' FROM edu_services d CROSS JOIN generate_series(1,2) n WHERE d.lead_id=$2
+ RETURNING id,delivery_id,teacher_id,percent
+ ), lessons AS (
+ INSERT INTO edu_lesson_facts(delivery_id,student_id,teacher_id,occurred_on,minutes,units,category,progress_id,proof_url,entry_binding_id,entry_category,entry_fee)
+ SELECT delivery_id,$3,teacher_id,date '2026-01-01'+percent,45,0.75,'paper',id,'https://example.invalid/private',$4,'论文',150.25 FROM progress
+ RETURNING id
+ ) INSERT INTO edu_lesson_imports(department_id,reference,digest,lesson_id)
+ SELECT $5,id::text,sha256(uuid_send(id)),id FROM lessons`, teacher.UserID, plan, student, ownerBinding, seller.dept)
+	must(t, err)
+
+	const grants = "/finance/shared-departments"
+	const access = "/system/admin/financeAccess"
+	students := grants + "/" + seller.dept + "/students"
+	lessons := grants + "/" + seller.dept + "/lessons?studentId=" + student
+	var version int64
+	must(t, db.QueryRow(ctx, `SELECT version FROM users WHERE id=$1`, fin.UserID).Scan(&version))
+	grant := fields{"id": fin.UserID, "version": version, "binding": fin.grant, "department": "DESIGN", "enabled": true, "revision": 0}
+	if list := decodeB1[finance.SharedDepartments](t, fin.call(t, "GET", grants, nil, nil, 200)); len(list.Items) != 0 {
+		t.Fatal("unexpected implicit finance grants")
+	}
+	fin.call(t, "GET", students, nil, nil, 404)
+	fin.call(t, "GET", access+"?q="+fin.grant, nil, nil, 403)
+	fin.call(t, "POST", access, fields{"data": grant}, nil, 403)
+	seller.call(t, "GET", grants, nil, nil, 403)
+	grant["binding"] = peer.grant
+	command("financeAccess", grant, 409)
+	grant["binding"] = fin.grant
+	command("financeAccess", grant, 204)
+	command("financeAccess", grant, 409)
+	options := decodeB1[[]struct {
+		Code     string
+		Enabled  bool
+		Revision int64
+	}](t, admin.call(t, "GET", access+"?q="+fin.grant, nil, nil, 200))
+	if len(options) == 0 || options[0].Code != "DESIGN" || !options[0].Enabled || options[0].Revision != 1 {
+		t.Fatal("administrator cannot see current grant")
+	}
+	if list := decodeB1[finance.SharedDepartments](t, fin.call(t, "GET", grants, nil, nil, 200)); len(list.Items) != 1 || list.Items[0].ID != seller.dept {
+		t.Fatal("wrong department scope")
+	}
+	for _, other := range []member{peer, alternate} {
+		other.call(t, "GET", students, nil, nil, 404)
+	}
+	fin.call(t, "GET", grants+"/"+alternate.dept+"/students", nil, nil, 404)
+	fin.call(t, "GET", students+"?bindingId="+peer.grant, nil, nil, 422)
+	fin.call(t, "GET", "/files/"+file+"/access", nil, nil, 404)
+	fin.call(t, "GET", "/finance/ledgers/students/"+student, nil, nil, 404)
+	if decodeB1[bool](t, fin.call(t, "GET", "/me/dividend-access", nil, nil, 200)) {
+		t.Fatal("grant exposed dividend rights")
+	}
+	receipt := finance.ReceiptInput{Key: nonce(t), ReceivedOn: "2022-06-21", DueOn: "2022-07-01", AccountType: "public", Company: "测试", Amount: "50.25", EvidenceID: b4File(t, fin)}
+	fin.call(t, "POST", "/finance/contracts/"+contract+"/receipts", receipt, nil, 404)
+
+	page := decodeB1[finance.SharedStudents](t, fin.call(t, "GET", students+"?limit=1", nil, nil, 200))
+	if len(page.Items) != 1 || page.Items[0].ID != student {
+		t.Fatal("missing directly enrolled student")
+	}
+	u := page.Items[0]
+	if u.LessonCount != 2 || u.Minutes != 90 || u.MissingProofCount != 2 || len(u.Balances) != 1 || u.Balances[0].Currency != "CNY" || u.Balances[0].EstimatedProfit != "" {
+		t.Fatal("incomplete unsigned student account or invented profit")
+	}
+	b4Amount(t, u.Balances[0].LessonCost, "300.50")
+	b4Amount(t, u.Balances[0].VerifiedCost, "0")
+	page = decodeB1[finance.SharedStudents](t, fin.call(t, "GET", students+"?limit=1&cursor="+student, nil, nil, 200))
+	if len(page.Items) != 1 || page.Items[0].ID != signed || len(page.Items[0].Balances) != 1 {
+		t.Fatal("lost contract on the next page")
+	}
+	b4Amount(t, page.Items[0].Balances[0].ContractAmount, "1000.25")
+	b4Amount(t, page.Items[0].Balances[0].Received, "0")
+	raw := fin.call(t, "GET", lessons+"&limit=1", nil, nil, 200)
+	for _, secret := range []string{"example.invalid", "private-notes", "proofUrl", "attendanceFileId", "teacherQuote", "evidenceId"} {
+		if bytes.Contains(raw.data, []byte(secret)) {
+			t.Fatalf("shared lesson leaked %s", secret)
+		}
+	}
+	firstPage := decodeB1[finance.SharedLessons](t, raw)
+	if len(firstPage.Items) != 1 {
+		t.Fatal("missing shared lesson")
+	}
+	l := firstPage.Items[0]
+	if !l.MissingProof || l.AwaitingReview || l.ClaimState != "" || l.TeacherName != teacher.Identifier || l.OccurredOn != "2026-01-03" || l.OriginalFee != "150.25" {
+		t.Fatal("missing proof was not distinguished from a claim")
+	}
+	older := decodeB1[finance.SharedLessons](t, fin.call(t, "GET", lessons+"&limit=1&cursor="+l.ID, nil, nil, 200))
+	if len(older.Items) != 1 || older.Items[0].OccurredOn != "2026-01-02" {
+		t.Fatal("incorrect lesson cursor")
+	}
+
+	preview := newBrowser(t, g)
+	preview.login(t, owner, password, "")
+	preview.call(t, "POST", "/system/workspace", fields{"departmentId": fin.dept, "role": "finance", "bindingId": fin.grant}, nil, 204)
+	preview.call(t, "GET", grants, nil, nil, 403)
+	preview.call(t, "GET", lessons, nil, nil, 403)
+	grant["enabled"] = false
+	command("financeAccess", grant, 409)
+	grant["revision"] = 1
+	command("financeAccess", grant, 204)
+	fin.call(t, "GET", students, nil, nil, 404)
+	fin.call(t, "GET", lessons, nil, nil, 404)
+	var audited bool
+	must(t, db.QueryRow(ctx, `SELECT count(*)=2 AND count(DISTINCT action)=2 FROM audit_log
+ WHERE action IN ('finance.read_access.grant','finance.read_access.revoke') AND actor_id=$1 AND binding_id=$2 AND object_id=$3 AND change_summary LIKE '%DESIGN%'`, owner.UserID, ownerBinding, fin.grant).Scan(&audited))
+	if !audited {
+		t.Fatal("missing attributed authorization history")
+	}
+}

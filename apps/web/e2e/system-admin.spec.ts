@@ -156,7 +156,9 @@ async function directEntry(page: Page, advisorPassword: string) {
     if (role === 'advisor') {
       await expect(employee.getByLabel('学生建档')).not.toBeChecked();
       await expect(employee.getByLabel('新增派师')).not.toBeChecked();
+      await expect(employee.getByLabel('查看课次费用')).not.toBeChecked();
       await employee.getByLabel('学生建档').check();
+      await employee.getByLabel('查看课次费用').check();
     }
     await save('新增员工', 'create');
     const person = page.locator('.admin-person > summary').filter({ hasText: name });
@@ -269,12 +271,14 @@ async function importExample(page: Page) {
   const example = await download('下载示例');
   await workbook.setInputFiles(example);
   await button('开始预检').click();
-  await expect(page.getByRole('alert')).toContainText('01.png');
-  await expect(button('确认导入')).toBeDisabled();
+  await expect(heading('预检通过')).toBeVisible();
+  await expect(page.getByText('4 节课凭证待补', { exact: true })).toBeVisible();
+  await expect(button('确认导入')).toBeEnabled();
   await page.setViewportSize({ width: 375, height: 812 });
-  await expect(page.getByRole('alert')).toContainText('04.png');
+  await expect(page.getByLabel('逐行预览')).toContainText('04.png');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await portalPhoto(page, 'import-issues-narrow');
+  await page.getByText('4 节课凭证待补', { exact: true }).scrollIntoViewIfNeeded();
+  await portalPhoto(page, 'import-pending-narrow');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('radio', { name: '仅导入名单' }).check();
   await button('开始预检').click();
@@ -285,32 +289,69 @@ async function importExample(page: Page) {
   await button('确认导入').click();
   await expect(heading('导入成功')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('status')).toContainText('新增 21 条');
+  await expect(page.getByRole('status')).toContainText('未导入授课和费用');
   await button('继续导入').click();
+  const onlyLessons = page.getByRole('radio', { name: '仅导入授课' });
+  await onlyLessons.check();
   await workbook.setInputFiles(example);
-  const images = [];
-  for (const [i, label] of ['下载 Excel 模板', '下载示例', '全部数据', '仅导入名单'].entries()) {
-    images.push({ name: `0${i+1}.png`, mimeType: 'image/png', buffer: await page.getByText(label, { exact: true }).screenshot() });
-  }
-  await page.getByLabel('授课附件', { exact: true }).setInputFiles(images);
+  const attachments = page.getByLabel('授课附件', { exact: true });
+  const image = { name: '04.png', mimeType: 'image/png', buffer: await heading('批量导入').screenshot() };
+  await attachments.setInputFiles(image);
   await button('开始预检').click();
-  await expect(heading('预检通过')).toBeVisible();
-  await expect(page.getByLabel('各表统计')).toContainText('授课');
-  await expect(page.getByText(/待新增 4 条，跳过 21 条/)).toBeVisible();
+  await expect(page.getByText('3 节课凭证待补', { exact: true })).toBeVisible();
   await button('移除 04.png').click();
   await expect(button('确认导入')).toBeDisabled();
-  await page.getByLabel('授课附件', { exact: true }).setInputFiles(images);
   await button('开始预检').click();
-  await expect(heading('预检通过')).toBeVisible();
+  await expect(page.getByText(/待新增 4 条，跳过 0 条/)).toBeVisible();
   await button('确认导入').click();
   await expect(heading('导入成功')).toBeVisible();
-  await expect(page.getByRole('status')).toContainText('新增 4 条，跳过 21 条');
+  await expect(page.getByRole('status')).toContainText('4 节课凭证待补');
   await portalPhoto(page, 'import-success');
+  await button('学生与授课').click();
+  await page.getByLabel('业务部门').selectOption('DEMO-D');
+  const card = page.getByRole('article', { name: '示例学生甲 DEMO-01', exact: true });
+  await expect(card).toContainText('累计授课 2 次 · 88 分钟');
+  await card.getByRole('button', { name: '学生详情' }).click();
+  const detail = page.getByRole('region', { name: '学生详情', exact: true });
+  const money = detail.getByRole('region', { name: '累计收支' });
+  await expect(money).toContainText('293.34');
+  await expect(money).toContainText('暂无合同');
+  await expect(detail).not.toContainText('示例学生乙');
+  const lesson = detail.getByRole('article', { name: '示例学生甲 2026-11-03' });
+  await expect(lesson).toContainText('示例教师乙');
+  await expect(lesson).toContainText('156.67');
+  await expect(lesson.getByRole('link', { name: '查看录屏' })).toHaveAttribute('href', 'https://example.com/01');
+  await money.scrollIntoViewIfNeeded();
+  await portalPhoto(page, 'student-money-detail');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await lesson.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await portalPhoto(page, 'student-money-narrow');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const pic = await lesson.screenshot();
+  await lesson.getByRole('button', { name: '补传参会截图' }).click();
+  const screen = page.getByRole('dialog', { name: '补传参会截图' });
+  await screen.getByLabel('参会时间截图').setInputFiles({ name: '01.png', mimeType: 'image/png', buffer: pic });
+  await expect(screen.getByText('已确认：01.png')).toBeVisible();
+  await button('确认提交').click();
+  await expect(lesson.getByRole('link', { name: '下载参会时间截图' })).toBeVisible();
+  await expect(lesson.getByRole('button', { name: '补传参会截图' })).toHaveCount(0);
+  await button('批量导入').click();
+  await onlyLessons.check();
+  await workbook.setInputFiles(example);
+  await attachments.setInputFiles(image);
+  await button('开始预检').click();
+  await expect(page.getByText(/待补交 1 张参会截图/)).toBeVisible();
+  await button('确认导入').click();
+  await expect(page.getByRole('status')).toContainText('新增 0 条，跳过 3 条');
+  await expect(page.getByRole('status')).toContainText('2 节课凭证待补');
 }
 // The launcher issues a real code on a disposable PTY. Never capture a filled secret field.
 test('@portal-admin 空库初始化、分部建号、密码重置、规则发布和普通负责人隔离', async ({ page }) => {
   test.setTimeout(140_000);
   page.setDefaultTimeout(12_000);
   const advisorPassword = randomUUID();
+  const readPassword = randomUUID(), reviewPassword = randomUUID();
   const code = portalEnv('E2E_BOOTSTRAP_CODE');
   const initial = randomUUID(), personal = randomUUID(), staff = randomUUID(), reset = randomUUID();
   const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -330,7 +371,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     expect(response.status()).toBe(200);
     const session: Session = await response.json();
     expect(!!session.systemAdmin).toBe(id === 'HQ-ADMIN');
-    expect(session.mustChangePassword).toBe(password === initial || password === reset || password === advisorPassword);
+    expect(session.mustChangePassword).toBe([initial, reset, advisorPassword, readPassword, reviewPassword].some(p => p === password));
   };
   const rotate = async (password: string, next: string) => {
     await expect(heading('请先修改密码')).toBeVisible();
@@ -449,7 +490,27 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await expect(access.getByText('system.overview', { exact: true })).toBeVisible();
   await portalPhoto(page, 'admin-audit');
   await previewWorkspaces(page);
-  await test.step('下载模板，缺凭证先导名单，再补交课次', () => importExample(page));
+  await test.step('已导名单后单独导入授课、查看学生成本并补证', () => importExample(page));
+  await test.step('为财务岗位授权跨部门只读，不转移支付和审核权限', async () => {
+    await button('员工与权限').click();
+    await summary('DEMO-F02').click();
+    await button('跨部门只读授权').click();
+    await button('示例设计部 · DEMO-D · 未授权').click();
+    await save();
+    await summary('DEMO-F02').click();
+    await button('重置密码').click();
+    await secret(page, '临时密码', readPassword);
+    await secret(page, '再次输入临时密码', readPassword);
+    await save();
+    await button('新增员工').click();
+    await dialog.getByLabel('姓名', { exact: true }).fill('示例设计部财务');
+    await dialog.getByLabel('登录标识').fill('DEMO-REVIEWER');
+    await dialog.getByRole('combobox', { name: '所属部门', exact: true }).selectOption('DEMO-D');
+    await dialog.getByRole('combobox', { name: '岗位', exact: true }).selectOption('finance');
+    await secret(page, '临时密码', reviewPassword);
+    await secret(page, '再次输入临时密码', reviewPassword);
+    await save();
+  });
   await link('本部门工作台').click();
   await link('系统管理').click();
   await expect(heading('系统管理')).toBeVisible();
@@ -489,6 +550,33 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await button('查询').click();
   await expect(page.getByText('返回系统管理', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: '切换只读岗位' }).first()).toContainText('首位管理员');
+  await test.step('财务按授权只读跨部门课次，业务部门自动收到课时待办', async () => {
+    for (const [id, temporary] of [['DEMO-F02', readPassword], ['DEMO-REVIEWER', reviewPassword]] as const) {
+      await button('退出登录').click();
+      await signIn(id, temporary);
+      const pw = randomUUID();
+      await rotate(temporary, pw);
+      await signIn(id, pw);
+      await expect(page).toHaveURL(url => url.pathname === '/home');
+      await page.goto('/finance/lessons');
+      if (id === 'DEMO-F02') {
+        const bill = page.getByRole('article').filter({ hasText: '示例学生甲 · DEMO-01' });
+        await expect(bill).toContainText('293.34');
+        await bill.getByRole('button', { name: '查看课次' }).click();
+        await expect(bill).toContainText('示例教师乙');
+        await expect(bill).toContainText('凭证待补');
+        await expect(bill.getByRole('link')).toHaveCount(0);
+        await bill.scrollIntoViewIfNeeded();
+        await portalPhoto(page, 'finance-shared-lessons');
+      } else {
+        await expect(page.getByText(/本页 4 节 · 209 分钟/)).toContainText('696.68');
+        await expect(page.getByRole('row').filter({ hasText: '示例学生甲 / 示例教师甲' })).toContainText('凭证待补');
+        await expect(button('送交独立核验')).toHaveCount(0);
+        await heading('导入课时待处理').scrollIntoViewIfNeeded();
+        await portalPhoto(page, 'finance-import-tasks');
+      }
+    }
+  });
   await test.step('获授权学管本人建档、完善资料、派师和查看更正后的课次', async () => {
     await button('退出登录').click();
     await signIn('A-1', advisorPassword);
@@ -525,7 +613,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     const history = page.getByRole('region', { name: '课次历史' });
     await expect(history).toContainText('59 分钟');
     await expect(history).not.toContainText('47 分钟');
-    await expect(history).not.toContainText('196.67');
+    await expect(history).toContainText('登记课时费 CNY 196.67');
     await history.scrollIntoViewIfNeeded();
     await portalPhoto(page, 'advisor-lesson-history');
   });

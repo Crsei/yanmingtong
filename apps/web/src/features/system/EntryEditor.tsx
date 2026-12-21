@@ -19,11 +19,13 @@ export type Lesson = {
   occurredOn: string; startedAt?: string; endedAt?: string; minutes: number; units: string;
   fee?: string; hourlyRate?: string; proofUrl?: string; proofFileId?: string; attendanceFileId?: string;
   quote?: { currency?: string; amount?: string }; claimed: boolean; correctedFrom?: string;
+  imported: boolean; legacy: boolean; attendancePending: boolean;
+  claimState?: string; claimAmount?: string; claimCurrency?: string;
 };
 type PlanEntry = {
   action: 'assignment' | 'lesson' | 'studentProfile'; studentId: string; name: string; code: string; plan: Plan; label: string;
 };
-export type Entry = { action: 'student' } | PlanEntry | { action: 'lessonCorrection'; original: Lesson };
+export type Entry = { action: 'student' } | PlanEntry | { action: 'lessonCorrection'; original: Lesson } | { action: 'lessonAttendance'; original: Lesson };
 type Staff = {
   id: string; name: string; identifier: string; department: string; departmentName: string;
   role: 'advisor' | 'sales' | 'blogger' | 'teacher'; major: string; qualifications: string[];
@@ -32,7 +34,10 @@ type FormContext = {
   busy: boolean; close: () => void; error: string;
   save: (form: HTMLFormElement, extra: Record<string, unknown>) => void;
 };
-const titles = { student: '添加学生', studentProfile: '更正学生档案', assignment: '指派教师', lesson: '登记授课', lessonCorrection: '更正授课记录' };
+const titles = {
+  student: '添加学生', studentProfile: '更正学生档案', assignment: '指派教师', lesson: '登记授课',
+  lessonCorrection: '更正授课记录', lessonAttendance: '补传参会截图',
+};
 const kinds = ['paper', 'portfolio', 'competition', 'patent', 'writing', 'interview', 'other'];
 
 function EntryForm({ form, children, disabled, extra = {} }: {
@@ -261,6 +266,22 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
   </EntryForm>;
 }
 
+function AttendanceFields({ lesson, unit, form }: { lesson: Lesson; unit: Unit; form: FormContext }) {
+  const [attendanceFileId, setAttendance] = useState<string>();
+  const [uploading, setUploading] = useState(false);
+  return <EntryForm form={form} disabled={uploading || !attendanceFileId} extra={{ lessonId: lesson.id, attendanceFileId }}>
+    <div className={styles.wide}>
+      <strong>{lesson.occurredOn} · {lesson.category} · {lesson.minutes} 分钟</strong>
+      <p className={styles.content}>{lesson.content}</p>
+    </div>
+    <div className={styles.wide}>
+      <PrivateUpload purpose="lesson_evidence" resourceId={lesson.studentId} departmentId={unit.id} imageOnly
+        label="参会时间截图" disabled={form.busy} onReady={file => setAttendance(file?.id)} onPendingChange={setUploading} />
+    </div>
+    <p className={styles.summary}>请核对截图中的参会人和时长。提交后仅补全本课次凭证，仍须财务独立核验，不会自动付款。</p>
+  </EntryForm>;
+}
+
 export default function EntryEditor({ request, entry, unit, close, saved }: {
   request: AdminRequest; entry: Entry; unit: Unit; close: () => void; saved: (name: string, message: string) => void;
 }) {
@@ -269,7 +290,7 @@ export default function EntryEditor({ request, entry, unit, close, saved }: {
   const [error, setError] = useState('');
   const staff = useQuery({
     queryKey: ['system', 'entryStaff', unit.code], staleTime: 0, gcTime: 0,
-    enabled: entry.action !== 'studentProfile' && entry.action !== 'lessonCorrection',
+    enabled: entry.action !== 'studentProfile' && !('original' in entry),
     queryFn: async (): Promise<Staff[]> => (await request(`admin/entryStaff?department=${encodeURIComponent(unit.code)}`)).json(),
   });
   useLayoutEffect(() => {
@@ -283,13 +304,14 @@ export default function EntryEditor({ request, entry, unit, close, saved }: {
       if (typeof value === 'string' && value.trim()) fields[key] = value.trim();
     }
     const profile = entry.action === 'studentProfile' || entry.action === 'student';
-    const name = profile ? fields.name : entry.action === 'lessonCorrection' ? entry.original.studentName : entry.name;
-    if (!name || (!profile && !fields.content)) { setError('必填内容不能只包含空白。'); return; }
-    const related = entry.action === 'student' ? {} : entry.action === 'lessonCorrection' ? {
+    const name = profile ? fields.name : 'original' in entry ? entry.original.studentName : entry.name;
+    if (!name || (!profile && entry.action !== 'lessonAttendance' && !fields.content)) { setError('必填内容不能只包含空白。'); return; }
+    const related = entry.action === 'student' || entry.action === 'lessonAttendance' ? {} : entry.action === 'lessonCorrection' ? {
       studentId: entry.original.studentId, planId: entry.original.planId, originalId: entry.original.id,
       deliveryId: entry.original.deliveryId, teacherId: entry.original.teacherId,
     } : { studentId: entry.studentId, planId: entry.plan.id };
-    const data = { department: entry.action === 'studentProfile' ? undefined : unit.code, ...related, ...fields, ...extra };
+    const data = entry.action === 'lessonAttendance' ? extra
+      : { department: entry.action === 'studentProfile' ? undefined : unit.code, ...related, ...fields, ...extra };
     setError(''); setBusy(true);
     try {
       await request(`admin/${entry.action}`, JSON.stringify({ data }));
@@ -306,9 +328,10 @@ export default function EntryEditor({ request, entry, unit, close, saved }: {
       <h2>{title}</h2>
       <button type="button" aria-label="关闭" onClick={close} disabled={busy}>×</button>
     </header>
-    <p className={styles.context}>{unit.name}{entry.action === 'lessonCorrection' ? ` · ${entry.original.studentName}（${entry.original.studentCode}） · ${entry.original.teacherName}` :
+    <p className={styles.context}>{unit.name}{'original' in entry ? ` · ${entry.original.studentName}（${entry.original.studentCode}） · ${entry.original.teacherName}` :
       entry.action !== 'student' && ` · ${entry.name}（${entry.code}） · ${entry.label}`}</p>
     {entry.action === 'studentProfile' ? <ProfileFields entry={entry} form={form} />
+      : entry.action === 'lessonAttendance' ? <AttendanceFields lesson={entry.original} unit={unit} form={form} />
       : entry.action === 'lessonCorrection' ? <LessonFields original={entry.original} unit={unit} studentId={entry.original.studentId} form={form} />
       : staff.isError ? <div className="error-panel" role="alert">无法读取员工名单。<button type="button" className="button outline" onClick={() => void staff.refetch()}>重新加载</button></div>
       : staff.isPending ? <Loading>正在读取员工名单…</Loading>

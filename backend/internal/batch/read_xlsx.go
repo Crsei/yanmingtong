@@ -283,6 +283,11 @@ func (w *workbookReader) sheet(p *workbookParts, s sheetSpec) error {
 		case line == 4:
 			header = true
 			for i, col := range s.fields {
+				// Existing roster-only submissions still have the required
+				// marker in column Q. They can be used to import the lessons.
+				if s.Book == entryBook && col.name == "参会时间截图文件名" && cells[i].value == "*"+col.header {
+					continue
+				}
 				if cells[i].value != col.header {
 					w.issue(s.Name, line, col.name, "表头必须与模板完全一致："+col.header)
 				}

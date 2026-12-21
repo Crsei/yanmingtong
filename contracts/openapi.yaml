@@ -219,7 +219,7 @@ paths:
               additionalProperties: false
               required: [workbook, scope]
               properties:
-                scope: { type: string, enum: [all, roster], description: roster 仅处理部门与专业、员工、学生 }
+                scope: { type: string, enum: [all, roster, lessons], description: roster 仅处理前三张名单表，lessons 仅导入课次或补证。参会截图可后补，录屏或授课凭证仍必填。 }
                 workbook: { type: string, format: binary, description: 单份 XLSX，最多 4 MiB }
                 attachment:
                   type: array
@@ -245,7 +245,8 @@ paths:
       operationId: readAdministration
       summary: 超级管理员查看部门、员工、学生、授课、规则或审计日志
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [units, people, rules, audit, entryStaff, students, lessons], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [units, people, rules, audit, entryStaff, students, lessons, financeAccess], x-go-type: string } }
+        - { in: query, name: studentId, description: 仅限学生档案和授课明细，精确匹配学生编号, schema: { type: string, minLength: 36, maxLength: 36 } }
         - { in: query, name: q, schema: { type: string, maxLength: 512 } }
         - { in: query, name: department, schema: { type: string, maxLength: 48 } }
         - { in: query, name: role, schema: { type: string, maxLength: 32 } }
@@ -273,7 +274,7 @@ paths:
       description: 经办人取自当前会话。data 按操作严格校验。学生建档、派师和授课只开放给实际登录的超级管理员，不代签合同或自动支付课时费。
       security: *writeAuth
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection, lessonAttendance, financeAccess], x-go-type: string } }
       requestBody:
         required: true
         content:
@@ -1761,6 +1762,85 @@ paths:
         '403': *Forbidden
         '404': *NotFound
         '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
+  /finance/import-reviews:
+    get:
+      operationId: b4ImportReviews
+      parameters:
+        - {in: query, name: cursor, schema: { $ref: '#/components/schemas/Id' }}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200':
+          description: Current department imported lesson fees awaiting prerequisites or revision. Contains no proof files or URLs.
+          content: { application/json: { schema: { $ref: '#/components/schemas/B4ImportReviews' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '422': *Invalid
+        default: *Unexpected
+  /finance/import-reviews/{id}/queue:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' } ]
+    post:
+      operationId: b4QueueImportReview
+      security: *writeAuth
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/B4ImportQueueInput' } } }
+      responses:
+        '200':
+          description: Pending claim for this lesson. Revision zero starts a new claim; a rejected revision requires a reason and a new finance evidence file. Neither operation verifies or pays a claim.
+          content: { application/json: { schema: { $ref: '#/components/schemas/B4Claim' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '422': *Invalid
+        default: *Unexpected
+  /finance/shared-departments:
+    get:
+      operationId: b4SharedDepartments
+      summary: 当前财务岗位明确获准只读的业务部门，不含预览身份
+      responses:
+        '200':
+          description: 仅当前有效绑定获授权的部门；默认空列表。
+          content: { application/json: { schema: { $ref: '#/components/schemas/B4SharedDepartments' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        default: *Unexpected
+  /finance/shared-departments/{id}/students:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' } ]
+    get:
+      operationId: b4SharedStudents
+      summary: 授权部门学生和分币种账目（只读）
+      parameters:
+        - {in: query, name: q, schema: {type: string, maxLength: 128}}
+        - {in: query, name: cursor, schema: { $ref: '#/components/schemas/Id' }}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200':
+          description: 含未签约学生；无同币种合同或成本不全时不返回预计利润。
+          content: { application/json: { schema: { $ref: '#/components/schemas/B4SharedStudents' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '422': *Invalid
+        default: *Unexpected
+  /finance/shared-departments/{id}/lessons:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' } ]
+    get:
+      operationId: b4SharedLessons
+      summary: 授权部门单个学生的授课和费用状态（不含附件、录屏或下载权限）
+      parameters:
+        - {in: query, name: studentId, required: true, schema: { $ref: '#/components/schemas/Id' }}
+        - {in: query, name: cursor, schema: { $ref: '#/components/schemas/Id' }}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200':
+          description: 按授课日期倒序；原课费与实际费用单分别展示，缺凭证不视为已提交。
+          content: { application/json: { schema: { $ref: '#/components/schemas/B4SharedLessons' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
         '422': *Invalid
         default: *Unexpected
   /finance/lesson-rate-options:
@@ -3731,7 +3811,7 @@ components:
       additionalProperties: false
       x-go-type: academic.LessonHistory
       x-go-type-import: { path: yanmingtong/backend/internal/academic, name: academic }
-      required: [id, deliveryId, teacherName, category, occurredOn, minutes, units, content]
+      required: [id, deliveryId, teacherName, category, occurredOn, minutes, units, content, attendancePending]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         deliveryId: { $ref: '#/components/schemas/Id' }
@@ -3744,6 +3824,16 @@ components:
         minutes: { type: integer, minimum: 1 }
         units: { type: string }
         content: { type: string, description: '授课内容或当前身份允许的公开摘录，不含教师备注。' }
+        attendancePending: { type: boolean }
+        cost:
+          type: object
+          description: 仅限获单独费用授权的本人负责学管，优先显示核验后金额，否则为原始课时费。
+          additionalProperties: false
+          required: [amount, currency, verified]
+          properties:
+            amount: { type: string }
+            currency: { type: string }
+            verified: { type: boolean }
         proofFileId: { $ref: '#/components/schemas/Id' }
         proofUrl: { type: string, format: uri, pattern: '^https?://' }
     B3LessonHistoryPage:
@@ -4189,6 +4279,124 @@ components:
       properties:
         id: { $ref: '#/components/schemas/Id' }
         name: { $ref: '#/components/schemas/ShortText' }
+    B4ImportReviews:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.ImportReviews
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [items]
+      properties:
+        items: {type: array, items: { $ref: '#/components/schemas/B4ImportReview' }}
+    B4ImportReview:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.ImportReview
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [id, reference, studentName, teacherName, occurredOn, category, minutes, amount, state, blockers, revision, canQueue]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        reference: {type: string}
+        studentName: {type: string}
+        teacherName: {type: string}
+        occurredOn: { $ref: '#/components/schemas/CivilDate' }
+        category: {type: string}
+        minutes: {type: integer, minimum: 1}
+        amount: {type: string, description: Original CNY fee, pattern: '^[0-9]+(\.[0-9]+)?$'}
+        approvedAmount: {type: string}
+        approvedCurrency: { $ref: '#/components/schemas/Currency' }
+        state: {type: string, enum: [blocked, ready, rejected]}
+        blockers: {type: array, items: {type: string, enum: [attendance, held, payee, policy, currency, amount]}}
+        claimId: { $ref: '#/components/schemas/Id' }
+        revision: {type: integer, format: int64, minimum: 0}
+        reason: {type: string}
+        canQueue: {type: boolean}
+    B4ImportQueueInput:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.ImportQueueInput
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [revision]
+      properties:
+        revision: {type: integer, format: int64, minimum: 0}
+        reason: { $ref: '#/components/schemas/LongText' }
+        evidenceId: { $ref: '#/components/schemas/Id' }
+    B4SharedDepartments:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.SharedDepartments
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, code, name]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              code: {type: string}
+              name: {type: string}
+    B4SharedStudents:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.SharedStudents
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, code, name, lessonCount, minutes, missingProofCount, balances]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              code: {type: string}
+              name: {type: string}
+              lessonCount: {type: integer}
+              minutes: {type: integer}
+              missingProofCount: {type: integer}
+              balances:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [currency, contractAmount, received, lessonCost, verifiedCost, unverifiedLessonCost]
+                  properties:
+                    currency: {type: string}
+                    contractAmount: {type: string}
+                    received: {type: string}
+                    lessonCost: {type: string}
+                    verifiedCost: {type: string}
+                    unverifiedLessonCost: {type: string}
+                    estimatedProfit: {type: string}
+    B4SharedLessons:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.SharedLessons
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, occurredOn, teacherName, course, minutes, missingProof, awaitingReview]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              occurredOn: { $ref: '#/components/schemas/CivilDate' }
+              teacherName: {type: string}
+              course: {type: string}
+              minutes: {type: integer}
+              originalFee: {type: string}
+              originalCurrency: {type: string}
+              missingProof: {type: boolean}
+              awaitingReview: {type: boolean}
+              claimState: {type: string, enum: [draft, pending, rejected, verified, settling, settled]}
+              claimAmount: {type: string}
+              claimCurrency: {type: string}
     B4Claim:
       type: object
       additionalProperties: false
@@ -5450,10 +5658,12 @@ components:
       type: object
       x-go-type: administration.ImportResult
       x-go-type-import: { path: yanmingtong/backend/internal/administration, name: administration }
-      required: [created, skipped, rows, issues]
+      required: [created, skipped, rows, issues, pendingAttendance, supplemented]
       properties:
         created: { type: integer }
         skipped: { type: integer }
+        pendingAttendance: { type: integer }
+        supplemented: { type: integer }
         digest: { type: string }
         batchId: { type: string }
         rows:
@@ -5466,6 +5676,7 @@ components:
               row: { type: integer }
               summary: { type: string }
               skipped: { type: boolean }
+              attendance: { type: string, enum: [pending, supplemented] }
         issues:
           type: array
           items:

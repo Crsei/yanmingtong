@@ -26,19 +26,22 @@ type ImportInput struct {
 }
 
 type importChange struct {
-	Sheet   string `json:"sheet"`
-	Row     int    `json:"row"`
-	Summary string `json:"summary"`
-	Skipped bool   `json:"skipped"`
+	Sheet      string `json:"sheet"`
+	Row        int    `json:"row"`
+	Summary    string `json:"summary"`
+	Skipped    bool   `json:"skipped"`
+	Attendance string `json:"attendance,omitempty"`
 }
 
 type ImportResult struct {
-	Created int            `json:"created"`
-	Skipped int            `json:"skipped"`
-	Rows    []importChange `json:"rows"`
-	Issues  []batch.Issue  `json:"issues"`
-	Digest  string         `json:"digest,omitempty"`
-	BatchID string         `json:"batchId,omitempty"`
+	Created           int            `json:"created"`
+	Skipped           int            `json:"skipped"`
+	PendingAttendance int            `json:"pendingAttendance"`
+	Supplemented      int            `json:"supplemented"`
+	Rows              []importChange `json:"rows"`
+	Issues            []batch.Issue  `json:"issues"`
+	Digest            string         `json:"digest,omitempty"`
+	BatchID           string         `json:"batchId,omitempty"`
 }
 
 const importReason = "超级管理员批量导入"
@@ -55,9 +58,10 @@ type importRun struct {
 	newAccounts int
 	// Bind existing assignments to the preview, but never compare the random
 	// UUIDs generated for brand new rows in a rollback-only transaction.
-	resolved []string
-	created  map[string]bool
-	field    string
+	resolved   []string
+	created    map[string]bool
+	field      string
+	attendance string
 }
 
 func (r *importRun) remember(ids ...string) {
@@ -101,7 +105,7 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 			return ImportResult{}, stalePreview
 		}
 	}
-	rows, issues := batch.ReadEntries(input.Workbook, input.Scope == "roster")
+	rows, issues := batch.ReadEntries(input.Workbook, input.Scope)
 	if len(issues) == 0 {
 		issues = r.checkRows(rows)
 	}
@@ -137,7 +141,7 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 	})
 	result := ImportResult{Rows: make([]importChange, 0, len(rows)), Issues: []batch.Issue{}}
 	for _, row := range rows {
-		r.field = ""
+		r.field, r.attendance = "", ""
 		summary, skipped, err := r.apply(row)
 		if err != nil {
 			p := problem(err)
@@ -146,8 +150,13 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 			}
 			return ImportResult{Rows: []importChange{}, Issues: []batch.Issue{{Sheet: row.Sheet, Row: row.Line, Field: r.field, Message: p.Message}}}, nil
 		}
-		result.Rows = append(result.Rows, importChange{row.Sheet, row.Line, summary, skipped})
-		if skipped {
+		result.Rows = append(result.Rows, importChange{row.Sheet, row.Line, summary, skipped, r.attendance})
+		if r.attendance == "pending" {
+			result.PendingAttendance++
+		}
+		if r.attendance == "supplemented" {
+			result.Supplemented++
+		} else if skipped {
 			result.Skipped++
 		} else {
 			result.Created++
@@ -162,7 +171,7 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 	enc.Encode(r.resolved)
 	actual := hex.EncodeToString(plan.Sum(nil))
 	if input.Digest == "" {
-		if result.Created > 0 {
+		if result.Created+result.Supplemented > 0 {
 			result.Digest = r.receipt(session, time.Now().Add(15*time.Minute).Unix(), actual)
 		}
 		return result, nil
@@ -171,7 +180,7 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 		return ImportResult{}, stalePreview
 	}
 	result.BatchID = uuid.NewString()
-	summary := fmt.Sprintf("批量导入 · 新增 %d 行 · 跳过 %d 行 · %s", result.Created, result.Skipped, result.BatchID)
+	summary := fmt.Sprintf("批量导入 · 新增 %d 行 · 跳过 %d 行 · 补证 %d 节 · 待补 %d 节 · %s", result.Created, result.Skipped, result.Supplemented, result.PendingAttendance, result.BatchID)
 	if err := summarize(ctx, tx, summary); err != nil {
 		return ImportResult{}, err
 	}
