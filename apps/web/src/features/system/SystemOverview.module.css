@@ -16,12 +16,21 @@
 .panel th, .panel td { padding: 12px 14px; text-align: right; border-bottom: 1px solid var(--line); }
 .panel th:first-child { text-align: left; }
 .panel thead { background: #f2f6fc; color: #465b77; }
+.panel .headcounts { margin-top: 16px; min-width: 0; table-layout: fixed; overflow-wrap: anywhere; }
+.headcounts th:first-child { width: 40%; }
+.headcounts button { color: var(--primary); font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+.headcounts button:hover { text-decoration: underline; }
+.headcounts small { margin-left: 10px; color: #546981; font-weight: 400; }
 @media (max-width: 1080px) { .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) {
   .overview { gap: 14px; }
   .metrics { gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metrics div, .panel { padding: 16px; }
   .metrics dd { font-size: 24px; }
+  .panel .headcounts { font-size: 12px; }
+  .headcounts :is(th,td) { padding: 10px 4px; }
+  .headcounts th:first-child { width: 33%; }
+  .headcounts small { display: block; margin-left: 0; font-size: 11px; }
   .toolbar label { width: 100%; }
   .toolbar select { flex: 1; width: 0; min-width: 120px; }
   .toolbar span { font-size: 13px; }

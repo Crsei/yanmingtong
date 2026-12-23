@@ -93,6 +93,11 @@ func TestB0SystemImports(t *testing.T) {
 		t.Fatalf("blank workbook counted example rows: %+v", result)
 	}
 	sample := read("example")
+	overview := func() administration.Overview {
+		t.Helper()
+		return decodeB1[administration.Overview](t, b.call(t, "GET", "/system/overview", nil, nil, 200))
+	}
+	beforeImport := overview()
 	missing := post(sample, nil, "all", "", 200)
 	if len(missing.Issues) != 0 || missing.PendingAttendance != 4 || missing.Created != 25 || missing.Digest == "" {
 		t.Fatalf("missing screenshots should defer settlement, not class registration: %+v", missing)
@@ -132,6 +137,23 @@ func TestB0SystemImports(t *testing.T) {
 	if receipt.Created != 25 || receipt.BatchID == "" || receipt.Digest != "" || receipt.PendingAttendance != 3 {
 		t.Fatalf("commit: %+v", receipt)
 	}
+	checkRoster := func() {
+		t.Helper()
+		v := overview()
+		if v.Department != "" || v.Employees-beforeImport.Employees != 16 || v.Students-beforeImport.Students != 2 || v.Deliveries != 4 {
+			t.Fatalf("wrong imported totals: employees=%d students=%d tasks=%d", v.Employees, v.Students, v.Deliveries)
+		}
+		want := map[string][2]int64{"DEMO-D": {6, 2}, "DEMO-S": {4, 0}, "DEMO-F": {6, 0}, "ADMIN": {0, 0}}
+		for _, unit := range v.Departments {
+			if counts, ok := want[unit.Code]; ok && counts == [2]int64{unit.Employees, unit.Students} {
+				delete(want, unit.Code)
+			}
+		}
+		if len(want) != 0 {
+			t.Fatalf("missing or incorrect overview rows: %v", want)
+		}
+	}
+	checkRoster()
 	sql(`SELECT count(*)=4 AND count(DISTINCT l.teacher_id)=2 AND count(l.attendance_file_id)=1 AND sum(l.entry_fee)=696.68 AND sum(l.minutes)=209 FROM edu_recorded_lessons l`)
 	sql(`SELECT count(*)=2 AND sum(lesson_cost)=696.68 AND sum(unverified_lesson_cost)=696.68 AND count(estimated_profit)=0 FROM fin_student_balances_by_currency`)
 	sql(`SELECT count(*)=4 AND count(DISTINCT teacher_binding_id)=2 FROM edu_services`)
@@ -174,6 +196,7 @@ func TestB0SystemImports(t *testing.T) {
 	if repeated.Skipped != 25 || repeated.Created != 0 || repeated.Digest != "" {
 		t.Fatalf("duplicate rows were not skipped: %+v", repeated)
 	}
+	checkRoster()
 	files["04.png"] = files["03.png"]
 	conflict := post(sample, files, "all", "", 200)
 	if len(conflict.Issues) != 1 || conflict.Issues[0].Field != "课次编号" || conflict.Issues[0].Row != 8 {

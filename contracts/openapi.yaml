@@ -190,9 +190,9 @@ paths:
   /system/overview:
     get:
       operationId: getSystemOverview
-      summary: 超级管理员只读查看指定部门的业务汇总，不切换登录身份
+      summary: 超级管理员只读查看全部部门或指定部门的业务汇总，不切换登录身份
       parameters:
-        - { in: query, name: department, description: 部门编码，省略时为当前身份的部门, schema: { type: string, maxLength: 48 } }
+        - { in: query, name: department, description: 部门编码，省略时汇总全部部门, schema: { type: string, maxLength: 48 } }
       responses:
         '200':
           description: 累计业务量、按原币种分列的合同收款与规则配置状态
@@ -6078,22 +6078,25 @@ components:
       x-go-type-import: { path: yanmingtong/backend/internal/administration, name: administration }
       required: [department, departments, employees, leads, students, contracts, deliveries, openIssues, academicPolicy, balances]
       properties:
-        department: { type: string }
+        department: { type: string, description: 当前部门编码；空字符串表示全部部门 }
         departments:
           type: array
           items:
             type: object
-            required: [code, name]
+            required: [code, name, employees, students, academicPolicy]
             properties:
               code: { type: string }
               name: { type: string }
-        employees: { type: integer }
+              employees: { type: integer }
+              students: { type: integer }
+              academicPolicy: { type: boolean }
+        employees: { type: integer, description: 当前范围内按用户去重的在岗员工，含待改密员工，不含系统和演示账号、学生及游客岗位 }
         leads: { type: integer }
-        students: { type: integer }
+        students: { type: integer, description: 按学籍所属部门统计学生档案，不要求绑定账号 }
         contracts: { type: integer }
         deliveries: { type: integer }
         openIssues: { type: integer }
-        academicPolicy: { type: boolean }
+        academicPolicy: { type: boolean, description: 当前范围内所有部门均已发布教务统计规则 }
         balances:
           type: array
           items:

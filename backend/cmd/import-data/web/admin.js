@@ -6,7 +6,7 @@ const lessons = { paper:'论文', portfolio:'作品集', competition:'竞赛', p
 const payees = { teacher:'教师', fixed:'固定人员', frontend:'前端人员', vendor:'供应商' };
 const advisorCapabilities = { register:'学生建档', assign:'新增派师', feeView:'查看课次费用' };
 const events = {
-  'system.bootstrap':'初始化超级管理员', 'system.overview':'查看部门概览',
+  'system.bootstrap':'初始化超级管理员', 'system.overview':'查看部门概览', 'system.overview.all':'查看系统概览',
   'system.offer':'登记游客报价', 'offer.publish':'游客商品上架', 'offer.withdraw':'游客商品下架',
   'system.student':'学生建档', 'system.assignment':'分配授课老师', 'system.lesson':'登记授课记录',
   'system.studentProfile':'更正学生档案', 'teaching.lesson.create':'教师登记授课', 'system.lessonCorrection':'授课更正说明',

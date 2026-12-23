@@ -499,7 +499,11 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await signIn('HQ-ADMIN', personal);
   await expect(page).toHaveURL(url => url.pathname === '/system');
   await expect(heading('系统管理')).toBeVisible();
-  await expect(department).toHaveValue('ADMIN');
+  await expect(department.locator('option:checked')).toHaveText('全部部门');
+  const count = (title: string) => page.locator('dl[aria-label="业务汇总"] > div').filter({ has: page.getByText(title, { exact: true }) }).locator('dd');
+  await expect(count('在岗员工')).toHaveText('0');
+  await expect(count('学生档案')).toHaveText('0');
+  await department.selectOption('ADMIN');
   await expect(page.getByText(/尚未发布。请在/)).toBeVisible();
   await portalPhoto(page, 'admin-overview');
   await link('修改密码').click();
@@ -548,7 +552,9 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await expect(button('登记未上架版本')).toBeDisabled();
   await portalPhoto(page, 'admin-offers');
   await button('返回商品列表').click();
-  await button('部门概览').click();
+  await button('系统概览').click();
+  await expect(count('在岗员工')).toHaveText('5');
+  await expect(count('学生档案')).toHaveText('1');
   await department.selectOption('BRANCH');
   await expect(page.getByText(/已发布。可在/)).toBeVisible();
   await page.setViewportSize({ width: 375, height: 812 });
@@ -566,6 +572,32 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await portalPhoto(page, 'admin-audit');
   await previewWorkspaces(page);
   await test.step('已导名单后单独导入授课、查看学生成本并补证', () => importExample(page));
+  await test.step('概览默认汇总导入员工与学籍，可逐部门核对并返回全局', async () => {
+    await button('系统概览').click();
+    await expect(department.locator('option:checked')).toHaveText('全部部门');
+    await expect(count('在岗员工')).toHaveText('21');
+    await expect(count('学生档案')).toHaveText('3');
+    const breakdown = page.getByRole('table', { name: '各部门人数' });
+    const design = breakdown.getByRole('row').filter({ hasText: 'DEMO-D' });
+    await expect(design.getByRole('cell')).toHaveText(['6', '2', '未发布']);
+    await expect(breakdown.getByRole('row').filter({ hasText: 'BRANCH' }).getByRole('cell')).toHaveText(['1', '0', '已发布']);
+    await portalPhoto(page, 'overview-all-imported');
+    await page.setViewportSize({ width: 375, height: 812 });
+    await noOverflow();
+    await portalPhoto(page, 'overview-all-narrow');
+    await design.getByRole('button').click();
+    await expect(department).toHaveValue('DEMO-D');
+    await expect(count('在岗员工')).toHaveText('6');
+    await expect(count('学生档案')).toHaveText('2');
+    await department.selectOption('DEMO-S');
+    await expect(count('在岗员工')).toHaveText('4');
+    await expect(count('学生档案')).toHaveText('0');
+    await department.selectOption('');
+    await expect(count('学生档案')).toHaveText('3');
+    await button('刷新数据').click();
+    await expect(count('在岗员工')).toHaveText('21');
+    await page.setViewportSize({ width: 1440, height: 900 });
+  });
   await test.step('不开户、不改密码，逐个预览导入学生和员工的实际任务', () => previewImportedRoster(page));
   await test.step('为财务岗位授权跨部门只读，不转移支付和审核权限', async () => {
     await button('员工与权限').click();

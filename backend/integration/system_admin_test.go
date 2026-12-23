@@ -122,8 +122,9 @@ func TestB0SystemAdmin(t *testing.T) {
 		t.Helper()
 		return decodeB1[administration.Overview](t, b.call(t, "GET", path, nil, nil, 200))
 	}
-	if v := get(overview); v.Department != "HQ" || v.Employees != 1 || v.AcademicPolicy || v.Contracts != 0 || v.Balances == nil {
-		t.Fatal("new department must be readable without manufactured policies or contracts")
+	if v := get(overview); v.Department != "" || v.Employees != 0 || v.Students != 0 || v.AcademicPolicy || v.Contracts != 0 || v.Balances == nil ||
+		len(v.Departments) != 1 || v.Departments[0].Code != "HQ" || v.Departments[0].Employees != 0 {
+		t.Fatal("the bootstrap administrator is not a business employee")
 	}
 	b.call(t, "GET", overview+"?department=UNKNOWN", nil, nil, 404)
 	b.call(t, "GET", overview+"?department=HQ&department=X", nil, nil, 422)
@@ -196,6 +197,9 @@ func TestB0SystemAdmin(t *testing.T) {
 	if v := get(overview + "?department=BRANCH"); !v.AcademicPolicy || v.Employees != 1 {
 		t.Fatal("department policy or employee scope incorrect")
 	}
+	if all, hq := get(overview), get(overview+"?department=HQ"); all.Employees != 1 || hq.Employees != 1 || all.AcademicPolicy || hq.AcademicPolicy {
+		t.Fatal("one employee working in two departments must count once globally; a branch policy does not cover HQ")
+	}
 	// Real signed facts in a different department must never be merged into HQ.
 	sales, teacher := provision(t, gateway, "STUDY", "sales"), provision(t, gateway, "STUDY", "teacher")
 	seedPilot(t, db, sales, teacher, 2, 1)
@@ -204,7 +208,12 @@ func TestB0SystemAdmin(t *testing.T) {
 		t.Fatal("incorrect signed department totals")
 	}
 	b4Amount(t, view.Balances[0].Outstanding, "2000.50")
-	if get(overview).Contracts != 0 || decodeB1[me](t, b.call(t, "GET", "/me", nil, nil, 200)) != self {
+	all := get(overview)
+	if all.Department != "" || all.Employees != 3 || all.Students != 2 || all.Leads != 2 || all.Contracts != 2 || all.Deliveries != 2 || len(all.Balances) != 1 {
+		t.Fatal("global totals missed signed students or double-counted staff across departments")
+	}
+	b4Amount(t, all.Balances[0].Outstanding, "2000.50")
+	if get(overview+"?department=HQ").Contracts != 0 || decodeB1[me](t, b.call(t, "GET", "/me", nil, nil, 200)) != self {
 		t.Fatal("overview changed the login scope")
 	}
 	audit := b.call(t, "GET", admin+"audit", nil, nil, 200)
@@ -213,7 +222,7 @@ func TestB0SystemAdmin(t *testing.T) {
 			t.Fatal("credential leaked into audit")
 		}
 	}
-	for _, action := range []string{"system.bootstrap", "system.overview", "department.create", "edu.policy.publish", "account.provision", "binding.grant"} {
+	for _, action := range []string{"system.bootstrap", "system.overview", "system.overview.all", "department.create", "edu.policy.publish", "account.provision", "binding.grant"} {
 		var found bool
 		must(t, db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM audit_log WHERE action=$1 AND actor_id=$2 AND binding_id=$3 AND role='director'
 			AND ($1='system.bootstrap' OR operator_name='总部管理员'))`, action, login.UserID, binding).Scan(&found))

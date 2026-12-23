@@ -111,7 +111,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 超级管理员只读查看指定部门的业务汇总，不切换登录身份 */
+        /** 超级管理员只读查看全部部门或指定部门的业务汇总，不切换登录身份 */
         get: operations["getSystemOverview"];
         put?: never;
         post?: never;
@@ -4626,17 +4626,24 @@ export interface components {
             }[];
         };
         SystemOverview: {
+            /** @description 当前部门编码；空字符串表示全部部门 */
             department: string;
             departments: {
                 code: string;
                 name: string;
+                employees: number;
+                students: number;
+                academicPolicy: boolean;
             }[];
+            /** @description 当前范围内按用户去重的在岗员工，含待改密员工，不含系统和演示账号、学生及游客岗位 */
             employees: number;
             leads: number;
+            /** @description 按学籍所属部门统计学生档案，不要求绑定账号 */
             students: number;
             contracts: number;
             deliveries: number;
             openIssues: number;
+            /** @description 当前范围内所有部门均已发布教务统计规则 */
             academicPolicy: boolean;
             balances: {
                 currency: string;
@@ -5557,7 +5564,7 @@ export interface operations {
     getSystemOverview: {
         parameters: {
             query?: {
-                /** @description 部门编码，省略时为当前身份的部门 */
+                /** @description 部门编码，省略时汇总全部部门 */
                 department?: string;
             };
             header?: never;

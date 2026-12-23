@@ -16,7 +16,7 @@ import SystemOverview from './SystemOverview';
 import styles from './SystemAdmin.module.css';
 
 const sections = [
-  ['overview', '部门概览'], ['people', '员工与权限'], ['units', '部门与专业'],
+  ['overview', '系统概览'], ['people', '员工与权限'], ['units', '部门与专业'],
   ['entry', '学生与授课'], ['import', '批量导入'], ['rules', '业务规则'], ['offers', '游客商品'], ['audit', '操作日志'],
 ] as const;
 
