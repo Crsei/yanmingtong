@@ -106,6 +106,7 @@ func TestOperatorControls(t *testing.T) {
 	if _, err = auth.Authenticate(ctx, session.Token); err == nil {
 		t.Fatal("expired binding retained access")
 	}
+	call("grant", body{"id": u.ID, "version": u.Version + 4, "role": "academic"}, 422)
 	call("grant", body{"id": u.ID, "version": u.Version + 4, "department": dept, "role": "academic"}, 204)
 	log := call("audit?action=binding.&q="+dept, nil, 200)
 	if !bytes.Contains(log, []byte("binding.revoke")) || !bytes.Contains(log, []byte("值班专员")) || !bytes.Contains(log, []byte(binding)) {

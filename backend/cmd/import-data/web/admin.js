@@ -166,10 +166,21 @@ export function createAdmin({ request, root, actor }) {
     }
     return content;
   }
-  function position(grid) {
+  function position(grid, employee) {
     const departments=box('admin-choice');
     grid.append(departments);
-    const dept=field(departments,'所属部门','department',{choices:{'':'请选择部门',...departmentChoices()},value:query.department || ''});
+    // The directory filter is not a grant decision. Submit the displayed code
+    // so a change of roster cannot silently redirect an open form.
+    const current=new Set(employee?.bindings.filter(b=>b.state==='current' && b.role in staff).map(b=>b.department));
+    const inherited=current.size===1 ? current.values().next().value : '';
+    const choices=departmentChoices();
+    if (inherited) choices[inherited]=`沿用：${choices[inherited]}`;
+    const dept=field(departments,inherited?'所属部门（可选）':'所属部门','department',{
+      choices:inherited ? choices : {'':'请选择部门',...choices},
+      value:employee ? inherited : query.department || '', optional:!!inherited,
+    });
+    if (employee && !inherited) departments.append(node('small',current.size
+      ? '员工在多个部门任职，请选择本次授权的部门。' : '没有可沿用的在岗部门，请选择本次授权的部门。','admin-note'));
     const role=field(grid,'岗位','role',{choices:{'':'请选择系统权限',...staff}});
     const ranges=box('admin-choice');
     grid.append(ranges);
@@ -237,7 +248,7 @@ export function createAdmin({ request, root, actor }) {
     edit(titles[action]+subject,scope+intro[action],action,grid=>{
       if (action==='create' || action==='rename') field(grid,'姓名','name',{value:u?.name,maxLength:128});
       if (action==='create') field(grid,'登录标识','identifier',{maxLength:254,placeholder:'工号 / 邮箱 / 手机号'});
-      const qualifications=['grant','create'].includes(action) ? position(grid) : null;
+      const qualifications=['grant','create'].includes(action) ? position(grid,u) : null;
       if (['reset','create','enable'].includes(action)) {
         const attrs={type:'password',autocomplete:'new-password',minLength:12,placeholder:'至少 12 个字符'};
         field(grid,'临时密码','password',attrs); field(grid,'再次输入临时密码','confirm',attrs);

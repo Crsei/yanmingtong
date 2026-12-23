@@ -142,7 +142,7 @@ func TestB0SystemAdmin(t *testing.T) {
 		ID                     string
 		Version                int64
 		SystemAdmin, Temporary bool
-		Bindings               []struct{ ID, Role string }
+		Bindings               []struct{ ID, Role, Department string }
 	}
 	lookup := func(id string) employee {
 		t.Helper()
@@ -170,10 +170,19 @@ func TestB0SystemAdmin(t *testing.T) {
 	}
 	staff := newBrowser(t, gateway)
 	staff.login(t, account{Identifier: "STAFF-1", UserID: u.ID}, staffPassword, "")
+	write("grant", fields{"id": u.ID, "version": u.Version, "role": "advisor", "major": "DESIGN"}, 204)
+	u = lookup("STAFF-1")
+	write("grant", fields{"id": u.ID, "version": u.Version, "department": "", "role": "sales"}, 204)
+	u = lookup("STAFF-1")
 	write("grant", fields{"id": u.ID, "version": u.Version, "department": "HQ", "role": "academic"}, 204)
 	u = lookup("STAFF-1")
-	if len(u.Bindings) != 2 {
-		t.Fatal("additional grant missing")
+	write("grant", fields{"id": u.ID, "version": u.Version, "role": "finance"}, 422)
+	jobs := map[string]string{}
+	for _, job := range lookup("STAFF-1").Bindings {
+		jobs[job.Role] = job.Department
+	}
+	if len(jobs) != 4 || jobs["teacher"] != "BRANCH" || jobs["advisor"] != "BRANCH" || jobs["sales"] != "BRANCH" || jobs["academic"] != "HQ" {
+		t.Fatalf("wrong grant scope: %v", jobs)
 	}
 	write("reset", fields{"id": u.ID, "version": u.Version, "password": reset}, 204)
 	staff.call(t, "GET", "/me", nil, nil, 401)

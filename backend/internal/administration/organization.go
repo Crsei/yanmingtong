@@ -255,6 +255,20 @@ func (s *Service) grant(ctx context.Context, tx pgx.Tx, in grantInput, reason st
 	if err := in.lock(ctx, tx, "grant"); err != nil {
 		return err
 	}
+	if in.Department == "" {
+		// Several jobs in one department are unambiguous. Never use a
+		// historical grant, the operator's department or an arbitrary first row.
+		var count int
+		err := tx.QueryRow(ctx, `SELECT count(DISTINCT b.department_id),coalesce(min(d.code),'')
+			FROM employee_work_bindings b JOIN departments d ON d.id=b.department_id
+			WHERE b.user_id=$1`, in.ID).Scan(&count, &in.Department)
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return rejected("无法确定唯一在岗部门，请选择本次授权的部门。")
+		}
+	}
 	g, err := in.position.grant(ctx, tx)
 	if err != nil {
 		return err
