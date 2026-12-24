@@ -9,6 +9,12 @@ const mailAtom = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+$/;
 const domainLabel = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 const international = /^\+[1-9][0-9]{7,14}$/;
 
+// Only the employee login form accepts aliases. Setup still requires a fixed identifier.
+export function isSignInName(value: string): boolean {
+  const s = trimIdentifier(value);
+  return isLoginIdentifier(s) || /^\p{L}[\p{L}\p{M}\p{Nd} .'’·_-]{0,127}$/u.test(s);
+}
+
 export function isLoginIdentifier(value: string): boolean {
   const s = trimIdentifier(value);
   // All accepted characters after trimming are ASCII, so the length of any

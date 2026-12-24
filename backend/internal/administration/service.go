@@ -38,21 +38,11 @@ func New(pool *pgxpool.Pool, auth *identity.Service) *Service {
 	return s
 }
 
-// The database stamps all audit entries in this transaction, including those
-// written by nested account commands, procedures and finance triggers.
-func (s *Service) authorizeCommand(ctx context.Context, tx pgx.Tx, session identity.Session) error {
-	if err := s.auth.AuthorizeSystem(ctx, tx, session); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `SELECT set_config('ymt.system_binding',$1,true)`, session.Actor.BindingID)
-	return err
-}
-
 func (s *Service) Execute(ctx context.Context, session identity.Session, command string, data json.RawMessage) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.authorizeCommand(ctx, tx, session); err != nil {
+		if err := s.auth.AuthorizeSystem(ctx, tx, session); err != nil {
 			return err
 		}
 		apply, ok := commands[command]
@@ -62,7 +52,7 @@ func (s *Service) Execute(ctx context.Context, session identity.Session, command
 		if !ok {
 			return core.Fail(http.StatusNotFound, "not_found", "没有此管理操作。")
 		}
-		return apply(s, ctx, tx, data)
+		return apply(s, ctx, tx, &session, data)
 	})
 	if err != nil {
 		return problem(err)
@@ -70,7 +60,7 @@ func (s *Service) Execute(ctx context.Context, session identity.Session, command
 	return nil
 }
 
-type operation func(*Service, context.Context, pgx.Tx, json.RawMessage) error
+type operation func(*Service, context.Context, pgx.Tx, *identity.Session, json.RawMessage) error
 
 // Write a factual action description, not an assertion of external approval.
 // Both desks use the same descriptions and separately attribute the operator.
@@ -90,8 +80,8 @@ var commands = map[string]operation{
 	"commission":    typed("管理台发布签约计费规则", (*Service).commission),
 }
 
-// Direct entry is only available to an authenticated system administrator,
-// never to the local import desk with its operator-supplied display name.
+// Direct entry requires an authenticated administrator, never the local
+// import desk with its operator-supplied display name.
 var systemOnly = map[string]operation{
 	"offer":            typed("登记游客报价", (*Service).registerOffer),
 	"student":          typed("管理员建立学生档案", (*Service).student),
@@ -110,10 +100,15 @@ func decode(r io.Reader, dst any) bool {
 }
 
 func typed[T any](description string, apply func(*Service, context.Context, pgx.Tx, T, string) error) operation {
-	return func(s *Service, ctx context.Context, tx pgx.Tx, data json.RawMessage) error {
+	return func(s *Service, ctx context.Context, tx pgx.Tx, session *identity.Session, data json.RawMessage) error {
 		var in *T
 		if !decode(bytes.NewReader(data), &in) || in == nil {
 			return rejected("提交内容格式不正确")
+		}
+		if session != nil && session.DepartmentAdmin {
+			if err := checkDepartmentCommand(ctx, tx, *session, in); err != nil {
+				return err
+			}
 		}
 		return apply(s, core.WithTransaction(ctx, s.pool, tx), tx, *in, description)
 	}

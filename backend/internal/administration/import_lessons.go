@@ -27,6 +27,7 @@ func (r *importRun) checkRows(rows []batch.EntryRow) []batch.Issue {
 	var issues []batch.Issue
 	used := make(map[string]int)
 	logins := make(map[identity.ImportLogin]int)
+	names := make(map[string]batch.EntryRow)
 	seen := make(map[[3]string]int)
 	for _, row := range rows {
 		if len(issues) >= 100 {
@@ -37,6 +38,17 @@ func (r *importRun) checkRows(rows []batch.EntryRow) []batch.Issue {
 		}
 		v := row.Fields
 		if row.Sheet == "员工" {
+			key := strings.ToLower(v["姓名"])
+			if prior, exists := names[key]; exists {
+				if v["登录标识"] == "" || prior.Fields["登录标识"] == "" {
+					issue("姓名", fmt.Sprintf("与第 %d 行重名（%s）。请分别填写不同的工号、手机号或邮箱，并在学生和授课表使用对应标识。", prior.Line, v["姓名"]))
+				}
+			} else {
+				names[key] = row
+			}
+			if v["登录标识"] == "" {
+				continue
+			}
 			login, ok := identity.ImportIdentifier(v["登录标识"])
 			if !ok {
 				issue("登录标识", "请填写有效的工号、邮箱或手机号。")
@@ -155,7 +167,7 @@ func lessonFingerprint(v map[string]string, attendance, proof [32]byte) [32]byte
 
 func (r *importRun) attachLesson(e enrollment, field, name string) (string, error) {
 	r.field = field
-	id, f, err := r.objects.PrepareImport(r.ctx, r.tx, r.actor, e.dept, "lesson_evidence", e.student, name, r.input.Attachments[name])
+	id, f, err := r.objects.PrepareImport(r.ctx, r.tx, r.session.Actor, e.dept, "lesson_evidence", e.student, name, r.input.Attachments[name])
 	if err != nil {
 		return "", err
 	}
@@ -183,7 +195,12 @@ func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
 	delete(v, attendanceName)
 	photo, supplied := r.checksums[screenshot]
 	proof := r.checksums[v[proofName]]
+	// A teacher can be referenced by name or by a fixed login. Bind new rows
+	// to the resolved assignment so a later namesake cannot inherit a lesson.
+	spelling := v["老师登录标识"]
+	v["老师登录标识"] = teacher
 	source := &lessonImport{reference: strings.ToLower(v["课次编号"]), digest: lessonFingerprint(v, [32]byte{}, proof)}
+	v["老师登录标识"] = spelling
 	summary := fmt.Sprintf("%s · %s · %s（%s） · %s · %s · %s 分钟", v["部门编码"], v["日期"], e.name, v["学号"], v["老师登录标识"], v["类别"], v["实际分钟"])
 	if v["课时费（元）"] != "" {
 		summary += " · ¥" + v["课时费（元）"]
@@ -200,6 +217,11 @@ func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
 	if err == nil {
 		r.remember(originalID)
 		matches := bytes.Equal(existing, source.digest[:])
+		if !matches {
+			// Legacy imports stored the original identifier spelling.
+			old := lessonFingerprint(v, [32]byte{}, proof)
+			matches = bytes.Equal(existing, old[:])
+		}
 		if !matches && len(savedPhoto) == 32 {
 			// Previously imported workbooks included the original filename and
 			// digest. Reconstruct them from the immutable file, not user input.

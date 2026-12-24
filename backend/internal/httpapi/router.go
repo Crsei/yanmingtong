@@ -195,8 +195,8 @@ func (s *server) guard(next http.Handler) http.Handler {
 					return
 				}
 				workspace := path == "/system/workspace"
-				if strings.HasPrefix(path, "/system/") && !anonymous && !sess.SystemAdmin && !(workspace && sess.SystemPreview) {
-					writeError(w, r, core.Fail(403, "admin_required", "仅超级管理员可访问系统管理。"))
+				if strings.HasPrefix(path, "/system/") && !anonymous && !sess.SystemAdmin && !sess.DepartmentAdmin && !(workspace && sess.SystemPreview) {
+					writeError(w, r, core.Fail(403, "admin_required", "仅超级管理员或部门负责人可访问系统管理。"))
 					return
 				}
 				if path == "/sessions/preview" && (!s.local || sess.PreviewAdminID == "" || sess.SystemPreview) {
@@ -209,11 +209,15 @@ func (s *server) guard(next http.Handler) http.Handler {
 					if (write && !workspace && path != "/sessions/current") ||
 						path == "/files/{id}/access" || path == "/resources/{id}/attachment" ||
 						path == "/me/dividend-access" || strings.HasPrefix(path, "/finance/dividends") {
-						writeError(w, r, core.Fail(403, "preview_read_only", "全局工作台仅供查看，不能办理业务、下载私有附件或查看具名分红。"))
+						writeError(w, r, core.Fail(403, "preview_read_only", "工作台预览仅供查看，不能办理业务、下载私有附件或查看具名分红。"))
 						return
 					}
 					if !write && !workspace && path != "/me" {
-						r = r.WithContext(sess.PreviewContext(r.Context()))
+						ctx := sess.PreviewContext(r.Context())
+						if sess.DepartmentPreview {
+							ctx = inbox.WithBindingOnly(ctx)
+						}
+						r = r.WithContext(ctx)
 					}
 				} else if sess.PreviewAdminID != "" && !login && path != "/sessions/current" &&
 					(!s.local || path == "/files/{id}/access" || (write && path != "/sessions/preview")) {

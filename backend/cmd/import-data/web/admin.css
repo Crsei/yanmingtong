@@ -22,6 +22,8 @@
 .admin-qualifications,.admin-created { grid-column:1/-1 }
 .admin-created { color:#15674d }
 .admin-created:empty { display:none }
+.admin-name-warning { grid-column:1/-1; margin:0; color:#854900; background:#fff5dc; padding:10px 12px; border-radius:8px; font-size:13px }
+.admin-name-warning:empty { display:none }
 .admin-qualifications legend { font-size:13px; color:var(--body); margin-bottom:6px }
 .admin-qualifications label { display:inline-flex; align-items:center; gap:5px; cursor:pointer }
 .admin-dialog .admin-qualifications input[type=checkbox] { display:inline-block; width:16px; min-height:16px; margin:0; accent-color:var(--primary) }

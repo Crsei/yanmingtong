@@ -45,14 +45,34 @@ func (r *importRun) unitRow(v map[string]string) (string, bool, error) {
 }
 
 func (r *importRun) employeeRow(v map[string]string) (string, bool, error) {
+	r.field = "姓名"
+	if err := lockEmployeeName(r.ctx, r.tx, v["姓名"]); err != nil {
+		return "", false, err
+	}
 	r.field = "登录标识"
-	login, ok := identity.ImportIdentifier(v["登录标识"])
+	raw := v["登录标识"]
+	automatic := raw == ""
+	if automatic {
+		var err error
+		raw, err = r.rosterIdentifier(v["姓名"])
+		if err != nil {
+			return "", false, err
+		}
+	}
+	login, ok := identity.ImportIdentifier(raw)
 	if !ok {
 		return "", false, rejected("请填写有效的工号、邮箱或手机号。")
 	}
 	uid, name, disabled, err := login.Lookup(r.ctx, r.tx)
 	if err != nil {
 		return "", false, err
+	}
+	r.duplicateName, err = employeeNameTaken(r.ctx, r.tx, v["姓名"], uid)
+	if err != nil {
+		return "", false, err
+	}
+	if automatic && r.duplicateName {
+		return "", false, rejected(duplicateEmployee)
 	}
 	if disabled || uid != "" && name != v["姓名"] {
 		return "", false, rejected("该标识已停用或对应其他姓名，不能覆盖现有账号。")
@@ -72,7 +92,13 @@ func (r *importRun) employeeRow(v map[string]string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	summary := fmt.Sprintf("%s · %s（%s） · %s", pos.Department, v["姓名"], v["登录标识"], v["系统岗位"])
+	label := raw
+	if automatic && uid == "" {
+		label = "姓名登录，自动分配备用工号"
+	} else if automatic {
+		label = "已按原导入记录匹配：" + raw
+	}
+	summary := fmt.Sprintf("%s · %s（%s） · %s", pos.Department, v["姓名"], label, v["系统岗位"])
 	for _, key := range []string{"公司职务", "专业编码", "授课资格", "学管权限"} {
 		if v[key] != "" {
 			summary += " · " + key + "：" + v[key]
@@ -94,8 +120,14 @@ func (r *importRun) employeeRow(v map[string]string) (string, bool, error) {
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && (!slices.Equal(kinds, pos.Qualifications) || !slices.Equal(rights, pos.AdvisorAccess)) {
 			return "", false, rejected("已有账号的部门、岗位、职务、专业或权限不一致。请在「员工与权限」核实，不通过导入改权。")
 		}
+		if err != nil {
+			return "", false, err
+		}
 		r.remember(binding)
-		return summary, true, err
+		return summary, true, nil
+	}
+	if err := checkDepartmentPosition(r.ctx, r.tx, r.session, pos); err != nil {
+		return "", false, err
 	}
 	r.newAccounts++
 	if r.newAccounts > 100 {
@@ -104,10 +136,16 @@ func (r *importRun) employeeRow(v map[string]string) (string, bool, error) {
 	if err := summarize(r.ctx, r.tx, summary); err != nil {
 		return "", false, err
 	}
-	if _, err := login.Create(r.ctx, r.tx, v["姓名"], importReason, false, r.input.Digest != ""); err != nil {
+	uid, err = login.Create(r.ctx, r.tx, v["姓名"], importReason, false, r.input.Digest != "")
+	if err != nil {
 		return "", false, err
 	}
-	_, binding, err := r.auth.Grant(r.ctx, v["登录标识"], grant, importReason)
+	if automatic {
+		if _, err = r.tx.Exec(r.ctx, `INSERT INTO employee_import_names(name_key,user_id) VALUES(lower($1),$2)`, v["姓名"], uid); err != nil {
+			return "", false, err
+		}
+	}
+	_, binding, err := r.auth.Grant(r.ctx, raw, grant, importReason)
 	if err != nil {
 		return "", false, err
 	}
@@ -121,19 +159,33 @@ func (r *importRun) binding(raw, role, department, major string) (string, error)
 	if raw == "" {
 		return "", nil
 	}
-	login, ok := identity.ImportIdentifier(raw)
-	if !ok {
-		return "", rejected("请用员工登录标识关联，不能只填姓名。")
+	var uid string
+	if login, ok := identity.ImportIdentifier(raw); ok {
+		var disabled bool
+		var err error
+		uid, _, disabled, err = login.Lookup(r.ctx, r.tx)
+		if err != nil {
+			return "", err
+		}
+		if disabled {
+			return "", rejected("没有找到在用员工，请核对登录标识。")
+		}
 	}
-	uid, _, disabled, err := login.Lookup(r.ctx, r.tx)
-	if err != nil {
-		return "", err
-	}
-	if uid == "" || disabled {
-		return "", rejected("没有找到在用员工，请核对登录标识或先填写「员工」。")
+	if uid == "" {
+		if err := lockEmployeeName(r.ctx, r.tx, raw); err != nil {
+			return "", err
+		}
+		var err error
+		uid, err = identity.EmployeeByName(r.ctx, r.tx, raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", rejected("没有找到唯一在岗员工。请检查姓名是否重名，或改填工号、手机号、邮箱。")
+		}
+		if err != nil {
+			return "", err
+		}
 	}
 	var ids []string
-	err = r.tx.QueryRow(r.ctx, `SELECT ARRAY(SELECT b.id::text FROM edu_entry_bindings b
+	err := r.tx.QueryRow(r.ctx, `SELECT ARRAY(SELECT b.id::text FROM edu_entry_bindings b
 	 JOIN departments d ON d.id=b.department_id LEFT JOIN majors m ON m.id=b.major_id
 	 WHERE b.user_id=$1 AND b.role=$2 AND ($2 IN ('sales','blogger') OR (d.code=$3 AND (b.major_id IS NULL OR m.code=$4))) LIMIT 2 FOR SHARE OF b)`,
 		uid, role, department, major).Scan(&ids)
@@ -142,6 +194,9 @@ func (r *importRun) binding(raw, role, department, major string) (string, error)
 	}
 	if len(ids) != 1 {
 		return "", rejected("未匹配到唯一有效岗位，请核对角色、所属部门与专业范围。")
+	}
+	if err := checkDepartmentBinding(r.ctx, r.tx, r.session, ids[0]); err != nil {
+		return "", err
 	}
 	r.remember(ids[0])
 	return ids[0], nil

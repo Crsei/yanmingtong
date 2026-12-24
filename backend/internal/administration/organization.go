@@ -141,6 +141,23 @@ func (s *Service) create(ctx context.Context, tx pgx.Tx, in newAccount, reason s
 	if err != nil {
 		return err
 	}
+	in.Name, in.Identifier = strings.TrimSpace(in.Name), strings.TrimSpace(in.Identifier)
+	if err = lockEmployeeName(ctx, tx, in.Name); err != nil {
+		return err
+	}
+	if in.Identifier == "" {
+		taken, err := employeeNameTaken(ctx, tx, in.Name, "")
+		if err != nil {
+			return err
+		}
+		if taken {
+			return rejected(duplicateEmployee)
+		}
+		in.Identifier, err = newEmployeeNumber(in.Name)
+		if err != nil {
+			return err
+		}
+	}
 	if err = summarize(ctx, tx, in.Name+" · "+in.scope()); err != nil {
 		return err
 	}
@@ -232,6 +249,10 @@ type renameInput struct {
 
 func (s *Service) rename(ctx context.Context, tx pgx.Tx, in renameInput, reason string) error {
 	if err := in.lock(ctx, tx, "rename"); err != nil {
+		return err
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if err := lockEmployeeName(ctx, tx, in.Name); err != nil {
 		return err
 	}
 	if !validText(in.Name, 128) || in.name == in.Name {

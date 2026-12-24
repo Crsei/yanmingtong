@@ -3,7 +3,9 @@
 package integration_test
 
 import (
+	"archive/zip"
 	"bytes"
+	"encoding/xml"
 	"fmt"
 	"image"
 	"image/png"
@@ -17,6 +19,47 @@ import (
 	"yanmingtong/backend/internal/administration"
 	"yanmingtong/backend/internal/identity"
 )
+
+// Feed the production XLSX parser real rows in a copy of the blank manager template.
+func managerRoster(t *testing.T, workbook []byte, tabs map[int][][]string) []byte {
+	t.Helper()
+	src, err := zip.NewReader(bytes.NewReader(workbook), int64(len(workbook)))
+	must(t, err)
+	var data bytes.Buffer
+	out := zip.NewWriter(&data)
+	for _, part := range src.File {
+		var sheet int
+		if _, err := fmt.Sscanf(part.Name, "xl/worksheets/sheet%d.xml", &sheet); err != nil || tabs[sheet] == nil {
+			must(t, out.Copy(part))
+			continue
+		}
+		r, err := part.Open()
+		must(t, err)
+		raw, err := io.ReadAll(r)
+		must(t, err)
+		must(t, r.Close())
+		var rows bytes.Buffer
+		for i, row := range tabs[sheet] {
+			fmt.Fprintf(&rows, `<row r="%d">`, i+5)
+			for j, cell := range row {
+				if cell == "" {
+					continue
+				}
+				fmt.Fprintf(&rows, `<c r="%c%d" t="inlineStr"><is><t>`, 'A'+j, i+5)
+				must(t, xml.EscapeText(&rows, []byte(cell)))
+				rows.WriteString(`</t></is></c>`)
+			}
+			rows.WriteString(`</row>`)
+		}
+		rows.WriteString(`</sheetData>`)
+		w, err := out.Create(part.Name)
+		must(t, err)
+		_, err = w.Write(bytes.Replace(raw, []byte(`</sheetData>`), rows.Bytes(), 1))
+		must(t, err)
+	}
+	must(t, out.Close())
+	return data.Bytes()
+}
 
 func TestB0SystemImports(t *testing.T) {
 	ctx := t.Context()
@@ -37,7 +80,9 @@ func TestB0SystemImports(t *testing.T) {
 	b.call(t, "POST", "/me/password", map[string]any{"oldPassword": initial, "newPassword": password}, nil, 204)
 	b.login(t, owner, password, "")
 	const route = "/system/imports"
-	provision(t, g, "OTHER", "director").call(t, "POST", route, nil, nil, 403)
+	local := provision(t, g, "OTHER", "director")
+	local.call(t, "POST", route, nil, nil, 415)
+	provision(t, g, "OTHER", "teacher").call(t, "POST", route, nil, nil, 403)
 	b.call(t, "POST", route, nil, map[string]string{"X-CSRF-Token": ""}, 403)
 	b.call(t, "POST", route, map[string]string{"scope": "all"}, nil, 415)
 	read := func(file string) []byte {
@@ -46,7 +91,7 @@ func TestB0SystemImports(t *testing.T) {
 		must(t, err)
 		return data
 	}
-	post := func(workbook []byte, files map[string][]byte, scope, digest string, want int) administration.ImportResult {
+	upload := func(b *browser, workbook []byte, files map[string][]byte, scope, digest string, want int) administration.ImportResult {
 		t.Helper()
 		var data bytes.Buffer
 		w := multipart.NewWriter(&data)
@@ -80,6 +125,10 @@ func TestB0SystemImports(t *testing.T) {
 			return administration.ImportResult{}
 		}
 		return decodeB1[administration.ImportResult](t, reply{resp, body})
+	}
+	post := func(workbook []byte, files map[string][]byte, scope, digest string, want int) administration.ImportResult {
+		t.Helper()
+		return upload(b, workbook, files, scope, digest, want)
 	}
 	sql := func(query string, args ...any) {
 		t.Helper()
@@ -203,4 +252,56 @@ func TestB0SystemImports(t *testing.T) {
 		t.Fatalf("changed original: %+v", conflict.Issues)
 	}
 	sql(`SELECT (SELECT count(*) FROM edu_lesson_imports)=4 AND (SELECT count(*) FROM private_files)=4 AND (SELECT count(*) FROM edu_lesson_facts)=4`)
+	t.Run("unique and duplicate employee names", func(t *testing.T) {
+		blank := read("import")
+		book := func(rows ...[]string) []byte { return managerRoster(t, blank, map[int][][]string{3: rows}) }
+		first := []string{"", "何明", "OTHER", "", "学管"}
+		second := []string{"A-22", "何明", "OTHER", "", "学管"}
+		for _, pairs := range [][][]string{{first, second}, {second, first}, {first, first}} {
+			report := post(book(pairs...), nil, "roster", "", 200)
+			if len(report.Issues) != 1 || report.Issues[0].Row != 6 || !strings.Contains(report.Issues[0].Message, "第 5 行重名") || report.Digest != "" {
+				t.Fatalf("ambiguous worksheet: %+v", report.Issues)
+			}
+		}
+		collision := post(book([]string{"", "示例教务甲", "DEMO-D", "教务专员", "教务"}), nil, "roster", "", 200)
+		if len(collision.Issues) != 1 || !strings.Contains(collision.Issues[0].Message, "重名") || collision.Digest != "" {
+			t.Fatal("implicit name claimed an existing explicit account")
+		}
+		localBook := managerRoster(t, blank, map[int][][]string{3: {first, {"", "赵青", "OTHER", "", "课任老师", "", "论文"}}, 4: {{"O-01", "本部学员", "OTHER", "", "何明"}}, 5: {{"O-L01", "2026-11-03", "OTHER", "O-01", "本部学员", "赵青", "论文指导", "论文", "", "", "47", "", "", "", "https://example.org/local"}}})
+		plan := upload(local.browser, localBook, nil, "all", "", 200)
+		if plan.Created != 4 || plan.Digest == "" {
+			t.Fatalf("director's name-only roster preview: %+v", plan.Issues)
+		}
+		sql(`SELECT NOT EXISTS(SELECT FROM users WHERE display_name IN ('何明','赵青'))`)
+		result := upload(local.browser, localBook, nil, "all", plan.Digest, 200)
+		if result.Created != 4 || result.BatchID == "" {
+			t.Fatalf("director roster commit: %+v", result.Issues)
+		}
+		sql(`SELECT count(*)=1 FROM edu_lesson_facts l JOIN acq_students s ON s.id=l.student_id JOIN users t ON t.id=l.teacher_id
+		 JOIN edu_plan_scope p ON p.student_id=s.id JOIN users a ON a.id=p.advisor_id
+		 WHERE s.student_code='O-01' AND a.display_name='何明' AND t.display_name='赵青' AND l.entry_binding_id=$1`, local.grant)
+		if replay := upload(local.browser, localBook, nil, "all", "", 200); replay.Skipped != 4 || replay.Digest != "" {
+			t.Fatal("reimport must not generate extra accounts or lessons")
+		}
+		upload(local.browser, sample, nil, "all", "", 403)
+		upload(local.browser, book([]string{"BANK", "审核", "OTHER", "", "财务"}), nil, "roster", "", 403)
+		upload(local.browser, managerRoster(t, blank, map[int][][]string{4: {{"O-02", "越界关联", "OTHER", "", "", "DEMO-S02"}}}), nil, "roster", "", 403)
+		sql(`SELECT NOT EXISTS(SELECT FROM acq_students WHERE student_code='O-02')`)
+		var uid, number string
+		must(t, db.QueryRow(ctx, `SELECT u.id::text,i.normalized FROM users u JOIN login_identifiers i ON i.user_id=u.id WHERE u.display_name='何明'`).Scan(&uid, &number))
+		pw := nonce(t)
+		accountCmd(t, pw+"\n", "reset", "--identifier", number)
+		newBrowser(t, g).login(t, account{UserID: uid, Identifier: "  何明 "}, pw, "")
+		unique := post(book(second), nil, "roster", "", 200)
+		if unique.Digest == "" || len(unique.Rows) != 1 || !unique.Rows[0].DuplicateName {
+			t.Fatal("explicit alternative identifier must warn about name collision")
+		}
+		post(book(second), nil, "roster", unique.Digest, 200)
+		newBrowser(t, g).call(t, "POST", "/sessions", map[string]string{"identifier": "何明", "password": pw}, nil, 401)
+		newBrowser(t, g).login(t, account{UserID: uid, Identifier: number}, pw, "")
+		ambiguous := post(managerRoster(t, blank, map[int][][]string{4: {{"O-03", "重名关联", "OTHER", "", "何明"}}}), nil, "roster", "", 200)
+		if len(ambiguous.Issues) != 1 || ambiguous.Issues[0].Field != "学管登录标识" || !strings.Contains(ambiguous.Issues[0].Message, "重名") {
+			t.Fatal("ambiguous employee was assigned")
+		}
+	})
 }

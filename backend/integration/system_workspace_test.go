@@ -24,6 +24,7 @@ func TestB0SystemWorkspace(t *testing.T) {
 		UserID, BindingID, DepartmentID, Role, DisplayName            string
 		CSRFToken, ExpiresAt, PreviewAdminBindingID, PreviewStudentID string
 		SystemAdmin, SystemPreview, RoleOnly                          bool
+		DepartmentAdmin, DepartmentPreview                            bool
 	}
 	ctx := t.Context()
 	db := pilotDatabase(t)
@@ -49,6 +50,9 @@ func TestB0SystemWorkspace(t *testing.T) {
 		return v
 	}
 	root := me()
+	if !root.SystemAdmin || root.DepartmentAdmin || root.DepartmentPreview {
+		t.Fatal("the global appointment must not double as department administration")
+	}
 	list := func() []identity.SystemDepartment {
 		t.Helper()
 		return decodeB1[[]identity.SystemDepartment](t, b.call(t, "GET", directory, nil, nil, 200))
@@ -124,7 +128,7 @@ func TestB0SystemWorkspace(t *testing.T) {
 		if v.ExpiresAt != previous.ExpiresAt || v.CSRFToken == "" || v.CSRFToken == previous.CSRFToken {
 			t.Fatal("switch must rotate the cookie and CSRF proof without extending login lifetime")
 		}
-		if v.PreviewStudentID != target["studentId"] || target != nil && (v.SystemAdmin || !v.SystemPreview || v.PreviewAdminBindingID != root.BindingID || v.DepartmentID != target["departmentId"] || v.Role != target["role"] || v.RoleOnly != (target["bindingId"] == "" && target["studentId"] == "")) {
+		if v.DepartmentAdmin || v.DepartmentPreview || v.PreviewStudentID != target["studentId"] || target != nil && (v.SystemAdmin || !v.SystemPreview || v.PreviewAdminBindingID != root.BindingID || v.DepartmentID != target["departmentId"] || v.Role != target["role"] || v.RoleOnly != (target["bindingId"] == "" && target["studentId"] == "")) {
 			t.Fatal("wrong scope after preview switch")
 		}
 		return v
@@ -251,8 +255,12 @@ func TestB0SystemWorkspace(t *testing.T) {
 	b.call(t, "GET", "/teaching/me/overview", nil, nil, 401)
 	b.login(t, owner, password, "")
 	rotate(fields{"departmentId": root.DepartmentID, "role": "director"})
+	direct := newBrowser(t, g)
+	direct.login(t, owner, password, "")
 	_, err = db.Exec(ctx, `DELETE FROM system_administrators`)
 	must(t, err)
 	b.call(t, "DELETE", directory, nil, nil, 401)
 	b.call(t, "GET", "/me", nil, nil, 401)
+	direct.call(t, "GET", "/me", nil, nil, 401)
+	direct.call(t, "GET", directory, nil, nil, 401)
 }

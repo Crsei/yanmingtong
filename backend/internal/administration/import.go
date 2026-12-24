@@ -26,11 +26,12 @@ type ImportInput struct {
 }
 
 type importChange struct {
-	Sheet      string `json:"sheet"`
-	Row        int    `json:"row"`
-	Summary    string `json:"summary"`
-	Skipped    bool   `json:"skipped"`
-	Attendance string `json:"attendance,omitempty"`
+	Sheet         string `json:"sheet"`
+	Row           int    `json:"row"`
+	Summary       string `json:"summary"`
+	Skipped       bool   `json:"skipped"`
+	Attendance    string `json:"attendance,omitempty"`
+	DuplicateName bool   `json:"duplicateName,omitempty"`
 }
 
 type ImportResult struct {
@@ -44,13 +45,13 @@ type ImportResult struct {
 	BatchID           string         `json:"batchId,omitempty"`
 }
 
-const importReason = "超级管理员批量导入"
+const importReason = "管理台批量导入"
 
 type importRun struct {
 	*Service
 	ctx         context.Context
 	tx          pgx.Tx
-	actor       core.Actor
+	session     identity.Session
 	objects     *files.Service
 	input       ImportInput
 	uploads     []files.ImportFile
@@ -58,10 +59,11 @@ type importRun struct {
 	newAccounts int
 	// Bind existing assignments to the preview, but never compare the random
 	// UUIDs generated for brand new rows in a rollback-only transaction.
-	resolved   []string
-	created    map[string]bool
-	field      string
-	attendance string
+	resolved      []string
+	created       map[string]bool
+	field         string
+	attendance    string
+	duplicateName bool
 }
 
 func (r *importRun) remember(ids ...string) {
@@ -90,7 +92,7 @@ func (r *importRun) receipt(session identity.Session, expires int64, plan string
 func (s *Service) Import(ctx context.Context, session identity.Session, objects *files.Service, input ImportInput) (ImportResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	r := &importRun{Service: s, actor: session.Actor, objects: objects, input: input, created: map[string]bool{}, checksums: make(map[string][32]byte, len(input.Attachments))}
+	r := &importRun{Service: s, session: session, objects: objects, input: input, created: map[string]bool{}, checksums: make(map[string][32]byte, len(input.Attachments))}
 	for name, data := range input.Attachments {
 		r.checksums[name] = sha256.Sum256(data)
 	}
@@ -122,7 +124,7 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 		defer stop()
 		_ = tx.Rollback(cleanup)
 	}()
-	if err := s.authorizeCommand(ctx, tx, session); err != nil {
+	if err := s.auth.AuthorizeSystem(ctx, tx, session); err != nil {
 		return ImportResult{}, err
 	}
 	var available bool
@@ -139,9 +141,21 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 	r.ctx = files.WithSystemAuthorization(core.WithTransaction(ctx, s.pool, tx), func(ctx context.Context, tx pgx.Tx) error {
 		return s.auth.AuthorizeSystem(ctx, tx, session)
 	})
+	if session.DepartmentAdmin {
+		// Validate the whole input before creating accounts or processing attachments.
+		var code string
+		if err := tx.QueryRow(ctx, `SELECT code FROM departments WHERE id=$1 FOR SHARE`, session.Actor.DepartmentID).Scan(&code); err != nil {
+			return ImportResult{}, err
+		}
+		for _, row := range rows {
+			if row.Fields["部门编码"] != code {
+				return ImportResult{}, core.Fail(403, "department_forbidden", fmt.Sprintf("「%s」第 %d 行不是本部门数据。仅可导入部门 %s 的数据。", row.Sheet, row.Line, code))
+			}
+		}
+	}
 	result := ImportResult{Rows: make([]importChange, 0, len(rows)), Issues: []batch.Issue{}}
 	for _, row := range rows {
-		r.field, r.attendance = "", ""
+		r.field, r.attendance, r.duplicateName = "", "", false
 		summary, skipped, err := r.apply(row)
 		if err != nil {
 			p := problem(err)
@@ -150,7 +164,7 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 			}
 			return ImportResult{Rows: []importChange{}, Issues: []batch.Issue{{Sheet: row.Sheet, Row: row.Line, Field: r.field, Message: p.Message}}}, nil
 		}
-		result.Rows = append(result.Rows, importChange{row.Sheet, row.Line, summary, skipped, r.attendance})
+		result.Rows = append(result.Rows, importChange{Sheet: row.Sheet, Row: row.Line, Summary: summary, Skipped: skipped, Attendance: r.attendance, DuplicateName: r.duplicateName})
 		if r.attendance == "pending" {
 			result.PendingAttendance++
 		}

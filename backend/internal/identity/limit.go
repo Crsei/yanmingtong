@@ -39,9 +39,10 @@ func bucket(scope, key string) []byte {
 }
 
 type attempt struct {
-	credentials idstore.LookupCredentialsRow
-	address     idstore.RefundAttemptParams
-	principal   idstore.RefundAttemptParams
+	credentials  idstore.LookupCredentialsRow
+	employeeName string
+	address      idstore.RefundAttemptParams
+	principal    idstore.RefundAttemptParams
 }
 
 func (a attempt) refund(ctx context.Context, q *idstore.Queries) error {
@@ -96,6 +97,23 @@ func (s *Service) reserve(ctx context.Context, raw, remote, userID string) (atte
 			return a, err
 		}
 	}
+	// Registered identifiers always win. Never try a second person's password.
+	if userID == "" && a.credentials.UserID == "" {
+		uid, lookupErr := EmployeeByName(ctx, tx, raw)
+		if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
+			return a, lookupErr
+		}
+		if uid != "" {
+			hash, lookupErr := q.AccountPassword(ctx, uid)
+			if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
+				return a, lookupErr
+			}
+			if lookupErr == nil {
+				a.employeeName = raw
+				a.credentials = idstore.LookupCredentialsRow{UserID: uid, PasswordHash: hash}
+			}
+		}
+	}
 	switch {
 	case a.credentials.UserID != "":
 		a.principal.Bucket = bucket("account", a.credentials.UserID)
@@ -118,4 +136,6 @@ func (s *Service) reserve(ctx context.Context, raw, remote, userID string) (atte
 	return a, nil
 }
 
-func throttled() error { return core.Fail(429, "rate_limited", "密码验证尝试过多，请稍后重试") }
+func throttled() error {
+	return core.Fail(429, "rate_limited", "密码验证尝试过多，请稍后重试")
+}

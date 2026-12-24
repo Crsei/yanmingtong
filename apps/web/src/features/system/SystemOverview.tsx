@@ -34,11 +34,11 @@ export default function SystemOverview({ session }: { session: Session }) {
   }, [session, department, revision]);
 
   // Keep the selector usable during a switch, but never label old totals with a new department.
-  const current = department === view?.department ? view : undefined;
+  const current = session.departmentAdmin || department === view?.department ? view : undefined;
   const retry = () => { setError(undefined); setView(undefined); refresh(n => n + 1); };
-  return <section className={styles.overview} aria-label="系统概览">
+  return <section className={styles.overview} aria-label={session.departmentAdmin ? '部门概览' : '系统概览'}>
     <div className={styles.toolbar}>
-      {view && <label>查看部门<select value={department} onChange={event => {
+      {session.departmentAdmin ? <strong>{session.departmentName} · {view?.department}</strong> : view && <label>查看部门<select value={department} onChange={event => {
         setError(undefined);
         select(event.target.value);
       }}>
@@ -52,7 +52,7 @@ export default function SystemOverview({ session }: { session: Session }) {
       <dl className={styles.metrics} aria-label="业务汇总">
         {metrics.map(([field, title]) => <div key={field}><dt>{title}</dt><dd>{current[field].toLocaleString('zh-CN')}</dd></div>)}
       </dl>
-      {!department && <div className={styles.panel}>
+      {!current.department && <div className={styles.panel}>
         <h2>各部门人数</h2>
         <p>跨部门任职的员工在各部门分别统计，全局只计一次。含待首次改密的员工，不含系统管理员和演示账号。学生按档案统计，无需开通账号。</p>
         <table className={styles.headcounts} aria-label="各部门人数">
@@ -75,7 +75,7 @@ export default function SystemOverview({ session }: { session: Session }) {
           </table>
         </div>}
       </div>
-      {department && <div className={styles.panel}>
+      {current.department && <div className={styles.panel}>
         <h2>教务统计规则</h2>
         <p>{current.academicPolicy ? '已发布。可在「业务规则」中查看版本和统计口径。' : '尚未发布。请在「业务规则」选择该部门并发布已批准的教务统计规则，再查看服务质量。'}</p>
       </div>}

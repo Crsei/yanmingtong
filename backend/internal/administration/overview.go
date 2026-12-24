@@ -38,12 +38,15 @@ type Overview struct {
 // totals. Student records belong to one department and do not need a login.
 const overviewQuery = `WITH staff AS (
 	SELECT department_id,count(DISTINCT user_id) AS employees FROM system_workspace_targets
-	WHERE role NOT IN ('student','guest') GROUP BY GROUPING SETS ((department_id),())
+	WHERE role NOT IN ('student','guest') AND ($2='' OR department_id=nullif($2,'')::uuid)
+	GROUP BY GROUPING SETS ((department_id),())
 ), units AS (
 	SELECT d.id,d.code,d.name,coalesce(e.employees,0) AS employees,coalesce(s.students,0) AS students,
 		EXISTS (SELECT FROM edu_policies p WHERE p.department_id=d.id) AS policy
 	FROM departments d LEFT JOIN staff e ON e.department_id=d.id
-	LEFT JOIN (SELECT department_id,count(*) AS students FROM acq_students GROUP BY department_id) s ON s.department_id=d.id
+	LEFT JOIN (SELECT department_id,count(*) AS students FROM acq_students
+		WHERE $2='' OR department_id=nullif($2,'')::uuid GROUP BY department_id) s ON s.department_id=d.id
+	WHERE $2='' OR d.id=nullif($2,'')::uuid
 ), scope AS (
 	SELECT id,code,employees,students,policy FROM units WHERE code=$1
 	UNION ALL
@@ -70,11 +73,15 @@ FROM scope d CROSS JOIN LATERAL (
 func (s *Service) Overview(ctx context.Context, session identity.Session, department string) (Overview, error) {
 	var v Overview
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.authorizeCommand(ctx, tx, session); err != nil {
+		if err := s.auth.AuthorizeSystem(ctx, tx, session); err != nil {
+			return err
+		}
+		scope, err := readDepartment(ctx, tx, session, department)
+		if err != nil {
 			return err
 		}
 		var id string
-		err := tx.QueryRow(ctx, overviewQuery, department).Scan(
+		err = tx.QueryRow(ctx, overviewQuery, scope.code, scope.id).Scan(
 			&id, &v.Department, &v.Departments, &v.Employees, &v.Students, &v.AcademicPolicy,
 			&v.Leads, &v.Deliveries, &v.OpenIssues, &v.Contracts, &v.Balances)
 		if errors.Is(err, pgx.ErrNoRows) {

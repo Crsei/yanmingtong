@@ -4,6 +4,7 @@ import { DownloadFile } from '../../ui/Business';
 import { Empty, Loading } from '../../ui/Feedback';
 import { stateLabel } from '../finance/shared';
 import { ExternalLink, kindName } from '../teaching/common';
+import StudentLogin from '../teaching/StudentLogin';
 import EntryEditor, { type AdminRequest, type Entry, type Lesson, type Plan, type Unit } from './EntryEditor';
 import styles from './DirectEntry.module.css';
 
@@ -203,6 +204,7 @@ function Department({ request, unit }: { request: AdminRequest; unit: Unit }) {
         <Records<Student> revision={revision} request={request} route={`admin/students?department=${unit.code}&studentId=${detail.id}`}>{([student]) =>
           student ? <>
             <StudentRow student={student} unit={unit} edit={edit} />
+            <StudentLogin key={student.id} id={student.id} />
             <StudentBalances student={student} />
           </> : <Empty title="找不到该生的档案">请返回学生档案重新选择。</Empty>
         }</Records>

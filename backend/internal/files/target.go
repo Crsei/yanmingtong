@@ -29,8 +29,10 @@ func getTarget(ctx context.Context, tx pgx.Tx, a core.Actor, fileID uuid.UUID) (
 			 AND (purpose<>'contract_original' OR $3::text IN ('sales','finance')))
 			OR (purpose='lesson_evidence' AND (
 				(requested_department_id=$2 AND $3::text IN ('teacher','academic','advisor','finance'))
-				OR ($3::text='director' AND EXISTS (
-					SELECT FROM file_upload_keys WHERE id=$1 AND user_id=$4 AND binding_id=$5
+				OR ($3::text='director' AND (
+					EXISTS (SELECT FROM file_upload_keys WHERE id=$1 AND user_id=$4 AND binding_id=$5)
+					OR EXISTS (SELECT FROM edu_recorded_lessons l WHERE l.student_id=workflow_resource_id
+						AND $1 IN (l.proof_file_id,l.attendance_file_id))
 				))
 			))
 		)`, fileID, a.DepartmentID, a.Role, a.UserID, a.BindingID).Scan(&t.purpose, &t.leadID, &t.resourceID, &t.departmentID)
@@ -56,17 +58,18 @@ func checkSystem(ctx context.Context, tx pgx.Tx, a core.Actor) error {
 	return check(ctx, tx)
 }
 
-// Keep the caller's own grant and the student's department fixed until commit.
-// Only the file's department moves across scopes, never the actor's identity.
+// AuthorizeSystem pins the exact owner in this transaction. Only the global
+// owner may select a student outside the binding's own department.
 func lockLessonEvidence(ctx context.Context, tx pgx.Tx, a core.Actor, t uploadTarget) error {
 	if err := checkSystem(ctx, tx, a); err != nil {
 		return err
 	}
 	var binding string
-	err := tx.QueryRow(ctx, `SELECT set_config('ymt.system_binding',admin.binding_id::text,true)
-		FROM system_administrators admin CROSS JOIN acq_students s
-		WHERE admin.binding_id=$1 AND s.id=$2 AND s.department_id=$3
-		FOR SHARE OF admin,s`, a.BindingID, t.resourceID, t.departmentID).Scan(&binding)
+	err := tx.QueryRow(ctx, `SELECT o.binding_id::text FROM system_workspace_owners o CROSS JOIN acq_students s
+		WHERE o.binding_id=nullif(current_setting('ymt.system_binding',true),'')::uuid
+		AND o.binding_id=$1 AND o.user_id=$2 AND o.department_id=$3
+		AND s.id=$4 AND s.department_id=$5 AND (o.system_admin OR s.department_id=o.department_id)
+		FOR SHARE OF s`, a.BindingID, a.UserID, a.DepartmentID, t.resourceID, t.departmentID).Scan(&binding)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return notFound()
 	}

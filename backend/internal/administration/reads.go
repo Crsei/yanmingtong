@@ -21,9 +21,9 @@ const unitsQuery = `SELECT json_build_object('id',d.id,'code',d.code,'name',d.na
  'members',(SELECT count(DISTINCT user_id) FROM edu_active_bindings WHERE department_id=d.id),
  'directors',(SELECT string_agg(u.display_name,'、' ORDER BY u.display_name) FROM edu_active_bindings b JOIN users u ON u.id=b.user_id WHERE b.department_id=d.id AND b.role='director'),
  'majors',ARRAY(SELECT json_build_object('code',m.code,'name',m.name) FROM majors m WHERE m.department_id=d.id ORDER BY m.code))
- FROM departments d ORDER BY d.code`
+ FROM departments d WHERE $1='' OR d.id=nullif($1,'')::uuid ORDER BY d.code`
 
-const peopleQuery = `WITH page AS (
+const peopleQuery = `WITH scope AS (SELECT nullif($5,'')::uuid department_id,nullif($6,'')::uuid actor_id), page AS (
  SELECT u.id,u.display_name,u.version,u.disabled_at,u.must_change_password,u.created_at FROM users u
  WHERE ($1='' OR strpos(lower(u.display_name),lower($1))>0 OR u.id::text=$1 OR EXISTS(
  SELECT 1 FROM login_identifiers i WHERE i.user_id=u.id AND strpos(lower(i.normalized),lower($1))>0))
@@ -31,16 +31,20 @@ const peopleQuery = `WITH page AS (
  WHERE b.user_id=u.id AND ($2='' OR d.code=$2) AND ($3='' OR b.role=$3) AND (b.valid_until IS NULL OR b.valid_until>statement_timestamp())))
  ORDER BY u.created_at DESC,u.id LIMIT 31 OFFSET $4)
  SELECT json_build_object('id',p.id,'name',p.display_name,'version',p.version,'disabled',p.disabled_at IS NOT NULL,'temporary',p.must_change_password,
+ 'duplicateName',EXISTS(SELECT FROM users other WHERE other.id<>p.id AND lower(btrim(other.display_name))=lower(btrim(p.display_name))),
+ 'readOnly',scope.department_id IS NOT NULL AND NOT (` + manageableAccount + `),
  'identifiers',ARRAY(SELECT normalized FROM login_identifiers WHERE user_id=p.id ORDER BY namespace,normalized),
  'preview',EXISTS(SELECT FROM preview_grants g JOIN role_bindings b ON b.id=g.admin_binding_id WHERE b.user_id=p.id),
  'systemAdmin',EXISTS(SELECT FROM system_administrators a JOIN role_bindings b ON b.id=a.binding_id WHERE b.user_id=p.id),
- 'payees',ARRAY(SELECT json_build_object('department',d.code,'kind',f.kind) FROM fin_payees f JOIN departments d ON d.id=f.department_id WHERE f.user_id=p.id ORDER BY d.code,f.kind),
+ 'payees',ARRAY(SELECT json_build_object('department',d.code,'kind',f.kind) FROM fin_payees f JOIN departments d ON d.id=f.department_id
+ WHERE f.user_id=p.id AND (scope.department_id IS NULL OR f.department_id=scope.department_id) ORDER BY d.code,f.kind),
  'bindings',ARRAY(SELECT json_build_object('id',b.id,'role',b.role,'title',b.title,'department',d.code,'departmentName',d.name,'major',m.name,
  'from',b.valid_from,'until',b.valid_until,'state',CASE WHEN b.valid_until<=statement_timestamp() THEN 'expired' WHEN b.valid_from>statement_timestamp() THEN 'planned' ELSE 'current' END,
  'qualifications',ARRAY(SELECT json_build_object('kind',kind,'revision',revision,'enabled',enabled) FROM edu_teacher_eligibility WHERE binding_id=b.id ORDER BY kind),
  'advisorAccess',ARRAY(SELECT json_build_object('capability',capability,'revision',revision,'enabled',enabled) FROM edu_advisor_access WHERE binding_id=b.id ORDER BY capability))
  FROM role_bindings b JOIN departments d ON d.id=b.department_id LEFT JOIN majors m ON m.id=b.major_id WHERE b.user_id=p.id
- ORDER BY b.valid_until DESC NULLS FIRST,d.code,b.role,b.valid_from DESC)) FROM page p ORDER BY p.created_at DESC,p.id`
+ AND (scope.department_id IS NULL OR b.department_id=scope.department_id)
+ ORDER BY b.valid_until DESC NULLS FIRST,d.code,b.role,b.valid_from DESC)) FROM page p CROSS JOIN scope ORDER BY p.created_at DESC,p.id`
 
 // Keep the previous and current approved policy versions available. Source
 // money never passes through a JavaScript floating point conversion.
@@ -60,6 +64,13 @@ const auditQuery = `WITH page AS (
  WHERE ($1='' OR strpos(lower(concat_ws(' ',l.action,l.object_id,l.actor_id,l.binding_id,l.operator_name,l.change_summary,l.reason,u.display_name,d.name,l.database_actor)),lower($1))>0)
  AND ($2='' OR starts_with(l.action,$2)) AND ($3::bigint=0 OR l.id<$3)
  AND ($4::timestamptz IS NULL OR l.created_at>=$4) AND ($5::timestamptz IS NULL OR l.created_at<$5)
+ AND ($6='' OR (b.department_id=nullif($6,'')::uuid
+ AND NOT EXISTS(SELECT FROM system_administrators a WHERE a.binding_id=b.id)
+ AND NOT EXISTS(SELECT FROM preview_grants g WHERE g.admin_binding_id=b.id)
+ AND l.action NOT IN ('session.preview','finance.view_dividend','finance.view_dividends')
+ AND CASE WHEN l.action='session.switch' THEN EXISTS(SELECT FROM role_bindings r WHERE r.id=l.object_id::uuid AND r.department_id=b.department_id)
+ WHEN starts_with(l.action,'file.') THEN EXISTS(SELECT FROM private_files f WHERE f.id=l.object_id::uuid AND f.requested_department_id=b.department_id)
+ ELSE true END))
  ORDER BY l.id DESC LIMIT 31)
  SELECT json_build_object('id',p.id::text,'time',p.created_at,'operator',p.operator_name,'actor',p.display_name,'account',p.actor_id,
  'database',p.database_actor,'role',p.role,'department',p.department,'binding',p.binding_id,'action',p.action,'type',p.object_type,
@@ -81,18 +92,26 @@ func (s *Service) Read(ctx context.Context, session identity.Session, view strin
 		if err := s.auth.AuthorizeSystem(ctx, tx, session); err != nil {
 			return err
 		}
-		var err error
+		scope, err := readDepartment(ctx, tx, session, q.Get("department"))
+		if err != nil {
+			return err
+		}
 		switch view {
-		case "financeAccess":
-			items, err = financeAccessRows(ctx, tx, q)
-		case "offers", "offerResources":
-			items, err = offerRows(ctx, tx, view, q)
+		case "financeAccess", "offers", "offerResources":
+			if !session.SystemAdmin {
+				return outsideDepartment()
+			}
+			if view == "financeAccess" {
+				items, err = financeAccessRows(ctx, tx, q)
+			} else {
+				items, err = offerRows(ctx, tx, view, q)
+			}
 		case "entryStaff", "students":
-			items, err = registrationRows(ctx, tx, view, q)
+			items, err = registrationRows(ctx, tx, view, q, scope)
 		case "lessons":
-			items, err = lessonRows(ctx, tx, q)
+			items, err = lessonRows(ctx, tx, q, scope.code)
 		default:
-			items, err = read(ctx, tx, view, q)
+			items, err = read(ctx, tx, view, q, scope)
 		}
 		return err
 	})
@@ -106,8 +125,8 @@ type querier interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }
 
-func read(ctx context.Context, db querier, view string, q url.Values) ([]json.RawMessage, error) {
-	keyword, dept := strings.TrimSpace(q.Get("q")), q.Get("department")
+func read(ctx context.Context, db querier, view string, q url.Values, scope departmentFilter) ([]json.RawMessage, error) {
+	keyword, dept := strings.TrimSpace(q.Get("q")), scope.code
 	if len(keyword) > 512 || len(dept) > 48 || len(q.Get("action")) > 80 {
 		return nil, rejected("查询条件过长")
 	}
@@ -115,13 +134,15 @@ func read(ctx context.Context, db querier, view string, q url.Values) ([]json.Ra
 	var args []any
 	switch view {
 	case "units":
-		sql = unitsQuery
+		sql, args = unitsQuery, []any{scope.id}
+	case "nameCheck":
+		sql, args = `SELECT json_build_object('taken',(`+employeeNameTakenQuery+`))`, []any{keyword, ""}
 	case "people":
 		offset, err := strconv.ParseInt(q.Get("offset"), 10, 32)
 		if offset < 0 || (q.Get("offset") != "" && err != nil) {
 			return nil, rejected("页码不正确")
 		}
-		sql, args = peopleQuery, []any{keyword, dept, q.Get("role"), offset}
+		sql, args = peopleQuery, []any{keyword, dept, q.Get("role"), offset, scope.id, scope.actor}
 	case "rules":
 		sql, args = rulesQuery, []any{dept, finance.LessonTracks()}
 	case "audit":
@@ -143,7 +164,7 @@ func read(ctx context.Context, db querier, view string, q url.Values) ([]json.Ra
 		if dates[0] != nil && dates[1] != nil && !dates[0].Before(*dates[1]) {
 			return nil, rejected("开始日期不得晚于结束日期")
 		}
-		sql, args = auditQuery, []any{keyword, q.Get("action"), cursor, dates[0], dates[1]}
+		sql, args = auditQuery, []any{keyword, q.Get("action"), cursor, dates[0], dates[1], scope.id}
 	default:
 		return nil, core.Fail(http.StatusNotFound, "not_found", "没有此管理视图。")
 	}

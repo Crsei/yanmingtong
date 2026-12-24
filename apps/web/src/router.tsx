@@ -107,7 +107,7 @@ function ProtectedWorkspace({ area = 'business' }: { area?: 'business' | 'passwo
   if (auth.session.mustChangePassword && area !== 'password') return <Replace to="/password" />;
   if (area === 'system' || area === 'directory') {
     if (area === 'system' && auth.session.systemPreview) return <Replace to="/system/workspace" />;
-    if (!auth.session.systemAdmin && !auth.session.systemPreview) return <Replace to="/home" />;
+    if (!auth.session.systemAdmin && !auth.session.departmentAdmin && !auth.session.systemPreview) return <Replace to="/home" />;
     const View = area === 'system' ? SystemAdmin : GlobalWorkspace;
     return <>
       {verifying && <main className="standalone"><Loading>正在核对管理权限…</Loading></main>}
@@ -129,7 +129,7 @@ function ProtectedWorkspace({ area = 'business' }: { area?: 'business' | 'passwo
       </div>
     </>;
   }
-  if (path === '/preview' && (auth.session.systemAdmin || auth.session.systemPreview)) return <Replace to="/system/workspace" />;
+  if (path === '/preview' && (auth.session.systemAdmin || auth.session.departmentAdmin || auth.session.systemPreview)) return <Replace to="/system/workspace" />;
   if (path === '/preview' && (!PreviewConsole || !owner)) return <Replace to="/home" />;
   if (PreviewConsole && !auth.session.systemPreview && owner === auth.session.bindingId && path !== '/preview') return <Replace to="/preview" />;
   return <>

@@ -51,8 +51,7 @@ SELECT b.id::text AS binding_id, b.department_id::text AS department_id, d.name 
        COALESCE(m.name,'')::text AS major_name, COALESCE(m.code,'')::text AS major_code,
        EXISTS (SELECT FROM employee_work_bindings e WHERE e.id=b.id) AS work_identity,
        EXISTS (SELECT FROM work_identity_preferences p WHERE p.user_id=b.user_id AND p.binding_id=b.id) AS preferred,
-       EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id = b.id) AS preview_admin,
-       EXISTS (SELECT FROM system_administrators a WHERE a.binding_id = b.id) AS system_admin
+       EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id = b.id) AS preview_admin
 FROM role_bindings b JOIN departments d ON d.id = b.department_id
 LEFT JOIN majors m ON m.id=b.major_id AND m.department_id=b.department_id
 WHERE b.user_id = sqlc.arg(user_id)::text::uuid
@@ -67,29 +66,32 @@ WHERE work_identity_preferences.binding_id<>EXCLUDED.binding_id;
 
 -- name: RotateWorkIdentity :one
 UPDATE sessions s SET token_hash=sqlc.arg(new_hash)::bytea, binding_id=target.id,
+    department_admin=EXISTS (SELECT FROM system_workspace_owners o WHERE o.binding_id=target.id AND NOT o.system_admin),
     expires_at=LEAST(s.expires_at,target.valid_until)
 FROM employee_work_bindings target
 WHERE s.token_hash=sqlc.arg(old_hash)::bytea AND s.expires_at>statement_timestamp()
   AND s.user_id=sqlc.arg(user_id)::text::uuid AND s.binding_id=sqlc.arg(current_id)::text::uuid
-  AND s.preview_admin_binding_id IS NULL AND s.system_preview_owner_id IS NULL
+  AND s.preview_admin_binding_id IS NULL AND s.system_preview_owner_id IS NULL AND s.system_login_binding_id IS NULL
   AND EXISTS (SELECT FROM employee_work_bindings owner WHERE owner.id=s.binding_id AND owner.user_id=s.user_id)
   AND target.id=sqlc.arg(target_id)::text::uuid AND target.user_id=s.user_id AND target.id<>s.binding_id
 RETURNING s.expires_at;
 
 -- name: IssueSession :one
-INSERT INTO sessions(token_hash, user_id, binding_id, expires_at)
-SELECT sqlc.arg(token_hash)::bytea, b.user_id, b.id, LEAST(statement_timestamp() + interval '8 hours', b.valid_until)
-FROM role_bindings b WHERE b.id = sqlc.arg(binding_id)::text::uuid
+INSERT INTO sessions(token_hash, user_id, binding_id, expires_at, system_login_binding_id, department_admin)
+SELECT sqlc.arg(token_hash)::bytea, b.user_id, b.id, LEAST(statement_timestamp() + interval '8 hours', b.valid_until),
+       CASE WHEN o.system_admin THEN b.id END, COALESCE(NOT o.system_admin,false)
+FROM role_bindings b LEFT JOIN system_workspace_owners o ON o.binding_id=b.id
+WHERE b.id = sqlc.arg(binding_id)::text::uuid
 AND b.user_id = sqlc.arg(user_id)::text::uuid AND b.valid_from <= statement_timestamp()
 AND (b.valid_until IS NULL OR b.valid_until > statement_timestamp())
-RETURNING id::text AS session_id, expires_at;
+RETURNING id::text AS session_id, expires_at, (system_login_binding_id IS NOT NULL)::boolean AS system_admin, department_admin;
 
 -- name: FindSession :one
 SELECT s.user_id::text AS user_id, s.binding_id::text AS binding_id, b.department_id::text AS department_id,
        b.role, u.display_name, d.name AS department_name, s.expires_at, u.must_change_password,
        COALESCE(m.name,'')::text AS major_name, COALESCE(m.code,'')::text AS major_code,
        EXISTS (SELECT FROM employee_work_bindings e WHERE e.user_id=b.user_id AND e.id<>b.id) AS other_work_identity,
-       EXISTS (SELECT FROM system_administrators a WHERE a.binding_id = b.id) AS system_admin,
+       (s.system_login_binding_id IS NOT NULL)::boolean AS system_admin, s.department_admin,
        (s.system_preview_owner_id IS NOT NULL)::boolean AS system_preview,
        (s.system_preview_owner_id IS NOT NULL AND s.system_target_binding_id IS NULL AND s.system_student_id IS NULL)::boolean AS role_only,
        COALESCE(s.system_student_id::text,'')::text AS workspace_student_id,
@@ -109,6 +111,9 @@ LEFT JOIN majors m ON m.department_id=b.department_id AND m.id=b.major_id
 LEFT JOIN system_workspace_sessions w ON w.token_hash = s.token_hash
 WHERE s.token_hash = $1 AND s.expires_at > statement_timestamp() AND u.disabled_at IS NULL
 AND (s.system_preview_owner_id IS NULL OR w.token_hash IS NOT NULL)
+AND ((s.system_login_binding_id IS NULL AND NOT s.department_admin)
+     OR EXISTS (SELECT FROM system_workspace_owners o WHERE o.binding_id=b.id AND o.system_admin=(s.system_login_binding_id IS NOT NULL))
+     OR EXISTS (SELECT FROM preview_grants g WHERE g.admin_binding_id=b.id))
 AND b.valid_from <= statement_timestamp() AND (b.valid_until IS NULL OR b.valid_until > statement_timestamp())
 AND (s.preview_admin_binding_id IS NULL OR EXISTS (
     SELECT FROM preview_targets t WHERE t.admin_binding_id=s.preview_admin_binding_id AND t.binding_id=s.binding_id
@@ -130,6 +135,7 @@ FOR SHARE;
 -- name: RotatePreview :one
 UPDATE sessions s SET token_hash=sqlc.arg(new_hash)::bytea, user_id=t.user_id,
     binding_id=t.binding_id, preview_admin_binding_id=t.admin_binding_id,
+    department_admin=false, system_login_binding_id=NULL,
     expires_at=LEAST(s.expires_at,t.valid_until)
 FROM preview_targets t
 WHERE s.token_hash=sqlc.arg(old_hash)::bytea AND s.expires_at > statement_timestamp()

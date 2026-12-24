@@ -20,7 +20,7 @@ const entryStaffQuery = `SELECT json_build_object('id',b.id,'name',u.display_nam
  'identifier',coalesce((SELECT normalized FROM login_identifiers WHERE user_id=b.user_id ORDER BY namespace='employee' DESC,namespace,normalized LIMIT 1),''),
  'department',d.code,'departmentName',d.name,'role',b.role,'major',coalesce(m.code,''),
  'qualifications',ARRAY(SELECT kind FROM edu_teacher_eligibility WHERE binding_id=b.id AND enabled ORDER BY kind))
- FROM departments scope JOIN edu_entry_bindings b ON b.department_id=scope.id OR b.role IN ('sales','blogger')
+ FROM departments scope JOIN edu_entry_bindings b ON b.department_id=scope.id OR (NOT $2 AND b.role IN ('sales','blogger'))
  JOIN departments d ON d.id=b.department_id JOIN users u ON u.id=b.user_id LEFT JOIN majors m ON m.id=b.major_id
  WHERE scope.code=$1 ORDER BY b.role,d.code,u.display_name,b.id`
 
@@ -33,8 +33,8 @@ const registrationQuery = `WITH page AS (
  OR strpos(lower(s.student_code),lower($2))>0 OR s.id::text=lower($2))
  ORDER BY s.created_at DESC,s.id LIMIT 31 OFFSET $3)
  SELECT jsonb_strip_nulls(jsonb_build_object('id',s.id,'name',s.customer_name,'code',s.student_code,'department',$1::text,
- 'salesId',coalesce(s.sales_binding_id,original.binding_id),'salesName',seller.display_name,
- 'bloggerId',s.blogger_binding_id,'bloggerName',blogger.display_name,
+ 'salesId',sale.id,'salesName',seller.display_name,
+ 'bloggerId',blog.id,'bloggerName',blogger.display_name,
  'lessonCount',totals.lesson_count,'lessonMinutes',totals.lesson_minutes,'pendingProofCount',totals.pending_proof_count,
  'unknownLessonCount',totals.unknown_lesson_count,'balances',totals.balances,
  'plans',ARRAY(SELECT jsonb_build_object('id',p.lead_id,'major',coalesce(m.code,''),'advisorId',CASE WHEN p.advisor_id IS NOT NULL THEN p.advisor_binding_id END,
@@ -44,11 +44,13 @@ const registrationQuery = `WITH page AS (
  FROM edu_delivery_scope d JOIN users teacher ON teacher.id=d.teacher_id WHERE d.lead_id=p.lead_id ORDER BY d.deadline NULLS LAST,d.id))
  FROM edu_plan_scope p LEFT JOIN majors m ON m.id=p.major_id LEFT JOIN users advisor ON advisor.id=p.advisor_id
  WHERE p.student_id=s.id AND p.department_id=s.department_id ORDER BY p.lead_id)))
- FROM page s LEFT JOIN users seller ON seller.id=s.sales_id
- LEFT JOIN role_bindings blog ON blog.id=s.blogger_binding_id
+ FROM page s LEFT JOIN role_bindings blog ON blog.id=s.blogger_binding_id AND (NOT $5 OR blog.department_id=s.department_id)
  LEFT JOIN LATERAL (SELECT c.binding_id,r.blogger_id FROM acq_contracts c JOIN acq_leads l ON l.id=c.lead_id
- LEFT JOIN acq_referrals r ON r.id=l.referral_id WHERE c.department_id=s.department_id AND c.student_id=s.id AND c.sales_id=s.sales_id
+ LEFT JOIN acq_referrals r ON r.id=l.referral_id AND (NOT $5 OR r.department_id=s.department_id)
+ WHERE c.department_id=s.department_id AND c.student_id=s.id AND c.sales_id=s.sales_id
  ORDER BY c.created_at,c.id LIMIT 1) original ON true
+ LEFT JOIN role_bindings sale ON sale.id=coalesce(s.sales_binding_id,original.binding_id) AND (NOT $5 OR sale.department_id=s.department_id)
+ LEFT JOIN users seller ON seller.id=s.sales_id AND (NOT $5 OR sale.id IS NOT NULL)
  LEFT JOIN users blogger ON blogger.id=coalesce(blog.user_id,original.blogger_id)
  CROSS JOIN LATERAL (
  SELECT coalesce(sum(lesson_count),0) lesson_count,coalesce(sum(lesson_minutes),0) lesson_minutes,
@@ -63,8 +65,8 @@ const registrationQuery = `WITH page AS (
  ) totals
  ORDER BY s.created_at DESC,s.id`
 
-func registrationRows(ctx context.Context, tx pgx.Tx, view string, q url.Values) ([]json.RawMessage, error) {
-	dept, keyword := q.Get("department"), strings.TrimSpace(q.Get("q"))
+func registrationRows(ctx context.Context, tx pgx.Tx, view string, q url.Values, scope departmentFilter) ([]json.RawMessage, error) {
+	dept, keyword := scope.code, strings.TrimSpace(q.Get("q"))
 	if !unitCode.MatchString(dept) || len(keyword) > 512 {
 		return nil, rejected("请核对查询部门及搜索条件。")
 	}
@@ -72,7 +74,7 @@ func registrationRows(ctx context.Context, tx pgx.Tx, view string, q url.Values)
 	var err error
 	switch view {
 	case "entryStaff":
-		rows, err = tx.Query(ctx, entryStaffQuery, dept)
+		rows, err = tx.Query(ctx, entryStaffQuery, dept, scope.id != "")
 	case "students":
 		offset, parseErr := strconv.ParseInt(q.Get("offset"), 10, 32)
 		if offset < 0 || (q.Get("offset") != "" && parseErr != nil) {
@@ -82,7 +84,7 @@ func registrationRows(ctx context.Context, tx pgx.Tx, view string, q url.Values)
 		if studentID != "" && !registrationID(studentID) {
 			return nil, rejected("请选择有效的学生。")
 		}
-		rows, err = tx.Query(ctx, registrationQuery, dept, keyword, offset, studentID)
+		rows, err = tx.Query(ctx, registrationQuery, dept, keyword, offset, studentID, scope.id != "")
 	default:
 		return nil, rejected("没有此学籍视图。")
 	}

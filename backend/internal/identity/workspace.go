@@ -68,6 +68,7 @@ func (t workspaceTarget) lock(ctx context.Context, tx pgx.Tx) (*time.Time, error
 
 type workspaceAccess struct {
 	owner     core.Actor
+	global    bool
 	tokenHash []byte
 	deadline  *time.Time
 }
@@ -81,29 +82,32 @@ func (w *workspaceAccess) limit(until *time.Time) {
 // Lock the owner, both affected identities, then the exact token. Re-read the
 // full projection after any waits: neither a concurrent logout nor a rotation
 // or a grant expiring while blocked may authorize an operation.
-func (s *Service) lockWorkspace(ctx context.Context, tx pgx.Tx, current Session, next *workspaceTarget) (workspaceAccess, error) {
+func (s *Service) lockWorkspace(ctx context.Context, tx pgx.Tx, current Session, next *workspaceTarget, rotate bool) (workspaceAccess, error) {
 	var w workspaceAccess
 	switch {
-	case current.SystemAdmin && !current.SystemPreview && current.PreviewAdminID == "":
-		w.owner = current.Actor
-	case current.SystemPreview && !current.SystemAdmin && current.PreviewAdminID == current.SystemOwner.BindingID:
-		w.owner = current.SystemOwner
+	case current.SystemAdmin != current.DepartmentAdmin && !current.SystemPreview && current.PreviewAdminID == "":
+		w.owner, w.global = current.Actor, current.SystemAdmin
+	case current.SystemPreview && !current.SystemAdmin && !current.DepartmentAdmin && current.PreviewAdminID == current.SystemOwner.BindingID:
+		w.owner, w.global = current.SystemOwner, !current.DepartmentPreview
 	}
 	if w.owner.Role != "director" || current.MustChangePassword {
-		return w, core.Fail(403, "system_admin_required", "仅系统管理员可访问全局工作台")
+		return w, core.Fail(403, "system_admin_required", "仅超级管理员或部门负责人可访问管理工作台")
 	}
 	t, ok := parseToken(current.Token)
 	if !ok {
 		return w, unauthenticated()
 	}
-	w.tokenHash = t.hash()
-	// Absence of a demo grant cannot be protected by row locks.
-	if _, err := tx.Exec(ctx, `LOCK TABLE preview_grants IN SHARE MODE`); err != nil {
+	if rotate {
+		w.tokenHash = t.hash()
+	}
+	// Neither the absence of a demo grant nor of a global appointment on
+	// another binding can be protected by row locks.
+	if _, err := tx.Exec(ctx, `LOCK TABLE preview_grants, system_administrators IN SHARE MODE`); err != nil {
 		return w, err
 	}
 	err := tx.QueryRow(ctx, `SELECT valid_until FROM system_workspace_owners
-		WHERE binding_id=$1 AND user_id=$2 AND department_id=$3 FOR SHARE`,
-		w.owner.BindingID, w.owner.UserID, w.owner.DepartmentID).Scan(&w.deadline)
+		WHERE binding_id=$1 AND user_id=$2 AND department_id=$3 AND system_admin=$4 FOR SHARE`,
+		w.owner.BindingID, w.owner.UserID, w.owner.DepartmentID, w.global).Scan(&w.deadline)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return w, unauthenticated()
 	}
@@ -121,6 +125,9 @@ func (s *Service) lockWorkspace(ctx context.Context, tx pgx.Tx, current Session,
 		w.limit(until)
 	}
 	if next != nil {
+		if !w.global && next.departmentID != w.owner.DepartmentID {
+			return w, core.Fail(403, "preview_forbidden", "仅可预览本部门的岗位和人员")
+		}
 		until, err := next.lock(ctx, tx)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return w, core.Fail(403, "preview_forbidden", "部门或预览身份不存在或已失效")
@@ -130,25 +137,11 @@ func (s *Service) lockWorkspace(ctx context.Context, tx pgx.Tx, current Session,
 		}
 		w.limit(until)
 	}
-	var binding string
-	err = tx.QueryRow(ctx, `SELECT set_config('ymt.system_binding',binding_id::text,true) FROM sessions
-		WHERE token_hash=$1 AND binding_id=$2 AND preview_admin_binding_id IS NULL FOR UPDATE`, w.tokenHash, w.owner.BindingID).Scan(&binding)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return w, unauthenticated()
-	}
-	if err != nil {
+	if err := s.lockSession(ctx, tx, current, t, w.owner, rotate); err != nil {
 		return w, err
 	}
-	live, err := authenticate(ctx, s.q.WithTx(tx), t, current.Token)
-	if err != nil {
-		return w, err
-	}
-	if live.Actor != current.Actor || live.SystemOwner != current.SystemOwner || live.SystemAdmin != current.SystemAdmin ||
-		live.SystemPreview != current.SystemPreview || live.RoleOnly != current.RoleOnly || live.PreviewAdminID != current.PreviewAdminID ||
-		live.PreviewStudentID != current.PreviewStudentID {
-		return w, unauthenticated()
-	}
-	return w, nil
+	_, err = tx.Exec(ctx, `SELECT set_config('ymt.system_binding',$1,true)`, w.owner.BindingID)
+	return w, err
 }
 
 func (s *Service) SystemDepartments(ctx context.Context, current Session) ([]SystemDepartment, error) {
@@ -157,7 +150,7 @@ func (s *Service) SystemDepartments(ctx context.Context, current Session) ([]Sys
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	w, err := s.lockWorkspace(ctx, tx, current, nil)
+	w, err := s.lockWorkspace(ctx, tx, current, nil, false)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +166,8 @@ func (s *Service) SystemDepartments(ctx context.Context, current Session) ([]Sys
 	SELECT d.id::text,d.name,d.code,coalesce(t.binding_id::text,''),coalesce(t.role,''),
 		coalesce(t.display_name,''),coalesce(m.name,''),coalesce(t.student_id::text,''),coalesce(t.student_code,'')
 		FROM departments d LEFT JOIN targets t ON t.department_id=d.id LEFT JOIN majors m ON m.id=t.major_id
-		ORDER BY d.code,t.role,t.display_name,t.student_code,t.binding_id`)
+		WHERE $1::boolean OR d.id=$2
+		ORDER BY d.code,t.role,t.display_name,t.student_code,t.binding_id`, w.global, w.owner.DepartmentID)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +191,7 @@ func (s *Service) SystemDepartments(ctx context.Context, current Session) ([]Sys
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if err := core.Audit(ctx, tx, w.owner, "system.workspace", "department", w.owner.DepartmentID, "查看全局工作台部门和岗位目录", 1); err != nil {
+	if err := core.Audit(ctx, tx, w.owner, "system.workspace", "department", w.owner.DepartmentID, "查看工作台部门和岗位目录", 1); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -217,7 +211,7 @@ func (s *Service) SwitchSystemPreview(ctx context.Context, current Session, depa
 
 func (s *Service) LeaveSystemPreview(ctx context.Context, current Session) (string, time.Time, error) {
 	if !current.SystemPreview {
-		return "", time.Time{}, core.Fail(403, "preview_forbidden", "当前不在全局工作台预览中")
+		return "", time.Time{}, core.Fail(403, "preview_forbidden", "当前不在工作台预览中")
 	}
 	return s.rotateWorkspace(ctx, current, nil)
 }
@@ -228,7 +222,7 @@ func (s *Service) rotateWorkspace(ctx context.Context, current Session, next *wo
 		return "", time.Time{}, err
 	}
 	defer tx.Rollback(ctx)
-	w, err := s.lockWorkspace(ctx, tx, current, next)
+	w, err := s.lockWorkspace(ctx, tx, current, next, true)
 	if err != nil {
 		return "", time.Time{}, err
 	}

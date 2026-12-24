@@ -20,6 +20,9 @@ func sessionView(session identity.Session) SessionView {
 		v.PreviewAdminBindingId = &session.PreviewAdminID
 		if session.SystemPreview {
 			v.SystemPreview = &session.SystemPreview
+			if session.DepartmentPreview {
+				v.DepartmentPreview = &session.DepartmentPreview
+			}
 			v.RoleOnly = &session.RoleOnly
 			if session.PreviewStudentID != "" {
 				v.PreviewStudentId = &session.PreviewStudentID
@@ -28,6 +31,9 @@ func sessionView(session identity.Session) SessionView {
 	} else if session.SystemAdmin {
 		v.SystemAdmin = &session.SystemAdmin
 	} else if !session.MustChangePassword {
+		if session.DepartmentAdmin {
+			v.DepartmentAdmin = &session.DepartmentAdmin
+		}
 		if session.CanSwitchIdentity {
 			v.CanSwitchIdentity = &session.CanSwitchIdentity
 		}
@@ -83,7 +89,7 @@ func (s *server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 // actual login inside its storage transaction, not just the displayed role.
 func (s *server) fileContext(ctx context.Context) context.Context {
 	session := state(ctx).session
-	if !session.SystemAdmin || session.PreviewAdminID != "" {
+	if (!session.SystemAdmin && !session.DepartmentAdmin) || session.PreviewAdminID != "" {
 		return ctx
 	}
 	return files.WithSystemAuthorization(ctx, func(ctx context.Context, tx pgx.Tx) error {

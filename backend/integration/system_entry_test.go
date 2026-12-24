@@ -145,7 +145,8 @@ func TestB0SystemEntry(t *testing.T) {
 		t.Fatal("wrong or fabricated cross-department affiliation")
 	}
 	for _, v := range []string{"students", "entryStaff", "lessons"} {
-		director.call(t, "GET", admin+v+"?department=DESIGN", nil, nil, 403)
+		director.call(t, "GET", admin+v+"?department=DESIGN", nil, nil, 200)
+		director.call(t, "GET", admin+v+"?department=SALES", nil, nil, 403)
 	}
 	sales.call(t, "GET", "/students/"+one.ID+"/profile", nil, nil, 404)
 	director.call(t, "GET", "/students/"+one.ID+"/overview", nil, nil, 200)
@@ -168,8 +169,9 @@ func TestB0SystemEntry(t *testing.T) {
 	}
 	delivery := one.Plans[0].Deliveries[0].ID
 	picture, screenshot := studyImage(t, second.dept, "lesson_evidence", one.ID)
-	director.call(t, "POST", "/uploads", picture, idKey(nonce(t)), 404)
+	director.call(t, "POST", "/uploads", picture, idKey(nonce(t)), 201)
 	picture["departmentId"] = sales.dept
+	director.call(t, "POST", "/uploads", picture, idKey(nonce(t)), 404)
 	b.call(t, "POST", "/uploads", picture, idKey(nonce(t)), 404)
 	upload := func(student string) string {
 		t.Helper()

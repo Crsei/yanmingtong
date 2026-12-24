@@ -8,14 +8,14 @@ import { ApiFailure } from '../../lib/api';
 import { roleLabel } from '../../lib/roles';
 import { SetupLink } from '../setup/SetupScreen';
 import { BrandRail } from './BrandRail';
-import { isLoginIdentifier, trimIdentifier } from './identifier';
+import { isSignInName, trimIdentifier } from './identifier';
 import styles from './LoginScreen.module.css';
 
 type LoginInput = components['schemas']['LoginInput'];
 type Binding = components['schemas']['BindingChoice'];
 type LoginScreenProps = { onLogin: (input: LoginInput) => Promise<void> };
 const schema = z.object({
-  identifier: z.string().refine(isLoginIdentifier, '请输入正确的手机号 / 邮箱 / 工号').transform(trimIdentifier),
+  identifier: z.string().refine(isSignInName, '请输入正确的手机号 / 邮箱 / 工号或员工姓名').transform(trimIdentifier),
   password: z.string().min(1, '密码不能为空'),
 });
 const rememberKey = 'yanmingtong.rememberedIdentifier';
@@ -38,7 +38,7 @@ function AdminHelp({ label, className }: { label: string; className?: string }) 
       <Dialog.Overlay className={styles.overlay} />
       <Dialog.Content className={styles.dialog}>
         <Dialog.Title>联系管理员</Dialog.Title>
-        <Dialog.Description>请通过所在部门已有的联系方式联系教务管理员，申请开通账号或重置密码。请勿向任何人提供原密码。</Dialog.Description>
+        <Dialog.Description>学生请联系本人学管，员工请联系部门负责人或超级管理员，申请开通账号或重置密码。请勿向任何人提供原密码。</Dialog.Description>
         <Dialog.Close asChild><button type="button" className={styles.dialogClose}>关闭</button></Dialog.Close>
       </Dialog.Content>
     </Dialog.Portal>
@@ -131,13 +131,13 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
           <div className={styles.content}>
             <p className={styles.welcome} lang="en">Welcome back</p>
             <h1>欢迎回来</h1>
-            <p className={styles.subtitle}>使用管理员分配的账号登录</p>
+            <p className={styles.subtitle}>员工可用姓名登录，重名请使用工号、手机号或邮箱。</p>
             <form aria-label="账号登录" className={styles.form} noValidate onSubmit={submit}>
               <div className={styles.field}>
                 <label htmlFor="login-identifier">账号</label>
                 <div className={styles.control} data-invalid={!!errors.identifier}>
                   <img alt="" src="/brand/user.svg" />
-                  <input id="login-identifier" type="text" placeholder="手机号 / 邮箱 / 工号" required
+                  <input id="login-identifier" type="text" placeholder="员工姓名 / 手机号 / 邮箱 / 工号" required
                     autoComplete="username" autoCapitalize="none" spellCheck={false} readOnly={isSubmitting}
                     aria-invalid={!!errors.identifier} aria-describedby={errors.identifier ? 'login-identifier-error' : undefined}
                     {...register('identifier', { onChange: credentialChanged })} />
@@ -186,7 +186,7 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
               <button type="submit" className={styles.submit} disabled={isSubmitting}>{isSubmitting ? '登录中…' : '登录'}</button>
             </form>
             <SetupLink />
-            <p className={styles.assistance}>账号由教务管理员统一开通</p>
+            <p className={styles.assistance}>学生账号请联系学管开通</p>
             <p className={styles.privacy}>登录即表示同意隐私政策与服务条款</p>
           </div>
           <div className={styles.wordmarkArea}><img alt="Yanming.sci" src="/brand/wordmark.png" /></div>

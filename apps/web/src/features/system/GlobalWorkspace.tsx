@@ -29,6 +29,8 @@ const roles = previewRoles.map(role => {
 
 export default function GlobalWorkspace({ session }: { session: Session }) {
   const router = useRouter();
+  const scoped = session.departmentAdmin || session.departmentPreview;
+  const back = scoped ? '返回部门管理' : '返回系统管理';
   const { departments, loadError, retry } = usePreviewDirectory(session);
   const [action, setAction] = useState<Action['kind']>();
   const [error, setError] = useState<unknown>();
@@ -57,12 +59,12 @@ export default function GlobalWorkspace({ session }: { session: Session }) {
   return <div className="workspace">
     <SystemHeader session={session} pending={!!action} leaving={action === 'logout'} onLogout={() => run({ kind: 'logout' })}>
       {session.systemPreview
-        ? <button type="button" className="header-action" onClick={() => run({ kind: 'return' })}>返回系统管理</button>
-        : <Link className="header-action" to="/system">返回系统管理</Link>}
+        ? <button type="button" className="header-action" onClick={() => run({ kind: 'return' })}>{back}</button>
+        : <Link className="header-action" to="/system">{back}</Link>}
     </SystemHeader>
     <main id="system-main" className="workspace-main" tabIndex={-1}>
-      <div className="preview-title"><h1>全局工作台</h1><span>只读预览</span></div>
-      <p className="preview-note">选择姓名后，点击角色或页面进入。选择其他部门的人员会同步切换部门。未绑定账号的学生也能预览；「岗位预览」不显示个人记录。</p>
+      <div className="preview-title"><h1>{scoped ? '部门岗位预览' : '全局工作台'}</h1><span>只读预览</span></div>
+      <p className="preview-note">选择姓名后，点击角色或页面进入。{scoped ? '仅可查看本部门，不能代办业务。' : '选择其他部门的人员会同步切换部门。'}未绑定账号的学生也能预览；「岗位预览」不显示个人记录。</p>
       {error != null && <Failure error={error} />}
       {action === 'enter' && <Loading>正在切换预览身份…</Loading>}
       {action === 'return' && <Loading>正在返回系统管理…</Loading>}
@@ -151,7 +153,7 @@ function Directory({ session, departments, pending, open }: DirectoryProps) {
           {!names?.length && Array.from(units, ([unit, group]) => unit !== department &&
             <optgroup key={unit.departmentId} data-department={unit.departmentId} label={`切换至${unit.departmentName} · ${unit.code}`}>{group.map(option)}</optgroup>)}
         </select>
-      </label> : <p className={styles.person}>{role === 'student' ? '暂无可预览的学生，请核对学生档案' : '岗位预览 · 各部门暂无该岗位人员'}</p>}
+      </label> : <p className={styles.person}>{role === 'student' ? '暂无可预览的学生，请核对学生档案' : session.departmentAdmin || session.departmentPreview ? '岗位预览 · 本部门暂无该岗位人员' : '岗位预览 · 各部门暂无该岗位人员'}</p>}
       <div className="preview-links">{entries.map(({ path, title }) =>
         <button key={path} type="button" disabled={pending} onClick={() => open(target, path)}>{title}</button>)}</div>
     </section>;

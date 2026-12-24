@@ -230,6 +230,48 @@ func TestB0SystemAdmin(t *testing.T) {
 			t.Fatalf("missing authenticated audit: %s", action)
 		}
 	}
+	t.Run("name login keeps stable identifiers and fails closed on a collision", func(t *testing.T) {
+		loginAs := func(id, pw string, status int) string {
+			t.Helper()
+			r := newBrowser(t, gateway).call(t, "POST", "/sessions", fields{"identifier": id, "password": pw}, nil, status)
+			if status != 200 {
+				if bytes.Contains(r.data, []byte("重名")) || bytes.Contains(r.data, []byte("BRANCH")) {
+					t.Fatal("public login disclosed an identity match")
+				}
+				return ""
+			}
+			return decodeB1[struct{ UserID string }](t, r).UserID
+		}
+		loginAs("总部管理员", personal, 401)
+		pw := nonce(t)
+		person := fields{"name": "  林月 ", "department": "BRANCH", "role": "advisor", "password": pw}
+		write("create", person, 204)
+		var id, number string
+		must(t, db.QueryRow(ctx, `SELECT u.id::text,i.normalized FROM users u JOIN login_identifiers i ON i.user_id=u.id WHERE u.display_name='林月'`).Scan(&id, &number))
+		if loginAs("林月", pw, 200) != id || loginAs(number, pw, 200) != id {
+			t.Fatal("name and assigned employee number differ")
+		}
+		person["department"] = "HQ"
+		write("create", person, 422)
+		person["identifier"], person["password"] = "HQ-ADVISOR", nonce(t)
+		write("create", person, 204)
+		loginAs("林月", pw, 401)
+		loginAs("林月", person["password"].(string), 401)
+		second := lookup("HQ-ADVISOR")
+		if loginAs(number, pw, 200) != id || loginAs("HQ-ADVISOR", person["password"].(string), 200) != second.ID {
+			t.Fatal("name collision broke fixed identifiers")
+		}
+		write("rename", fields{"id": second.ID, "version": second.Version, "name": "Lin Yue"}, 204)
+		if loginAs("林月", pw, 200) != id || loginAs("lin yue", person["password"].(string), 200) != second.ID {
+			t.Fatal("name changes did not update aliases")
+		}
+		write("create", fields{"name": "Alex", "department": "BRANCH", "role": "teacher", "password": nonce(t)}, 204)
+		write("create", fields{"name": "其他人", "identifier": "alex", "department": "HQ", "role": "sales", "password": nonce(t)}, 409)
+		first := lookup(number)
+		write("disable", fields{"id": first.ID, "version": first.Version}, 204)
+		loginAs("林月", pw, 401)
+		loginAs(number, pw, 401)
+	})
 	ordinary := provision(t, gateway, "BRANCH", "director")
 	t.Run("guest terms require an independent release", func(t *testing.T) {
 		editor := provision(t, gateway, "STUDY", "editor")
@@ -276,11 +318,16 @@ func TestB0SystemAdmin(t *testing.T) {
 			t.Fatal("retired version still offered")
 		}
 	})
-	for _, other := range []member{sales, ordinary} {
-		other.call(t, "GET", overview, nil, map[string]string{"X-Role": "director", "X-System-Admin": "true"}, 403)
-		other.call(t, "GET", admin+"people", nil, nil, 403)
-		other.call(t, "POST", admin+"unit", fields{"data": branch}, nil, 403)
+	forged := map[string]string{"X-Role": "director", "X-System-Admin": "true"}
+	sales.call(t, "GET", overview, nil, forged, 403)
+	sales.call(t, "GET", admin+"people", nil, nil, 403)
+	sales.call(t, "POST", admin+"unit", fields{"data": branch}, nil, 403)
+	local := decodeB1[administration.Overview](t, ordinary.call(t, "GET", overview, nil, forged, 200))
+	if local.Department != "BRANCH" || len(local.Departments) != 1 || local.Contracts != 0 {
+		t.Fatal("director overview escaped department")
 	}
+	ordinary.call(t, "GET", admin+"people", nil, nil, 200)
+	ordinary.call(t, "POST", admin+"unit", fields{"data": fields{"code": "OUTSIDE", "name": "跨部"}}, nil, 403)
 	_, err = db.Exec(ctx, `INSERT INTO preview_grants(admin_binding_id,target_binding_id) VALUES($1,$2)`, ordinary.grant, binding)
 	must(t, err)
 	ordinary.call(t, "GET", overview, nil, nil, 403)

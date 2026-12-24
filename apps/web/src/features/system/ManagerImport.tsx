@@ -102,6 +102,10 @@ function Preview({ report }: { report: Report }) {
     <h2>{issues.length ? '预检未通过' : report.digest ? '预检通过' : '全部跳过'}</h2>
     <p>待新增 {created} 条，跳过 {skipped} 条。{!!supplemented && `待补交 ${supplemented} 张参会截图，不新增课次。`}</p>
     <AttendanceNotice count={pendingAttendance} />
+    {rows.some(r => r.duplicateName) && <div className={styles.warning} role="alert">
+      请核对重名员工。以下行使用独立登录标识，不可仅凭姓名登录或关联：
+      <ul>{rows.filter(r => r.duplicateName).map(r => <li key={r.row}>员工 · 第 {r.row} 行：{r.summary}</li>)}</ul>
+    </div>}
     {!!issues.length && <div className={styles.warning} role="alert">
       <strong>发现 {issues.length} 个问题，未写入任何数据。请修正后重新选择文件并预检。</strong>
       <ul className={styles.scroll} tabIndex={0} aria-label="预检问题">
@@ -125,7 +129,7 @@ function Preview({ report }: { report: Report }) {
   </>;
 }
 
-export default function ManagerImport({ csrfToken }: { csrfToken: string }) {
+export default function ManagerImport({ csrfToken, departmentName }: { csrfToken: string; departmentName?: string }) {
   const [scope, setScope] = useState<Scope>('all');
   const [workbook, setWorkbook] = useState<File>();
   const [attachments, setAttachments] = useState<File[]>([]);
@@ -198,6 +202,7 @@ export default function ManagerImport({ csrfToken }: { csrfToken: string }) {
       <div>
         <h2 ref={heading} tabIndex={-1}>批量导入</h2>
         <p className={styles.note}>每批最多 500 行，可新增 100 名员工。相同记录复用或跳过，有冲突时整批不导入。</p>
+        {departmentName && <p className={styles.note}>仅可导入「{departmentName}」的员工、学生和课次。负责人、财务岗位和跨部门关联由超级管理员办理。</p>}
       </div>
       <div className={styles.actions}>
         <a className="button outline" href="/templates/manager-import.xlsx" download="研明通-批量导入模板.xlsx">下载 Excel 模板</a>
@@ -217,6 +222,7 @@ export default function ManagerImport({ csrfToken }: { csrfToken: string }) {
         ? '只读取部门与专业、员工、学生，不会导入任何课次或费用。'
         : scope === 'lessons' ? '名单已导入？用原表补录课次或补交截图，不变更员工和学生。请保留原课次编号。'
         : '导入部门、员工、学生与课次，未使用的工作表可留空。已填课时费的课次会进入财务核验流程。'}</p>
+      {scope !== 'lessons' && <p className={styles.note}>员工登录标识可留空，系统分配备用工号。姓名唯一时可用姓名登录或关联学生、授课；重名请分别填写工号、手机号或邮箱。</p>}
       {scope !== 'roster' && <p className={styles.note}>须有录屏链接或授课凭证。参会截图可后补；工作簿与附件合计 ≤ 64 MiB。</p>}
       <div className={styles.pickers}>
         <Picker files={workbook ? [workbook] : []} onChange={files => { setOutcome(undefined); setWorkbook(files[0]); }} />

@@ -3,7 +3,7 @@ import { accountField, capture, loginURL, passwordField, single, submit } from '
 
 test('35:161 desktop login, password visibility, keyboard help and focus return', async ({ page }) => {
   await page.goto('/login');
-  await expect(page.getByText('使用管理员分配的账号登录', { exact: true })).toBeVisible();
+  await expect(page.getByText(/员工可用姓名登录，重名请使用/)).toBeVisible();
   await expect(accountField(page)).toHaveValue('');
   await expect(passwordField(page)).toHaveAttribute('type', 'password');
   await expect(submit(page)).toBeVisible();

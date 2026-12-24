@@ -29,7 +29,7 @@ type feed struct {
 	users  map[string]map[chan struct{}]struct{}
 }
 
-func (h *hub) subscribe(a core.Actor) (*feed, <-chan struct{}, func()) {
+func (h *hub) subscribe(a core.Actor, scoped bool) (*feed, <-chan struct{}, func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	f := h.feed
@@ -40,7 +40,10 @@ func (h *hub) subscribe(a core.Actor) (*feed, <-chan struct{}, func()) {
 		go h.listen(ctx, f)
 	}
 	ch := make(chan struct{}, 1)
-	keys := [2]string{a.UserID, a.UserID + ":" + a.BindingID}
+	keys := []string{a.UserID + ":" + a.BindingID, a.UserID}
+	if scoped {
+		keys = keys[:1]
+	}
 	for _, key := range keys {
 		if f.users[key] == nil {
 			f.users[key] = make(map[chan struct{}]struct{})
@@ -120,7 +123,7 @@ const (
 // listener loss/reconnect. Only REST carries records or durable read state.
 // Errors are returned only before committing the HTTP response.
 func (s *Service) Stream(ctx context.Context, a core.Actor, authorized func(context.Context) bool, w http.ResponseWriter) error {
-	f, changed, unsubscribe := s.live.subscribe(a)
+	f, changed, unsubscribe := s.live.subscribe(a, bindingOnly(ctx))
 	defer unsubscribe()
 	select {
 	case <-ctx.Done():

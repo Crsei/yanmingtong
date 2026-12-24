@@ -21,7 +21,8 @@ func RegisterLocal(api *http.ServeMux, pool *pgxpool.Pool) {
 	api.HandleFunc("GET /private/admin/{view}", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
-		items, err := read(ctx, pool, r.PathValue("view"), r.URL.Query())
+		q := r.URL.Query()
+		items, err := read(ctx, pool, r.PathValue("view"), q, departmentFilter{code: q.Get("department")})
 		if err != nil {
 			p := problem(err)
 			if p.Status == http.StatusNotFound {
@@ -56,7 +57,7 @@ func RegisterLocal(api *http.ServeMux, pool *pgxpool.Pool) {
 				if _, err := tx.Exec(ctx, `SELECT set_config('ymt.operator_name',$1,true)`, msg.Operator); err != nil {
 					return err
 				}
-				return apply(s, ctx, tx, msg.Data)
+				return apply(s, ctx, tx, nil, msg.Data)
 			})
 			if err != nil {
 				localError(w, problem(err))

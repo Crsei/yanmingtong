@@ -34,7 +34,7 @@ func hasOtherWorkBinding(rows []idstore.ActiveBindingsRow, id string) bool {
 }
 
 func directEmployee(current Session) bool {
-	return !current.MustChangePassword && !current.SystemAdmin && !current.SystemPreview && current.PreviewAdminID == "" &&
+	return !current.MustChangePassword && !current.SystemAdmin && !current.SystemPreview && !current.DepartmentPreview && current.PreviewAdminID == "" &&
 		current.Actor.Role != "student" && current.Actor.Role != "guest"
 }
 
@@ -42,38 +42,36 @@ func workDenied() error {
 	return core.Fail(403, "inactive_binding", "该工作身份不可用或已失效，请重新加载岗位列表。")
 }
 
-// Lock in the same order as password changes and revocation. The cookie, not a
-// submitted user or department identifier, selects the owner of the directory.
-func workBindings(ctx context.Context, tx pgx.Tx, current Session, token tokenMaterial) ([]idstore.ActiveBindingsRow, error) {
+// AuthorizeEmployee checks a direct staff session inside the caller's transaction.
+// The caller still has to check the required role and business assignment.
+func (s *Service) AuthorizeEmployee(ctx context.Context, tx pgx.Tx, current Session) error {
+	token, ok := parseToken(current.Token)
+	if !ok {
+		return unauthenticated()
+	}
+	return s.lockEmployee(ctx, tx, current, token, false)
+}
+
+func (s *Service) lockEmployee(ctx context.Context, tx pgx.Tx, current Session, token tokenMaterial, rotate bool) error {
 	if !directEmployee(current) {
-		return nil, workDenied()
+		return workDenied()
 	}
-	a := current.Actor
-	if err := core.CheckActive(ctx, tx, a); err != nil {
-		return nil, err
+	if _, err := tx.Exec(ctx, `LOCK TABLE preview_grants, system_administrators IN SHARE MODE`); err != nil {
+		return err
 	}
-	var ok int
-	err := tx.QueryRow(ctx, `SELECT 1 FROM sessions s JOIN employee_work_bindings b ON b.id=s.binding_id
-	 JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.user_id=$2 AND s.binding_id=$3
-	 AND s.expires_at>statement_timestamp() AND NOT u.must_change_password
-	 AND s.preview_admin_binding_id IS NULL AND s.system_preview_owner_id IS NULL`, token.hash(), a.UserID, a.BindingID).Scan(&ok)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, unauthenticated()
+	if err := core.CheckActive(ctx, tx, current.Actor); err != nil {
+		return err
 	}
-	if err != nil {
-		return nil, err
-	}
-	return idstore.New(tx).ActiveBindings(ctx, a.UserID)
+	return s.lockSession(ctx, tx, current, token, current.Actor, rotate)
 }
 
 func (s *Service) WorkIdentities(ctx context.Context, current Session) ([]WorkIdentity, error) {
-	token, ok := parseToken(current.Token)
-	if !ok {
-		return nil, unauthenticated()
-	}
 	var result []WorkIdentity
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		rows, err := workBindings(ctx, tx, current, token)
+		if err := s.AuthorizeEmployee(ctx, tx, current); err != nil {
+			return err
+		}
+		rows, err := s.q.WithTx(tx).ActiveBindings(ctx, current.Actor.UserID)
 		if err != nil {
 			return err
 		}
@@ -104,7 +102,11 @@ func (s *Service) SwitchWorkIdentity(ctx context.Context, current Session, reque
 	next := newToken()
 	var expires time.Time
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		rows, err := workBindings(ctx, tx, current, old)
+		if err := s.lockEmployee(ctx, tx, current, old, true); err != nil {
+			return err
+		}
+		q := s.q.WithTx(tx)
+		rows, err := q.ActiveBindings(ctx, a.UserID)
 		if err != nil {
 			return err
 		}
@@ -123,7 +125,6 @@ func (s *Service) SwitchWorkIdentity(ctx context.Context, current Session, reque
 		if target.BindingID == from.BindingID {
 			return core.Fail(409, "already_active", "已在使用该工作身份。")
 		}
-		q := s.q.WithTx(tx)
 		until, err := q.RotateWorkIdentity(ctx, idstore.RotateWorkIdentityParams{
 			OldHash: old.hash(), NewHash: next.hash(), UserID: a.UserID, CurrentID: a.BindingID, TargetID: target.BindingID,
 		})

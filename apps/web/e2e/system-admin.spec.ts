@@ -118,12 +118,13 @@ async function directEntry(page: Page, advisorPassword: string) {
   const dept = employee.getByRole('combobox', { name: '所属部门', exact: true });
   await button('员工与权限').click();
   for (const [name, identifier, scope, role] of [
-    ['测试教师', 'T-1', 'DESIGN', 'teacher'], ['测试学管', 'A-1', 'DESIGN', 'advisor'],
+    ['测试教师', 'T-1', 'DESIGN', 'teacher'], ['测试学管', '', 'DESIGN', 'advisor'],
     ['测试销售', 'S-1', 'SALES', 'sales'], ['测试博主', 'B-1', 'SALES', 'blogger'],
   ] as const) {
     await button('新增员工').click();
     await employee.getByLabel('姓名', { exact: true }).fill(name);
-    await employee.getByLabel('登录标识').fill(identifier);
+    if (identifier) await employee.getByLabel('登录标识').fill(identifier);
+    else await expect(employee.getByLabel('登录标识')).not.toHaveAttribute('required');
     await employee.getByRole('combobox', { name: '岗位', exact: true }).selectOption(role);
     const pw = role === 'advisor' ? advisorPassword : randomUUID();
     await secret(page, '临时密码', pw);
@@ -286,6 +287,7 @@ async function importExample(page: Page) {
   await button('开始预检').click();
   await expect(heading('预检通过')).toBeVisible();
   await expect(page.getByLabel('逐行预览')).toContainText('示例学生甲');
+  await expect(page.getByLabel('逐行预览')).toContainText('示例学管（姓名登录，自动分配备用工号）');
   await expect(page.getByLabel('各表统计')).not.toContainText('授课');
   await portalPhoto(page, 'import-preview');
   await button('确认导入').click();
@@ -418,7 +420,7 @@ async function previewImportedRoster(page: Page) {
 test('@portal-admin 空库初始化、分部建号、密码重置、规则发布和普通负责人隔离', async ({ page }) => {
   test.setTimeout(140_000);
   page.setDefaultTimeout(12_000);
-  const advisorPassword = randomUUID();
+  const advisorPassword = randomUUID(), studentTemporary = randomUUID();
   const readPassword = randomUUID(), reviewPassword = randomUUID();
   const code = portalEnv('E2E_BOOTSTRAP_CODE');
   const initial = randomUUID(), personal = randomUUID(), staff = randomUUID(), reset = randomUUID();
@@ -438,8 +440,9 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     ]);
     expect(response.status()).toBe(200);
     const session: Session = await response.json();
-    expect(!!session.systemAdmin).toBe(id === 'HQ-ADMIN');
-    expect(session.mustChangePassword).toBe([initial, reset, advisorPassword, readPassword, reviewPassword].some(p => p === password));
+    expect(session.mustChangePassword).toBe([initial, reset, advisorPassword, readPassword, reviewPassword, studentTemporary].some(p => p === password));
+    expect(!!session.systemAdmin).toBe(id === 'HQ-ADMIN' && !session.mustChangePassword);
+    if (session.mustChangePassword) expect(session.departmentAdmin).toBeFalsy();
   };
   const rotate = async (password: string, next: string) => {
     await expect(heading('请先修改密码')).toBeVisible();
@@ -451,8 +454,8 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     await expect(page.getByRole('status').filter({ hasText: '密码已修改' })).toBeVisible();
   };
   const dialog = page.getByRole('dialog');
-  const save = async () => {
-    await expect(dialog.getByLabel('经办人')).toHaveValue('首位管理员');
+  const save = async (operator = '首位管理员') => {
+    await expect(dialog.getByLabel('经办人')).toHaveValue(operator);
     await expect(dialog.getByLabel('经办人')).not.toBeEditable();
     await expect(dialog.getByLabel(/审批依据|变更原因/)).toHaveCount(0);
     const posted = page.waitForResponse(r => r.url().includes('/api/v1/system/admin/') && r.request().method() === 'POST');
@@ -521,7 +524,13 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await expect(button('停用账号')).toHaveCount(0);
   await expect(button('重置密码')).toHaveCount(0);
   await button('新增员工').click();
+  await dialog.getByLabel('姓名', { exact: true }).fill('测试学管');
+  const warning = dialog.getByRole('status').filter({ hasText: '存在重名' });
+  await expect(warning).toBeVisible();
+  await expect(dialog.getByLabel('登录标识')).toHaveAttribute('required');
+  await warning.screenshot({ path: resolve(portalEnv('SCREENSHOT_DIR'), 'employee-duplicate-warning.png') });
   await dialog.getByLabel('姓名', { exact: true }).fill('分部负责人');
+  await expect(dialog.getByLabel('登录标识')).not.toHaveAttribute('required');
   await dialog.getByLabel('登录标识').fill('BRANCH-DIR');
   await dialog.getByRole('combobox', { name: '所属部门', exact: true }).selectOption('BRANCH');
   await dialog.getByRole('combobox', { name: '岗位', exact: true }).selectOption('director');
@@ -657,19 +666,49 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await link('系统管理').click();
   await expect(heading('系统管理')).toBeVisible();
   await button('退出登录').click();
-  await signIn('BRANCH-DIR', reset);
+  await signIn('分部负责人', reset);
   const employee = randomUUID();
   await rotate(reset, employee);
   await signIn('BRANCH-DIR', employee);
   await expect(page).toHaveURL(url => url.pathname === '/home');
-  await page.goto('/system');
-  await expect(page).toHaveURL(url => url.pathname === '/home');
-  await expect(page.getByRole('navigation', { name: '工作台导航' })).toBeVisible();
-  await expect(link('系统管理')).toHaveCount(0);
-  expect((await page.request.get('/api/v1/system/admin/people')).status()).toBe(403);
-  await page.goto('/system/workspace');
-  await expect(page).toHaveURL(url => url.pathname === '/home');
-  expect((await page.request.get('/api/v1/system/workspace')).status()).toBe(403);
+  await test.step('负责人仅管理本部门，预览可回到原身份', async () => {
+    await expect(link('系统管理')).toHaveCount(0);
+    await link('部门管理').click();
+    await expect(heading('部门管理')).toBeVisible();
+    await expect(count('在岗员工')).toHaveText('1');
+    await expect(page.getByRole('table', { name: '各部门人数' })).toHaveCount(0);
+    await expect(button('游客商品')).toHaveCount(0);
+    await portalPhoto(page, 'department-admin');
+    await button('员工与权限').click();
+    await expect(summary('分部负责人')).toBeVisible();
+    await expect(summary('测试学管')).toHaveCount(0);
+    await expect(button('新建部门')).toHaveCount(0);
+    await button('新增员工').click();
+    const unit = dialog.getByRole('combobox', { name: '所属部门', exact: true });
+    await expect(unit).toHaveValue('BRANCH');
+    await expect(unit.locator('option')).toHaveCount(1);
+    const role = dialog.getByRole('combobox', { name: '岗位', exact: true });
+    await expect(role.locator('option[value=finance], option[value=director]')).toHaveCount(0);
+    await dialog.getByLabel('姓名', { exact: true }).fill('本部教师');
+    await role.selectOption('teacher');
+    const temporary = randomUUID();
+    await secret(page, '临时密码', temporary);
+    await secret(page, '再次输入临时密码', temporary);
+    await save('分部负责人');
+    await expect(summary('本部教师')).toContainText('YMT-');
+    await button('批量导入').click();
+    await expect(page.getByText(/仅可导入「教学分部」/)).toBeVisible();
+    await link('部门岗位预览').click();
+    await expect(department.locator('option')).toHaveText(['教学分部 · BRANCH']);
+    await expect(page.getByRole('combobox', { name: '课任老师预览身份' }).locator('option:checked')).toHaveText('本部教师');
+    await page.getByRole('region', { name: '课任老师' }).getByRole('button', { name: /进入工作台/ }).click();
+    const preview = page.getByRole('complementary', { name: '本部门只读预览' });
+    await expect(preview).toContainText('教学分部 · 课任老师 · 本部教师');
+    await page.reload();
+    await preview.getByRole('button', { name: '返回部门管理' }).click();
+    await expect(heading('部门管理')).toBeVisible();
+    await expect(count('在岗员工')).toHaveText('2');
+  });
   await button('退出登录').click();
   await signIn('HQ-ADMIN', personal);
   await link('全局工作台').click();
@@ -721,10 +760,10 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   });
   await test.step('获授权学管本人建档、完善资料、派师和查看更正后的课次', async () => {
     await button('退出登录').click();
-    await signIn('A-1', advisorPassword);
+    await signIn('测试学管', advisorPassword);
     const password = randomUUID();
     await rotate(advisorPassword, password);
-    await signIn('A-1', password);
+    await signIn('测试学管', password);
     await expect(page).toHaveURL(url => url.pathname === '/home');
     await page.goto('/advising/students');
     await page.getByText('新增学生档案', { exact: true }).click();
@@ -735,6 +774,21 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     await button('确认建档').click();
     const student = page.getByRole('row').filter({ hasText: '本人新增学生' });
     await student.getByRole('link', { name: '学生详情' }).click();
+    const login = page.getByRole('region', { name: '学生登录账号' });
+    await login.getByRole('button', { name: '开通学生账号' }).click();
+    await login.getByLabel('登录账号', { exact: true }).fill('LEARNER-01');
+    const first = randomUUID();
+    await secret(page, '临时密码', first);
+    await secret(page, '再次输入临时密码', first);
+    await login.getByRole('button', { name: '确认开通' }).click();
+    await expect(login.getByRole('status')).toContainText('学生账号已开通');
+    await login.scrollIntoViewIfNeeded();
+    await portalPhoto(page, 'advisor-student-account');
+    await login.getByRole('button', { name: '重置临时密码' }).click();
+    await secret(page, '临时密码', studentTemporary);
+    await secret(page, '再次输入临时密码', studentTemporary);
+    await login.getByRole('button', { name: '确认重置' }).click();
+    await expect(login.getByRole('status')).toContainText('临时密码已重置');
     await page.getByText('完善升学档案', { exact: true }).click();
     const profile = page.getByRole('form', { name: '完善升学档案' });
     await profile.getByLabel('目标院校').fill('核对后目标院校');
@@ -758,5 +812,16 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     await expect(history).toContainText('登记课时费 CNY 196.67');
     await history.scrollIntoViewIfNeeded();
     await portalPhoto(page, 'advisor-lesson-history');
+  });
+  await test.step('学生使用学管设置的临时密码改密，只查看绑定档案', async () => {
+    await page.keyboard.press('Escape');
+    await button('退出登录').click();
+    await signIn('LEARNER-01', studentTemporary);
+    const own = randomUUID();
+    await rotate(studentTemporary, own);
+    await signIn('LEARNER-01', own);
+    await expect(page.getByRole('main')).toContainText('你好，本人新增学生');
+    await expect(page.getByRole('main')).not.toContainText('测试学员');
+    await expect(link('部门管理')).toHaveCount(0);
   });
 });

@@ -9,6 +9,7 @@ const events = {
   'system.bootstrap':'初始化超级管理员', 'system.overview':'查看部门概览', 'system.overview.all':'查看系统概览',
   'system.offer':'登记游客报价', 'offer.publish':'游客商品上架', 'offer.withdraw':'游客商品下架',
   'system.student':'学生建档', 'system.assignment':'分配授课老师', 'system.lesson':'登记授课记录',
+  'student.login.create':'开通学生登录账号', 'student.login.reset':'重置学生临时密码',
   'system.studentProfile':'更正学生档案', 'teaching.lesson.create':'教师登记授课', 'system.lessonCorrection':'授课更正说明',
   'system.lessonAttendance':'补交参会截图',
   'finance.read_access.grant':'授予跨部门只读权限', 'finance.read_access.revoke':'撤销跨部门只读权限',
@@ -58,8 +59,8 @@ export function table(labels, rows) {
 }
 
 export function createAdmin({ request, root, actor }) {
-  const isAdmin = user => user.systemAdmin || user.id === actor?.userId;
-  const canManage = user => !user.preview && !isAdmin(user);
+  const scoped = !!actor?.departmentAdmin;
+  const canManage = user => !user.preview && !user.readOnly && !user.systemAdmin && user.id !== actor?.userId;
   let section, units, generation = 0, activeDept = '', operator = '';
   let query = {}, page = 0, cursors = [], reload;
   const box = (cls,...children) => { const x = node('div',undefined,cls); x.append(...children); return x; };
@@ -155,7 +156,8 @@ export function createAdmin({ request, root, actor }) {
     }, saved);
   }
   function organization() {
-    const head=box('title',node('h2',`共 ${units.length} 个部门`),button('新建部门',()=>editUnit()));
+    const head=box('title',node('h2',scoped?'本部门与专业':`共 ${units.length} 个部门`));
+    if (!scoped) head.append(button('新建部门',()=>editUnit()));
     const content=box('card',head,node('p','部门和专业按编码区分。先建立部门，再为员工授权；负责人由有效的负责人岗位确定。'));
     for (const d of units) {
       const actions=line(button('新增专业',()=>editUnit(d.code)),button('部门更名',()=>editUnit('',d)));
@@ -172,16 +174,21 @@ export function createAdmin({ request, root, actor }) {
     // The directory filter is not a grant decision. Submit the displayed code
     // so a change of roster cannot silently redirect an open form.
     const current=new Set(employee?.bindings.filter(b=>b.state==='current' && b.role in staff).map(b=>b.department));
-    const inherited=current.size===1 ? current.values().next().value : '';
+    const inherited=scoped ? units[0].code : current.size===1 ? current.values().next().value : '';
     const choices=departmentChoices();
-    if (inherited) choices[inherited]=`沿用：${choices[inherited]}`;
-    const dept=field(departments,inherited?'所属部门（可选）':'所属部门','department',{
+    if (inherited && !scoped) choices[inherited]=`沿用：${choices[inherited]}`;
+    const dept=field(departments,inherited && !scoped?'所属部门（可选）':'所属部门','department',{
       choices:inherited ? choices : {'':'请选择部门',...choices},
-      value:employee ? inherited : query.department || '', optional:!!inherited,
+      value:employee || scoped ? inherited : query.department || '', optional:!!inherited && !scoped,
     });
     if (employee && !inherited) departments.append(node('small',current.size
       ? '员工在多个部门任职，请选择本次授权的部门。' : '没有可沿用的在岗部门，请选择本次授权的部门。','admin-note'));
-    const role=field(grid,'岗位','role',{choices:{'':'请选择系统权限',...staff}});
+    const roleChoices={'':'请选择系统权限',...staff};
+    if (scoped) {
+      delete roleChoices.finance;
+      delete roleChoices.director;
+    }
+    const role=field(grid,'岗位','role',{choices:roleChoices});
     const ranges=box('admin-choice');
     grid.append(ranges);
     const major=field(ranges,'授权范围','major',{choices:{},optional:true});
@@ -211,7 +218,7 @@ export function createAdmin({ request, root, actor }) {
       created.textContent=`已新建并选中专业：${name}。`;
     }));
     ranges.append(addMajor);
-    departments.append(button('新建部门',()=>editUnit('',null,({code,name})=>{
+    if (!scoped) departments.append(button('新建部门',()=>editUnit('',null,({code,name})=>{
       units.push({code,name,majors:[]});
       const label=`${name} · ${code}`;
       dept.add(new Option(label,code));
@@ -240,14 +247,36 @@ export function createAdmin({ request, root, actor }) {
   }
   function account(action,u,b) {
     const titles={create:'新增员工',rename:'修改姓名',grant:'添加岗位',disable:'停用账号',enable:'重新启用',reset:'重置密码',revoke:'撤销岗位',payee:'登记收款对象'};
-    const intro={create:'请单独交付临时密码，员工首次登录须改密。',rename:'更改显示姓名，不会更换登录标识。',grant:'立即生效。专业范围仅适用于课任老师和学管。',
+    const intro={create:'姓名唯一时可用姓名和密码登录。登录标识留空会自动分配备用工号；请单独交付临时密码，首次登录须改密。',rename:'改名后可用新的唯一姓名登录，原工号、手机号或邮箱不变。',grant:'立即生效。专业范围仅适用于课任老师和学管。',
       disable:'立即退出全部设备，暂停所有岗位。请同步移交该员工负责的工作。',enable:'恢复所有仍有效的岗位并设置临时密码。请先核对岗位范围。',
       reset:'重置会退出全部设备。请私下交付临时密码，下次登录必须改密。',revoke:'仅收回所选岗位并立即退出该身份。重新授权不会恢复原绑定的任务。',payee:'登记核准的收款关系，不生成费用或付款。此关系保留财务历史。'};
     const subject=u?` · ${u.name}（${u.identifiers[0]}）`:'';
     const scope=b?`${b.departmentName} / ${roles[b.role]} / ${b.major || '整个部门'}。`:'';
     edit(titles[action]+subject,scope+intro[action],action,grid=>{
-      if (action==='create' || action==='rename') field(grid,'姓名','name',{value:u?.name,maxLength:128});
-      if (action==='create') field(grid,'登录标识','identifier',{maxLength:254,placeholder:'工号 / 邮箱 / 手机号'});
+      if (action==='create' || action==='rename') {
+        const name=field(grid,'姓名','name',{value:u?.name,maxLength:128});
+        const login=action==='create' && field(grid,'登录标识（可选）','identifier',{optional:true,maxLength:254,placeholder:'留空自动分配工号'});
+        const warning=node('p',undefined,'admin-name-warning'); warning.role='status'; grid.append(warning);
+        let timer;
+        name.oninput=()=>{
+          clearTimeout(timer);
+          const q=name.value.trim();
+          warning.textContent='';
+          if (login) login.required=false;
+          if (!q || q===u?.name) return;
+          timer=setTimeout(async()=>{
+            if (!name.isConnected) return;
+            try {
+              const [result]=await read('nameCheck',{q});
+              if (!name.isConnected || q!==name.value.trim() || !result.taken) return;
+              warning.textContent=login ? '存在重名或姓名与工号冲突。请填写独立工号、手机号或邮箱，同名员工需分别使用登录标识。' : '存在重名或姓名与工号冲突，改名后请通知同名员工使用各自的登录标识。';
+              if (login) login.required=true;
+            } catch (cause) {
+              if (name.isConnected && q===name.value.trim()) warning.textContent=cause.message;
+            }
+          },250);
+        };
+      }
       const qualifications=['grant','create'].includes(action) ? position(grid,u) : null;
       if (['reset','create','enable'].includes(action)) {
         const attrs={type:'password',autocomplete:'new-password',minLength:12,placeholder:'至少 12 个字符'};
@@ -307,7 +336,8 @@ export function createAdmin({ request, root, actor }) {
     const current=u.bindings.filter(b=>b.state==='current');
     const editable = canManage(u);
     const summary = line(node('strong',u.name),node('span',u.identifiers.join(' / ')),tag(u.disabled?'已停用':u.temporary?'待改密':'可用'));
-    if (isAdmin(u)) summary.append(tag('超级管理员'));
+    if (u.systemAdmin) summary.append(tag('超级管理员'));
+    if (u.duplicateName) summary.append(tag('重名 · 使用登录标识'));
     if (u.preview) summary.append(tag('预览管理员'));
     if (u.id===actor?.userId) summary.append(tag('本人'));
     const x=node('details',undefined,'admin-person'); const head=node('summary');
@@ -344,7 +374,7 @@ export function createAdmin({ request, root, actor }) {
         }
         row.append(rights);
       }
-      if (actor && b.role==='finance' && b.state==='current' && !u.disabled && editable) row.append(financeAccess(u,b));
+      if (actor && !scoped && b.role==='finance' && b.state==='current' && !u.disabled && editable) row.append(financeAccess(u,b));
       x.append(row);
     }
     return x;
@@ -363,7 +393,7 @@ export function createAdmin({ request, root, actor }) {
     const form=node('form',undefined,'admin-filters');
     field(form,people?'姓名或登录标识':'经办人、账号或对象编号、事由','q',{value:query.q,type:'search',maxLength:120,optional:true});
     if (people) {
-      field(form,'部门','department',{choices:{'':'所有部门',...departmentChoices()},optional:true,value:query.department});
+      field(form,'部门','department',{choices:scoped ? departmentChoices() : {'':'所有部门',...departmentChoices()},optional:true,value:scoped ? units[0].code : query.department});
       field(form,'岗位','role',{choices:{'':'所有岗位',...roles},value:query.role,optional:true});
     } else {
       field(form,'操作类别','action',{choices:{'':'所有类别','system.':'系统管理','account.':'账号','binding.':'岗位','session.':'登录与退出','department.':'部门','major.':'专业','batch.':'导入与更正','export.':'导出','edu.':'教务','fee_policy.':'签约规则','finance.':'财务','lead.':'客户','student.':'学生','teaching.':'教学'},optional:true,value:query.action});
@@ -374,8 +404,12 @@ export function createAdmin({ request, root, actor }) {
     const head=box('title',node('h2',people?'账号名录':'变更记录'));
     if (people) {
       const add=button('新增员工',()=>account('create')); add.className='primary';
-      head.append(line(button('新建部门',()=>editUnit()),add));
-      if (units.length<=1) head.append(node('p','下拉框只列出已建部门。可在新增员工时直接新建部门，无需退出表单。','admin-note'));
+      if (scoped) {
+        head.append(add,node('p','只管理本部门员工。负责人、财务岗位、受保护账号和跨部门账号请联系超级管理员处理。','admin-note'));
+      } else {
+        head.append(line(button('新建部门',()=>editUnit()),add));
+        if (units.length<=1) head.append(node('p','下拉框只列出已建部门。可在新增员工时直接新建部门，无需退出表单。','admin-note'));
+      }
     }
     content.append(head,form);
     const params={...query};

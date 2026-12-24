@@ -34,7 +34,9 @@ type Session struct {
 	PreviewAdminID              string // Original binding, never inferred from the active business role.
 	MustChangePassword          bool
 	SystemAdmin                 bool // Applies to the chosen binding only, never to a preview session.
+	DepartmentAdmin             bool // Direct department manager only; mutually exclusive with SystemAdmin.
 	SystemPreview, RoleOnly     bool
+	DepartmentPreview           bool       // A read-only overlay limited to SystemOwner's department.
 	PreviewStudentID            string     // Roster-only preview; never a login binding.
 	SystemOwner                 core.Actor // Only set during system workspace preview.
 }
@@ -122,6 +124,16 @@ func (s *Service) Login(ctx context.Context, raw, password, bindingID, previousT
 	if err != nil {
 		return none, err
 	}
+	if a.employeeName != "" {
+		// The name may have changed or become ambiguous during password verification.
+		uid, err := EmployeeByName(ctx, tx, a.employeeName)
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && uid != a.credentials.UserID {
+			return none, invalidCredentials()
+		}
+		if err != nil {
+			return none, err
+		}
+	}
 	if err = a.refund(ctx, q); err != nil {
 		return none, err
 	}
@@ -177,7 +189,7 @@ func (s *Service) Login(ctx context.Context, raw, password, bindingID, previousT
 	if binding.PreviewAdmin {
 		session.PreviewAdminID = binding.BindingID
 	} else {
-		session.SystemAdmin = binding.SystemAdmin
+		session.SystemAdmin, session.DepartmentAdmin = issued.SystemAdmin, issued.DepartmentAdmin
 	}
 	return session, nil
 }
@@ -201,7 +213,8 @@ func authenticate(ctx context.Context, q *idstore.Queries, t tokenMaterial, toke
 	session := Session{
 		Actor:       core.Actor{UserID: r.UserID, BindingID: r.BindingID, DepartmentID: r.DepartmentID, Role: r.Role},
 		DisplayName: r.DisplayName, DepartmentName: r.DepartmentName, CSRFToken: t.csrf(), Token: token, ExpiresAt: r.ExpiresAt.Time,
-		PreviewAdminID: r.PreviewAdminID, MustChangePassword: r.MustChangePassword, SystemAdmin: r.SystemAdmin && r.PreviewAdminID == "",
+		PreviewAdminID: r.PreviewAdminID, MustChangePassword: r.MustChangePassword,
+		SystemAdmin: r.SystemAdmin && r.PreviewAdminID == "", DepartmentAdmin: r.DepartmentAdmin && r.PreviewAdminID == "",
 	}
 	if directEmployee(session) {
 		session.CanSwitchIdentity = r.OtherWorkIdentity
@@ -209,12 +222,42 @@ func authenticate(ctx context.Context, q *idstore.Queries, t tokenMaterial, toke
 	}
 	if r.SystemPreview {
 		session.SystemOwner = session.Actor
-		session.SystemPreview, session.RoleOnly = true, r.RoleOnly
+		session.SystemPreview, session.DepartmentPreview, session.RoleOnly = true, r.DepartmentAdmin, r.RoleOnly
 		session.PreviewStudentID = r.WorkspaceStudentID
 		session.Actor = core.Actor{UserID: r.WorkspaceUserID, BindingID: r.WorkspaceBindingID, DepartmentID: r.WorkspaceDepartmentID, Role: r.WorkspaceRole}
 		session.DepartmentName, session.DisplayName = r.WorkspaceDepartmentName, r.WorkspaceDisplayName
 	}
 	return session, nil
+}
+
+// Lock after the user and binding. A fresh statement after any lock wait must
+// still project exactly the same principal, privileges and preview target.
+func (s *Service) lockSession(ctx context.Context, tx pgx.Tx, current Session, t tokenMaterial, owner core.Actor, rotate bool) error {
+	const row = `SELECT 1 FROM sessions s WHERE token_hash=$1 AND user_id=$2 AND binding_id=$3 AND preview_admin_binding_id IS NULL
+		AND ($4::boolean OR EXISTS (SELECT FROM employee_work_bindings b WHERE b.id=s.binding_id AND b.user_id=s.user_id))`
+	query := row + ` FOR SHARE OF s`
+	if rotate {
+		query = row + ` FOR UPDATE OF s`
+	}
+	var present int
+	err := tx.QueryRow(ctx, query, t.hash(), owner.UserID, owner.BindingID, current.SystemAdmin || current.SystemPreview).Scan(&present)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return unauthenticated()
+	}
+	if err != nil {
+		return err
+	}
+	live, err := authenticate(ctx, s.q.WithTx(tx), t, current.Token)
+	if err != nil {
+		return err
+	}
+	if live.Actor != current.Actor || live.SystemOwner != current.SystemOwner || live.SystemAdmin != current.SystemAdmin ||
+		live.DepartmentAdmin != current.DepartmentAdmin || live.DepartmentPreview != current.DepartmentPreview ||
+		live.SystemPreview != current.SystemPreview || live.RoleOnly != current.RoleOnly || live.PreviewAdminID != current.PreviewAdminID ||
+		live.PreviewStudentID != current.PreviewStudentID || live.MustChangePassword != current.MustChangePassword || live.CSRFToken != current.CSRFToken {
+		return unauthenticated()
+	}
+	return nil
 }
 
 func (s *Service) Logout(ctx context.Context, token string, a core.Actor) error {

@@ -42,7 +42,7 @@ function adminRequest(csrfToken: string, signal: AbortSignal) {
 
 function ManagementForms({ section, session }: { section: AdminSection; session: Session }) {
   const host = useRef<HTMLDivElement>(null);
-  const { csrfToken, userId, displayName } = session;
+  const { csrfToken, userId, displayName, departmentAdmin } = session;
   useLayoutEffect(() => {
     const container = host.current!;
     const shadow = container.shadowRoot ?? container.attachShadow({ mode: 'open' });
@@ -52,14 +52,14 @@ function ManagementForms({ section, session }: { section: AdminSection; session:
     root.id = 'admin';
     shadow.replaceChildren(style, root);
     const controller = new AbortController();
-    const open = createAdmin({ root, actor: { userId, displayName }, request: adminRequest(csrfToken, controller.signal) });
+    const open = createAdmin({ root, actor: { userId, displayName, departmentAdmin }, request: adminRequest(csrfToken, controller.signal) });
     open(section);
     return () => {
       controller.abort();
       open(null);
       shadow.replaceChildren();
     };
-  }, [section, csrfToken, userId, displayName]);
+  }, [section, csrfToken, userId, displayName, departmentAdmin]);
   return <div ref={host} />;
 }
 
@@ -77,6 +77,7 @@ function Registration({ session, section }: { session: Session; section: 'entry'
 
 export default function SystemAdmin({ session }: { session: Session }) {
   const [section, setSection] = useState<typeof sections[number][0]>('overview');
+  const title = session.departmentAdmin ? '部门管理' : '系统管理';
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<unknown>();
   async function leave() {
@@ -87,19 +88,20 @@ export default function SystemAdmin({ session }: { session: Session }) {
   }
   return <div className="workspace">
     <SystemHeader session={session} onLogout={leave} leaving={leaving}>
-      <Link className={`header-action ${styles.global}`} to="/system/workspace">全局工作台</Link>
+      <Link className={`header-action ${styles.global}`} to="/system/workspace">{session.departmentAdmin ? '部门岗位预览' : '全局工作台'}</Link>
       <Link className="header-action" to="/home">本部门工作台</Link>
       <Link className="header-action" to="/password">修改密码</Link>
     </SystemHeader>
     <main id="system-main" className="workspace-main" tabIndex={-1}>
-      <h1>系统管理</h1>
+      <h1>{title}</h1>
       {error != null && <Failure error={error} />}
-      <nav className={styles.sections} aria-label="系统管理">
-        {sections.map(([key, label]) => <button key={key} type="button" aria-pressed={section === key} onClick={() => setSection(key)}>{label}</button>)}
+      <nav className={styles.sections} aria-label={title}>
+        {sections.map(([key, label]) => key === 'offers' && !session.systemAdmin ? null :
+          <button key={key} type="button" aria-pressed={section === key} onClick={() => setSection(key)}>{key === 'overview' && session.departmentAdmin ? '部门概览' : label}</button>)}
       </nav>
       {section === 'overview' ? <SystemOverview session={session} />
         : section === 'entry' || section === 'offers' ? <Registration session={session} section={section} key={session.csrfToken} />
-        : section === 'import' ? <ManagerImport csrfToken={session.csrfToken} key={session.csrfToken} />
+        : section === 'import' ? <ManagerImport csrfToken={session.csrfToken} departmentName={session.departmentAdmin ? session.departmentName : undefined} key={session.csrfToken} />
         : <ManagementForms section={section} session={session} />}
     </main>
   </div>;

@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Authenticate and rotate the session cookie
-         * @description A live cookie requires its CSRF token. After password verification, use the last valid staff choice or return a binding challenge. Mixed employee and non-work accounts always require explicit selection.
+         * @description Registered identifiers take precedence. An unambiguous employee name may also be used with the same password. A live cookie requires its CSRF token. After password verification, use the last valid staff choice or return a binding challenge. Mixed employee and non-work accounts always require explicit selection.
          */
         post: operations["login"];
         delete?: never;
@@ -87,17 +87,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 超级管理员查看全部部门及可供预览的在岗身份
+         * 查看可管理部门及可供预览的在岗身份，部门负责人仅限本部门
          * @description 包括待首次改密的在岗员工及尚未绑定登录账号的学籍；空部门也列出。不返回登录标识、密码、具名授权或系统和演示账号。
          */
         get: operations["listSystemDepartments"];
         put?: never;
         /**
          * 进入或切换部门只读预览，轮换会话而不延长有效期
-         * @description 仅限直接登录的超级管理员及其已验证的只读预览。bindingId 选择在岗身份，studentId 仅供学生角色选择本部门未绑定账号的学籍，两者互斥。均省略时不关联个人。切换后通过 /me 获取新身份和 CSRF 令牌。
+         * @description 仅限直接登录的超级管理员、部门负责人及其已验证的只读预览。部门负责人仅可预览本部门。bindingId 选择在岗身份，studentId 仅供学生角色选择本部门未绑定账号的学籍，两者互斥。均省略时不关联个人。切换后通过 /me 获取新身份和 CSRF 令牌。
          */
         post: operations["enterSystemPreview"];
-        /** 退出只读预览，轮换会话并恢复原超级管理员身份 */
+        /** 退出只读预览，轮换会话并恢复原管理身份 */
         delete: operations["leaveSystemPreview"];
         options?: never;
         head?: never;
@@ -111,7 +111,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 超级管理员只读查看全部部门或指定部门的业务汇总，不切换登录身份 */
+        /** 查看可管理范围的业务汇总，不切换登录身份 */
         get: operations["getSystemOverview"];
         put?: never;
         post?: never;
@@ -131,8 +131,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 超级管理员预检或确认导入名单、学生归属与授课记录
-         * @description 只接受管理页专用模板。预检不保存业务记录或文件。确认须在 15 分钟内提交同一范围、文件、凭证及预检摘要；不覆盖已有数据。
+         * 超级管理员或部门负责人预检、确认导入名单、学生归属与授课记录
+         * @description 只接受管理页专用模板，部门负责人仅可导入本部门。员工登录标识可以留空，重名须填写不同的唯一标识。预检不保存业务记录或文件。确认须在 15 分钟内提交同一范围、文件、凭证及预检摘要；不覆盖已有数据。
          */
         post: operations["importSystemData"];
         delete?: never;
@@ -148,12 +148,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 超级管理员查看部门、员工、学生、授课、规则或审计日志 */
+        /** 管理人员查看授权范围内的部门、员工、重名提示、学生、授课、规则或审计日志 */
         get: operations["readAdministration"];
         put?: never;
         /**
          * 管理组织、员工、授权和业务规则，直接建档、派师或登记授课
-         * @description 经办人取自当前会话。data 按操作严格校验。学生建档、派师和授课只开放给实际登录的超级管理员，不代签合同或自动支付课时费。
+         * @description 经办人取自当前会话。data 按操作严格校验。实际登录的部门负责人只能办理本部门业务；跨部门授权、全局商品和财务岗位授权由超级管理员办理。不会代签合同或自动支付课时费。
          */
         post: operations["executeAdministration"];
         delete?: never;
@@ -1189,6 +1189,26 @@ export interface paths {
         put?: never;
         /** Add a qualified teacher service to an owned plan; never reassign existing services */
         post: operations["assignAdvisee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/advising/students/{id}/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        /** Read login availability for an assigned student or an administrator's in-scope enrollment; no previews */
+        get: operations["getAdvisingStudentLogin"];
+        /** Provision a new student-only login or reset its temporary password without changing its owner */
+        put: operations["setAdvisingStudentLogin"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3180,6 +3200,25 @@ export interface components {
             classType?: string;
             targetSchool?: string;
         };
+        AdvisingStudentLogin: {
+            /** @enum {string} */
+            status: "unbound" | "active" | "restricted";
+            /** @description Opaque revision of the enrollment and its dedicated account */
+            version?: string;
+            /** @description Current login for an active student-only account */
+            identifier?: string;
+            /** @description Available student number for first-time provisioning */
+            suggestedIdentifier?: string;
+        };
+        AdvisingStudentLoginInput: {
+            /** @enum {string} */
+            action: "create" | "reset";
+            version: string;
+            /** @description Required only for a new login */
+            identifier?: string;
+            /** Format: password */
+            password: string;
+        };
         AdvisingAssignmentInput: {
             teacherId: components["schemas"]["Id"];
             /** @enum {string} */
@@ -4617,6 +4656,8 @@ export interface components {
                 skipped: boolean;
                 /** @enum {string} */
                 attendance?: "pending" | "supplemented";
+                /** @description 员工重名或姓名与他人工号冲突，须使用独立登录标识 */
+                duplicateName?: boolean;
             }[];
             issues: {
                 sheet: string;
@@ -4667,8 +4708,12 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
             previewAdminBindingId?: components["schemas"]["Id"];
-            /** @description 原身份是可切换部门并返回系统管理的超级管理员。当前仅可查看业务页面，无系统管理操作权限。 */
+            /** @description 管理身份已切换至只读预览，当前不具有管理操作权限。 */
             systemPreview?: boolean;
+            /** @description 直接登录的本部门负责人，只有本部门管理权限。 */
+            departmentAdmin?: boolean;
+            /** @description 当前为本部门负责人发起的只读预览，不能跨部门切换。 */
+            departmentPreview?: boolean;
             /** @description 只读岗位视角，不代表具体人员；用户和岗位 ID 仅在预览会话内有效。 */
             roleOnly?: boolean;
             /** @description 仅在按未绑定账号的学籍只读预览时返回；用户和岗位 ID 仅在本次预览会话内有效。 */
@@ -4678,7 +4723,7 @@ export interface components {
             /** @description 为 true 时仅可查看当前身份、修改本人密码或退出登录。 */
             mustChangePassword: boolean;
         };
-        /** @description A contract original binds to its sales lead. Task evidence, student material, financial evidence and released educational material bind to a delivery, student, uploader or department respectively. A promotion_image (PNG or JPEG only) uses the blogger's user ID as resourceId and is private to the uploading binding. An announcement attachment uses the publishing department ID as resourceId and may be published once by its uploading binding. Staging grants no read authority. Only course proof for task_evidence (assigned teacher, delivery ID) or lesson_evidence (system administrator, student ID) accepts MP4 video with a .mp4 filename up to 128 MiB. Attendance requires a separate PNG or JPEG. All non-video uploads remain limited to 10 MiB. */
+        /** @description A contract original binds to its sales lead. Task evidence, student material, financial evidence and released educational material bind to a delivery, student, uploader or department respectively. A promotion_image (PNG or JPEG only) uses the blogger's user ID as resourceId and is private to the uploading binding. An announcement attachment uses the publishing department ID as resourceId and may be published once by its uploading binding. Staging grants no read authority. Only course proof for task_evidence (assigned teacher, delivery ID) or lesson_evidence (system administrator or managing department director, student ID) accepts MP4 video with a .mp4 filename up to 128 MiB. Attendance requires a separate PNG or JPEG. All non-video uploads remain limited to 10 MiB. */
         UploadInput: {
             /** @enum {string} */
             purpose?: "department_material" | "contract_original" | "task_evidence" | "student_material" | "finance_evidence" | "library_material" | "promotion_image" | "announcement" | "lesson_evidence";
@@ -5564,7 +5609,7 @@ export interface operations {
     getSystemOverview: {
         parameters: {
             query?: {
-                /** @description 部门编码，省略时汇总全部部门 */
+                /** @description 部门编码，省略时超级管理员汇总全部部门，部门负责人仅限本部门 */
                 department?: string;
             };
             header?: never;
@@ -5651,7 +5696,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                section: "units" | "people" | "rules" | "audit" | "entryStaff" | "students" | "lessons" | "offers" | "offerResources" | "financeAccess";
+                section: "units" | "people" | "nameCheck" | "rules" | "audit" | "entryStaff" | "students" | "lessons" | "offers" | "offerResources" | "financeAccess";
             };
             cookie?: never;
         };
@@ -7761,6 +7806,66 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    getAdvisingStudentLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Only a dedicated, enabled student account exposes its login identifier */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisingStudentLogin"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    setAdvisingStudentLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvisingStudentLoginInput"];
+            };
+        };
+        responses: {
+            /** @description Login updated and personal password change required */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisingStudentLogin"];
+                };
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];

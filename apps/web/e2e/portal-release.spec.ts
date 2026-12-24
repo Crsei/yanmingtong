@@ -47,14 +47,22 @@ for (const role of Object.keys(privatePaths) as Session['role'][]) test(`@portal
   const rail = page.getByRole('navigation', { name: '工作台导航' });
   await expect(rail.locator('a[href="/home"]')).toBeVisible();
   await expect(rail.locator('a[href="/inbox"]')).toBeVisible();
-  await expect(rail.locator('a:not([href="/home"]):not([href="/inbox"])')).toHaveCount(0);
+  await expect(rail.locator('a[href="/system"]')).toHaveCount(role === 'director' ? 1 : 0);
+  await expect(rail.locator('a:not([href="/home"]):not([href="/inbox"]):not([href="/system"])')).toHaveCount(0);
   for (const path of privatePaths[role]) {
     await page.goto(path);
     const denied = path === '/sales/leads' ? '当前环境未开放销售工作台' : '当前环境未开放此工作区';
     await expect(page.getByRole('heading', { name: denied })).toBeVisible();
     await expect(rail.locator(`a[href="${path}"]`)).toHaveCount(0);
   }
+  expect(business).toEqual([]);
   await page.goto('/system/workspace');
+  if (role === 'director') {
+    await expect(page.getByRole('heading', { name: '部门岗位预览' })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: '查看部门' }).locator('option')).toHaveCount(1);
+    expect([...new Set(business)]).toEqual(['/api/v1/system/workspace']);
+    return;
+  }
   await expect(page).toHaveURL(url => url.pathname === '/home');
   await expect(rail).toBeVisible();
   await expect(page.getByRole('link', { name: '全局工作台' })).toHaveCount(0);

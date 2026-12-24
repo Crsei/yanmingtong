@@ -173,7 +173,8 @@ export async function enterSystemPreview(target: components['schemas']['SystemPr
   const original = snapshot.session;
   const owner = original.previewAdminBindingId ?? original.bindingId;
   const view = await confirmPreview(await identityApi.POST('/system/workspace', { body: target }));
-  if (!view.systemPreview || view.previewAdminBindingId !== owner || view.csrfToken === original.csrfToken ||
+  if (!view.systemPreview || !!view.departmentPreview !== !!(original.departmentAdmin || original.departmentPreview) ||
+    view.previewAdminBindingId !== owner || view.csrfToken === original.csrfToken ||
     view.departmentId !== target.departmentId || view.role !== target.role ||
     view.previewStudentId !== target.studentId || view.roleOnly !== (!target.bindingId && !target.studentId) ||
     (target.bindingId && target.bindingId !== view.bindingId)) {
@@ -185,8 +186,8 @@ export async function leaveSystemPreview() {
   if (snapshot.state !== 'active' || !snapshot.session.systemPreview) throw new Error('当前不在全局预览中');
   const original = snapshot.session;
   const view = await confirmPreview(await identityApi.DELETE('/system/workspace'));
-  if (!view.systemAdmin || view.bindingId !== original.previewAdminBindingId || view.csrfToken === original.csrfToken) {
-    throw new Error('无法确认原管理员身份');
+  if (!(original.departmentPreview ? view.departmentAdmin : view.systemAdmin) || view.bindingId !== original.previewAdminBindingId || view.csrfToken === original.csrfToken) {
+    throw new Error('无法确认原管理身份');
   }
 }
 

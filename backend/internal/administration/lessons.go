@@ -135,13 +135,13 @@ func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original
 	return core.Audit(ctx, tx, core.Actor{}, action, "lesson", lesson, reason, 1)
 }
 
-func lessonRows(ctx context.Context, tx pgx.Tx, q url.Values) ([]json.RawMessage, error) {
+func lessonRows(ctx context.Context, tx pgx.Tx, q url.Values, department string) ([]json.RawMessage, error) {
 	student := q.Get("studentId")
 	if student != "" && !registrationID(student) {
 		return nil, rejected("请选择有效的学生。")
 	}
 	offset, err := strconv.ParseInt(q.Get("offset"), 10, 32)
-	if !unitCode.MatchString(q.Get("department")) || offset < 0 || (err != nil && q.Get("offset") != "") {
+	if !unitCode.MatchString(department) || offset < 0 || (err != nil && q.Get("offset") != "") {
 		return nil, rejected("请选择部门并核对页码。")
 	}
 	rows, err := tx.Query(ctx, `SELECT jsonb_strip_nulls(jsonb_build_object(
@@ -166,7 +166,7 @@ func lessonRows(ctx context.Context, tx pgx.Tx, q url.Values) ([]json.RawMessage
 		WHERE d.code=$1 AND (l.entry_category IS NOT NULL OR $4<>'') AND ($4='' OR l.student_id=nullif($4,'')::uuid)
 		AND ($2='' OR strpos(lower(concat_ws(' ',s.customer_name,s.student_code,t.display_name,
 			CASE WHEN l.entry_category IS NULL THEN p.service_progress ELSE p.description END,l.entry_category)),lower($2))>0)
-		ORDER BY l.occurred_on DESC,l.created_at DESC,l.id DESC LIMIT 31 OFFSET $3`, q.Get("department"), strings.TrimSpace(q.Get("q")), offset, student)
+		ORDER BY l.occurred_on DESC,l.created_at DESC,l.id DESC LIMIT 31 OFFSET $3`, department, strings.TrimSpace(q.Get("q")), offset, student)
 	if err != nil {
 		return nil, err
 	}

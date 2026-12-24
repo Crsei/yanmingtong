@@ -25,13 +25,13 @@ export default function SystemPreviewBar({ session }: { session: Session }) {
       setError(cause);
     }
   }
-  return <aside aria-label="全局工作台只读预览" className={styles.bar}>
+  return <aside aria-label={session.departmentPreview ? '本部门只读预览' : '全局工作台只读预览'} className={styles.bar}>
     <div className={styles.scope}>
       <strong>只读预览</strong>
       <span title={scope}>{scope}</span>
       {session.role === 'student' && <button type="button" disabled={leaving} onClick={() => setChoosing(true)}>切换学生</button>}
       <Link to="/system/workspace">切换预览</Link>
-      <button type="button" disabled={leaving} onClick={leave}>返回系统管理</button>
+      <button type="button" disabled={leaving} onClick={leave}>{session.departmentPreview ? '返回部门管理' : '返回系统管理'}</button>
     </div>
     {choosing && <Suspense fallback={null}><StudentPreviewPicker session={session} close={() => setChoosing(false)} /></Suspense>}
     {error != null && <Failure error={error} />}

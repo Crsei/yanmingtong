@@ -9,6 +9,7 @@ import { Metrics, Notice } from '../../ui/Design';
 import { Completion, Deadline, ExternalLink, Facts, PageRows, TeachingDialog, Tickets, deliveryStage, field, kindName, useAppend, useRoster, type Schema } from './common';
 import { AdvisingEnrollment, AdvisingPlanActions } from './AdvisingActions';
 import { LessonLedger } from './LessonLedger';
+import StudentLogin from './StudentLogin';
 import './advising.css';
 
 type Plan = Schema['B3Advisee'];
@@ -68,7 +69,7 @@ function RosterList({ items }: { items: Plan[] }) {
   return <>
     <Metrics items={metrics} />
     <AdvisingEnrollment />
-    <Notice>本人负责规划可完善升学档案、登记周跟进和发送通知；建档、新增派师分别以当前岗位授权为准。同专业其他学生只读，不能认领、转移或代办。</Notice>
+    <Notice>本人负责的学生可在「学生详情」中开通登录账号、完善升学档案，也可登记周跟进和发送通知。建档、新增派师分别以当前岗位授权为准。同专业其他学生只读，不能认领、转移或代办。</Notice>
     <section className="panel advisor-list" aria-label="学生与规划">
       <div className="biz-toolbar teach-filter">
         <input type="search" aria-label="学生姓名或入学编号" placeholder="学生 / 编号 / 院校" value={filter.name} onChange={e => setFilter({ ...filter, name: e.target.value })} />
@@ -199,9 +200,10 @@ function StudentDetails({ student, plans }: { student: Plan; plans: Plan[] }) {
     </div>
     <div className="teach-drawer-content advisor-detail" ref={content}>
       {!named ? <Notice>同专业只读：不能代为登记联系或发送通知。</Notice>
-        : section === '档案' ? <Notice>仅可完善本人负责规划的目标院校、班型等非敏感资料。同专业其他规划仍只读；姓名、学号及合同归属更正请联系管理员。</Notice>
+        : section === '档案' ? <Notice>本人负责的学生可开通账号或重置临时密码。仅可完善本人负责规划的目标院校、班型等资料；姓名、学号及合同归属更正请联系管理员。</Notice>
         : section === '交付进度' && <Notice>获授权后可为本人负责规划新增派师；已有老师、状态及截止日期不变。完整授课历史按规划展示。</Notice>}
       {section !== '跟进记录' && <>
+        {section === '档案' && named && <StudentLogin id={id} />}
         {plans.map(p => <div className="advisor-plan" key={p.leadId}>
           {plans.length > 1 && <h3>{p.classType || '学生规划'} · {p.targetSchool || '未设置目标学校'}<small>{p.leadId}</small></h3>}
           <PlanDetails plan={p} section={section} />

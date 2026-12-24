@@ -18,7 +18,7 @@ export default function SystemHeader({ session, children, leaving, onLogout, pen
       <div className="workspace-brand"><img src="/brand/symbol.png" width="32" height="24" alt="" />研明通</div>
       <div className={styles.identity}>
         <span className="account-name" title={session.displayName}>{session.displayName}</span>
-        <span className="identity-role">{session.systemPreview ? `${roleLabel(session.role)} · 只读` : '超级管理员'}</span>
+        <span className="identity-role">{session.systemPreview ? `${roleLabel(session.role)} · 只读` : session.departmentAdmin ? `${session.departmentName} · 负责人` : '超级管理员'}</span>
       </div>
       <div className={styles.actions} inert={pending || leaving}>
         {children}

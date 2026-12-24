@@ -26,6 +26,18 @@ type Page struct {
 	NextCursor string
 }
 
+type bindingOnlyKey struct{}
+
+// WithBindingOnly excludes account-wide events from departmental previews:
+// the selected employee may also work in other departments.
+func WithBindingOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, bindingOnlyKey{}, true)
+}
+
+func bindingOnly(ctx context.Context) bool {
+	return ctx.Value(bindingOnlyKey{}) == true
+}
+
 // A delivered hint does not outlive its assignment. Keep this predicate inside
 // pagination and both MarkRead paths so stale IDs do not disclose existence.
 const visibleReminder = ` AND (kind <> 'edu.delivery.reminder' OR EXISTS (
@@ -52,8 +64,8 @@ func (s *Service) List(ctx context.Context, a core.Actor, before int64, limit in
 		CASE WHEN kind='department.announcement' THEN (SELECT a.title FROM department_announcements a
 		JOIN department_announcement_recipients r ON r.announcement_id=a.id
 		WHERE r.notification_id=inbox_notifications.id AND a.id=inbox_notifications.resource_id) END
-		FROM inbox_notifications WHERE recipient_id = $1 AND id <= $2 AND (binding_id IS NULL OR binding_id=$4)`+visibleReminder+`
-		ORDER BY id DESC LIMIT $3`, a.UserID, bound, limit+1, a.BindingID)
+		FROM inbox_notifications WHERE recipient_id = $1 AND id <= $2 AND (binding_id=$4 OR (NOT $5::boolean AND binding_id IS NULL))`+visibleReminder+`
+		ORDER BY id DESC LIMIT $3`, a.UserID, bound, limit+1, a.BindingID, bindingOnly(ctx))
 	if err != nil {
 		return Page{}, err
 	}

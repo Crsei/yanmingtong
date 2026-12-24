@@ -13,7 +13,7 @@ const entryBook = "管理导入"
 var entrySheets = func() []sheetSpec {
 	sheets := []sheetSpec{
 		{Name: "部门与专业", Columns: "*部门编码|*部门名称|专业编码|专业名称"},
-		{Name: "员工", Columns: "*登录标识|*姓名|*部门编码|公司职务|*系统岗位|专业编码|授课资格|学管权限", Unique: []int{0}},
+		{Name: "员工", Columns: "登录标识|*姓名|*部门编码|公司职务|*系统岗位|专业编码|授课资格|学管权限"},
 		{Name: "学生", Columns: "*学号|*学生姓名|*部门编码|专业编码|学管登录标识|销售登录标识|博主登录标识|班型|目标院校|服务状态"},
 		{Name: "授课", Columns: "*课次编号|*日期:entryDate|*部门编码|*学号|*学生姓名|*老师登录标识|*内容|*类别|开始时间:clock|结束时间:clock|*实际分钟:posint|实际课时:units|时薪（元）:yuan|课时费（元）:yuan|录屏或网盘链接:url|授课凭证文件名|参会时间截图文件名"},
 	}

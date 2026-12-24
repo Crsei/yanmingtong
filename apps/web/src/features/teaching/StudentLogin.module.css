@@ -1,0 +1,16 @@
+.login { min-width: 0; overflow-wrap: anywhere; padding: 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
+:global(.advisor-detail) .login { margin-bottom: 16px; }
+.header, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.header span { min-width: 0; font-size: 13px; color: var(--muted); }
+.header strong { color: var(--ink); }
+.header button { margin-left: auto; }
+.login form, .login fieldset { display: grid; gap: 12px; min-width: 0; padding: 0; margin: 0; border: 0; }
+.login form { margin-top: 12px; }
+.login fieldset { grid-template-columns: repeat(auto-fit, minmax(min(100%, 192px), 1fr)); }
+.login label { display: grid; min-width: 0; gap: 6px; font-size: 13px; }
+.login input { min-width: 0; width: 100%; }
+.actions { justify-content: flex-end; }
+.actions button[type=submit] { border-radius: var(--radius-control); padding: 7px 14px; color: white; background: var(--primary); }
+.login p[role] { margin-top: 12px; padding: 8px 12px; border-radius: var(--radius-control); font-size: 13px; }
+.login p[role=status] { background: #eaf6ef; color: #227153; }
+.login p[role=alert] { background: #fff3ec; color: #973424; }
