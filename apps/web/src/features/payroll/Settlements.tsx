@@ -6,11 +6,11 @@ import { dataOrThrow } from '../../lib/api';
 import { DownloadFile, PageLink, Pager, Panel, QueryState } from '../../ui/Business';
 import { Empty, Failure } from '../../ui/Feedback';
 import { Metrics, Notice } from '../../ui/Design';
-import { Grid } from '../finance/shared';
+import { ClaimEvidence, Grid } from '../finance/shared';
 import { minor, MoneyDialog, Status } from '../finance/Presentation';
 import { AllocationList, Evidence, Field, PostingResult } from './ClaimView';
 import { amountText, approved, payeeLabel, studentLabel, unitsText } from './display';
-import { categoryName, claimPath, directionName, kindName, moneyPattern, settlementPath, useClaims, usePosting, useSettlement, type Claim, type FileView, type Payment, type PaymentInput, type Settlement } from './data';
+import { categoryName, claimCategory, claimPath, directionName, kindName, moneyPattern, settlementPath, useClaims, usePosting, useSettlement, type Claim, type FileView, type Payment, type PaymentInput, type Settlement } from './data';
 
 function monthGroup(c: Claim) { return `${c.payeeId}:${c.currency}:${c.direction}`; }
 const sections = [['lesson','授课老师'],['fixed','固定劳务人员'],['frontend','前端费用'],['expense','其他支出'],['','全部费用']] as const;
@@ -131,7 +131,7 @@ export function Settlements() {
             {visible.map(c=><tr key={c.id} data-selected={!!selected && !c.settlementId && c.occurredOn.startsWith(month) && !!month}>
               <th scope="row" className="money-copy"><PageLink to={claimPath(false,c.id)}>{fixed?session.departmentName:expense?c.occurredOn:c.occurredOn.slice(0,7)}</PageLink>
                 <small className="money-note">{fixed || expense || !c.studentId?payee(c):studentLabel(c)}</small></th>
-              <td className="money-copy">{c.description}<small className="money-note">{kindName(c.kind)} · {categoryName(c.category)}{!selected && !fixed && !expense && c.studentId && ` · ${payee(c)}`}</small></td>
+              <td className="money-copy">{c.description}<small className="money-note">{kindName(c.kind)} · {claimCategory(c)}{!selected && !fixed && !expense && c.studentId && ` · ${payee(c)}`}</small></td>
               <td><Basis claim={c}/></td>
               <td>{amountText(c.currency,c.amount)}{c.direction==='in' && '（退回）'}</td><td>{c.paid}</td><td>{c.unpaid}</td>
               <td>{c.settlementId ? <PageLink to={settlementPath(c.settlementId)}>{c.state==='settled'?'已结算':'查看月结单'}</PageLink>
@@ -140,7 +140,7 @@ export function Settlements() {
                   setMonth(c.occurredOn.slice(0,7));
                   monthInput.current?.focus();
                 }}>选择归集</button>}</td>
-              <td><DownloadFile id={c.evidenceId}>查看报账凭证</DownloadFile></td>
+              <td><ClaimEvidence id={c.evidenceId}>查看报账凭证</ClaimEvidence></td>
               <td><time dateTime={c.lastPaymentOn??c.occurredOn}>{c.lastPaymentOn??c.occurredOn}</time><small className="money-note">{c.lastPaymentOn?'最近付款':'发生日'}</small></td>
             </tr>)}
           </Grid>
@@ -172,13 +172,13 @@ export function Settlements() {
 function PaymentLine({claim:c}:{claim:Claim}) {
   const proof=c.reviews.find(r=>r.revision===c.revision && r.decision==='verify')?.evidenceId;
   return <article className="pay-line">
-    <div className="page-heading"><strong>{kindName(c.kind)} · {categoryName(c.category)}</strong><time dateTime={c.occurredOn}>{c.occurredOn}</time></div>
+    <div className="page-heading"><strong>{kindName(c.kind)} · {claimCategory(c)}</strong><time dateTime={c.occurredOn}>{c.occurredOn}</time></div>
     <div>{c.description}</div>
     {c.studentId && <div>{studentLabel(c)}</div>}
     {c.lesson && <div>{c.lesson.minutes} 分钟 · {unitsText(c.units)} 课时 × {amountText(c.currency,c.unitRate)}</div>}
     {c.origin && <div>{c.kind==='frontend'?`计提基数 / 费率：${c.origin.basis} / ${c.origin.rate}`:`批准额度：${c.currency} ${c.origin.basis}`}</div>}
     <div className="pay-proofs">
-      <DownloadFile id={c.evidenceId}>查看申报凭证</DownloadFile>
+      {c.evidenceId ? <DownloadFile id={c.evidenceId}>查看申报凭证</DownloadFile> : '申报凭证未提供'}
       {proof && <DownloadFile id={proof}>查看核验凭证</DownloadFile>}
       <span>未付 {amountText(c.currency,c.unpaid)}</span>
     </div>
@@ -276,8 +276,8 @@ export function SettlementDetail({id}: {id:string}) {
         <p className="biz-note">单号：{s.id} · 收款对象：{recipient} · 收款人编号：{s.payeeId}</p>
         <Grid heads={['日期 / 内容','类别','核算依据','应付','已付','未付','报账文件','操作']}>{s.lines.map(c=>
           <tr key={c.id}><th className="money-copy" scope="row">{c.occurredOn}<small className="money-note">{c.description}</small></th>
-            <td>{kindName(c.kind)} · {categoryName(c.category)}</td><td><Basis claim={c}/></td>
-            <td>{c.amount}</td><td>{c.paid}</td><td>{c.unpaid}</td><td><DownloadFile id={c.evidenceId}>查看报账凭证</DownloadFile></td>
+            <td>{kindName(c.kind)} · {claimCategory(c)}</td><td><Basis claim={c}/></td>
+            <td>{c.amount}</td><td>{c.paid}</td><td>{c.unpaid}</td><td><ClaimEvidence id={c.evidenceId}>查看报账凭证</ClaimEvidence></td>
             <td><PageLink to={claimPath(false,c.id)}>查看核验详情</PageLink></td>
           </tr>)}</Grid>
         {s.lines.filter(c=>c.allocations.length).map(c=><div key={c.id}><h3 className="money-subhead">{c.description} · 实付分摊</h3><AllocationList claim={c}/></div>)}

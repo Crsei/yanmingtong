@@ -2,10 +2,11 @@ import { useRouter, useRouterState } from '@tanstack/react-router';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { dataOrThrow } from '../../lib/api';
 import { useWorkspace } from '../../lib/workspace';
-import { DownloadFile, PageLink, PageTitle, Pager, Panel, QueryState } from '../../ui/Business';
+import { PageLink, PageTitle, Pager, Panel, QueryState } from '../../ui/Business';
 import { Metrics, Notice } from '../../ui/Design';
 import { MoneyDialog, Status } from './Presentation';
-import { Facts, Grid, kindLabel, limit, nextKey, None, PeriodFields, personPage, size, stateLabel, useListCursor, useMoneyQuery, uuidPattern, type Period, type Schema } from './shared';
+import { ClaimEvidence, Facts, Grid, kindLabel, limit, nextKey, None, PeriodFields, personPage, size, stateLabel, useListCursor, useMoneyQuery, uuidPattern, type Period, type Schema } from './shared';
+import { claimCategory } from '../payroll/data';
 
 const titles = {operations: '部门经营', quality: '服务质量', personnel: '劳务人员'};
 type Report = keyof typeof titles;
@@ -285,7 +286,7 @@ function FixedPayments({person,filter}:{person:Person;filter:Filter}) {
       <p className="biz-note">部门已核验账本 · 按页筛选固定工资，页内按发生日倒序。</p>
       {rows.length?<Grid heads={['发生日 / 工作内容','应结','已付','未付','结算状态','报账文件']}>
         {rows.map(r=><tr key={r.id}><th scope="row" className="money-copy">{r.occurredOn}<small className="money-note">{r.description}</small></th><td>{amount(r.currency,r.amount)}</td>
-          <td>{amount(r.currency,r.paid)}</td><td>{amount(r.currency,r.unpaid)}</td><td><Status state={r.state}>{stateLabel(r.state)}</Status></td><td><DownloadFile id={r.evidenceId}>查看附件</DownloadFile></td></tr>)}
+          <td>{amount(r.currency,r.paid)}</td><td>{amount(r.currency,r.unpaid)}</td><td><Status state={r.state}>{stateLabel(r.state)}</Status></td><td><ClaimEvidence id={r.evidenceId}>查看附件</ClaimEvidence></td></tr>)}
       </Grid>:<None>本页没有该人员的固定工资记录。</None>}
       <Pager cursor={cursor} next={nextKey(d.entries,r=>r.id)} onChange={setCursor}/>
     </>;
@@ -341,10 +342,10 @@ function TeacherLedger({id,filter,workload=false}:{id:string;filter:Filter;workl
       {d.entries.slice(0,size).sort((a,b)=>b.occurredOn.localeCompare(a.occurredOn)).map(c=>
         <tr key={c.id}>
           <th scope="row">{c.occurredOn}<small className="money-note">{c.lesson?.studentName??c.studentId}</small></th>
-          <td className="money-copy">{c.lesson?.content??c.description}</td><td>{c.lesson?`${c.units} × ${c.unitRate}`:'—'}</td>
+          <td className="money-copy">{c.lesson?.content??c.description}{c.lesson && <small className="money-note">{claimCategory(c)}</small>}</td><td>{c.lesson?`${c.units} × ${c.unitRate}`:'—'}</td>
           <td>{c.currency} {c.amount}{c.direction==='in'?'（退回）':''}</td><td>{c.paid}</td><td>{c.unpaid}</td>
           <td><Status state={c.state}>{stateLabel(c.state)}</Status></td>
-          <td><DownloadFile id={c.evidenceId}>查看附件</DownloadFile></td><td>{c.lastPaymentOn??'—'}</td>
+          <td><ClaimEvidence id={c.evidenceId}>查看附件</ClaimEvidence></td><td>{c.lastPaymentOn??'—'}</td>
         </tr>)}
     </Grid>:<None>该老师在所选期间没有已核验的来源记录。</None>}
     <Pager cursor={cursor} next={nextKey(d.entries,r=>r.id)} onChange={setCursor}/>
@@ -356,9 +357,9 @@ function VerifiedLessons({rows}:{rows:Schema['B4Claim'][]}) {
     <h3 className="money-subhead">已核验授课 · 本页教师账本</h3>
     <Grid heads={['学生','服务内容','发生日','授课进度','附件']}>
       {rows.map(c=>c.lesson&&<tr key={c.id}>
-        <th scope="row">{c.lesson.studentName??c.lesson.studentId}</th><td>{c.lesson.content}</td><td>{c.occurredOn}</td>
+        <th scope="row">{c.lesson.studentName??c.lesson.studentId}</th><td>{c.lesson.content}<small className="money-note">{claimCategory(c)}</small></td><td>{c.occurredOn}</td>
         <td><Progress label="授课进度" value={String(c.lesson.progress)}/></td>
-        <td><DownloadFile id={c.evidenceId}>报账附件</DownloadFile></td>
+        <td><ClaimEvidence id={c.evidenceId}>报账附件</ClaimEvidence></td>
       </tr>)}
     </Grid>
   </>;

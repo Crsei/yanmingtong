@@ -8,24 +8,28 @@ import { Evidence, Field, LessonFacts, PostingResult } from './ClaimView';
 import { LessonCategories } from './LessonCategories';
 import { ReviewRows, TeacherStatements } from './StatementTables';
 import { payeeLabel, studentLabel } from './display';
-import { categoryName, claimPath, draftable, kindName, states, useClaims, usePosting, useSources, type Claim, type FileView, type Source } from './data';
+import { claimCategory, claimPath, draftable, kindName, states, useClaims, usePosting, useSources, type Claim, type FileView, type Source } from './data';
 
 function Draft({ source: s, teacher, accepted, close }: {source: Source; teacher: boolean; accepted: (c: Claim) => void; close: () => void}) {
-  const { api } = useWorkspace();
+  const { api, session } = useWorkspace();
   const [description, setDescription] = useState('');
   const [file, setFile] = useState<FileView | null>(null);
+  const [pending, setPending] = useState(false);
   const action = usePosting();
-  const busy = action.busy || action.uncertain;
+  const busy = action.busy || action.uncertain || !!session.systemPreview || !!session.previewAdminBindingId;
+  const blocked = busy || pending || !description.trim() || (s.kind === 'lesson' ? !s.lesson?.quote?.amount : !file);
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy || !file || !description.trim() || !draftable(s.kind)) return;
-    const body = { kind: s.kind, sourceId: s.id, evidenceId: file.id, description: description.trim() };
+    if (blocked || !draftable(s.kind)) return;
+    const source = { sourceId: s.id, description: description.trim() };
+    const body = file ? { ...source, kind: s.kind, evidenceId: file.id } : { ...source, kind: 'lesson' as const };
     void action.post(async () => dataOrThrow(await api.POST(teacher ? '/teaching/me/claims' : '/finance/claims', { body })), accepted);
   }
   return <form className="biz-fields pay-rate-form" onSubmit={submit}><h3>从此来源申报 · {kindName(s.kind)}</h3><p>人员、类别及费用由来源和已批准政策确定，不在此处手填单价或项目金额。</p>
     <Field label="工作内容"><textarea required maxLength={2048} value={description} onChange={e=>setDescription(e.target.value)} disabled={busy}/></Field>
     {s.lesson?.quote && <p>{s.lesson.quote.amount ? `按实际 ${s.lesson.minutes} 分钟和核准单价，预计 ${s.lesson.quote.amount} ${s.lesson.quote.currency}。生成草稿后请核对服务端精确金额，再确认提交。` : s.lesson.quote.message}</p>}
-    <Evidence label="申报凭证" set={setFile} disabled={busy}/><div className="biz-actions"><button className="biz-primary" disabled={busy || !file || !description.trim() || (s.kind === 'lesson' && !s.lesson?.quote?.amount)}>生成申报草稿</button><button type="button" className="button outline" disabled={action.busy} onClick={close}>取消填写</button></div><PostingResult action={action}/></form>;
+    {s.kind === 'lesson' && <small className="money-note">首次课时申报的凭证可选，不影响送交独立核验。</small>}
+    <Evidence label="申报凭证" set={setFile} disabled={busy} onPendingChange={setPending}/><div className="biz-actions"><button className="biz-primary" disabled={blocked}>生成申报草稿</button><button type="button" className="button outline" disabled={action.busy} onClick={close}>取消填写</button></div><PostingResult action={action}/></form>;
 }
 export function Sources({teacher}: {teacher: boolean}) {
   const [cursor, setCursor] = useState<string>();
@@ -36,7 +40,7 @@ export function Sources({teacher}: {teacher: boolean}) {
     {created && <p role="status">草稿已生成：{created.description} · {created.amount} {created.currency}　<PageLink to={claimPath(teacher, created.id)}>查看申报详情</PageLink></p>}
     <QueryState query={query}>{p => <>{p.items.length ? p.items.map(s => <article className="money-source" key={`${s.kind}:${s.id}`}>
       <div className="page-heading">
-        <div><strong>{kindName(s.kind)} · {categoryName(s.category)}{s.lesson && ` · ${studentLabel(s)}`}</strong><small className="money-note">{s.occurredOn} · {s.description}</small></div>
+        <div><strong>{kindName(s.kind)} · {claimCategory(s)}{s.lesson && ` · ${studentLabel(s)}`}</strong><small className="money-note">{s.occurredOn} · {s.description}</small></div>
         <strong>{s.lesson?.quote?.amount ? `${s.lesson.quote.amount} ${s.lesson.quote.currency}` : `${s.lesson?.quote?.units ?? s.basis} ${s.kind === 'lesson' ? '课时' : s.currency ?? ''}`}</strong>
         {s.kind === 'expense' && !teacher ? <PageLink to="/finance/expenses">登记预算支出</PageLink> : draftable(s.kind) && selected!==s.id && <button type="button" className="button outline" onClick={()=>{setSelected(s.id);setCreated(null);}}>填写申报</button>}
       </div>
@@ -57,10 +61,10 @@ export function ClaimCollection({teacher, lessonsOnly = false, title}: {teacher:
   const [keyword,setKeyword] = useState('');
   const query = useClaims(teacher, cursor, month);
   const page = query.data?.items;
-  const categories = new Set(page?.filter(c=>!lessonsOnly || c.kind==='lesson').map(c=>c.category));
+  const categories = new Set(page?.filter(c=>!lessonsOnly || c.kind==='lesson').map(claimCategory));
   const filters = <div className="pay-filters" role="group" aria-label={lessonsOnly?'已申报的授课记录':teacher?'我的申报与发放记录':'部门申报队列'}>
     {lessonsOnly && <span className="pay-dept" title={session.departmentName}>部门：{session.departmentName}</span>}
-    <Field label="类别"><select aria-label="本页类别" value={category} onChange={e=>setCategory(e.target.value)}><option value="">全部</option>{Array.from(categories,v=><option key={v} value={v}>{categoryName(v)}</option>)}</select></Field>
+    <Field label="类别"><select aria-label="本页类别" value={category} onChange={e=>setCategory(e.target.value)}><option value="">全部</option>{Array.from(categories,v=><option key={v} value={v}>{v}</option>)}</select></Field>
     <Field label="月份"><input aria-label="发生月份" type="month" value={month} onChange={e=>{setMonth(e.target.value); setCursor(undefined);setCategory('');}}/></Field>
     <Field label="状态"><select aria-label="本页状态" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">全部</option>{Object.entries(states).map(([value,name])=><option key={value} value={value}>{name}</option>)}{teacher && <option value="paid">已有发放记录</option>}</select></Field>
     {lessonsOnly && <input type="search" value={keyword} aria-label="搜索本页授课记录" placeholder="搜索学生、老师或授课内容" onChange={e=>setKeyword(e.target.value)}/>}
@@ -68,7 +72,7 @@ export function ClaimCollection({teacher, lessonsOnly = false, title}: {teacher:
   </div>;
   const content = <QueryState query={query}>{p => {
     const term=keyword.trim();
-    const rows=p.items.filter(c=>(!lessonsOnly || c.kind==='lesson') && (!category || c.category===category)
+    const rows=p.items.filter(c=>(!lessonsOnly || c.kind==='lesson') && (!category || claimCategory(c)===category)
       && (!filter || (filter==='paid' ? c.allocations.length>0 : c.state===filter))
       && (!term || c.lesson?.studentName?.includes(term) || c.lesson?.teacherName?.includes(term) || c.description.includes(term) || c.lesson?.content.includes(term)));
     return <>
@@ -82,14 +86,15 @@ export function ClaimCollection({teacher, lessonsOnly = false, title}: {teacher:
   </> : <section className="panel pay-review">{filters}{content}</section>;
 }
 function CategoryList({rows}: {rows: (Claim|Source)[]}) {
-  const groups = new Map<string, {kind: string; category: string; versions: Set<string>}>();
+  const groups = new Map<string, {kind: string; category: string; label: string; versions: Set<string>}>();
   for (const r of rows) {
-    const key = `${r.kind}:${r.category}`;
-    const group = groups.get(key) ?? {kind:r.kind,category:r.category,versions:new Set<string>()};
+    const label = claimCategory(r);
+    const key = `${r.kind}:${r.category}:${label}`;
+    const group = groups.get(key) ?? {kind:r.kind,category:r.category,label,versions:new Set<string>()};
     if ('policyVersion' in r) group.versions.add(r.policyVersion);
     groups.set(key, group);
   }
-  return groups.size ? <Grid heads={['费用类别','类型','类别代码','已使用政策版本']}>{Array.from(groups, ([key,g])=><tr key={key}><th scope="row">{categoryName(g.category)}</th><td>{kindName(g.kind)}</td><td>{g.category}</td><td>{Array.from(g.versions).join('、') || '—'}</td></tr>)}</Grid> : <Empty title="本页暂无费用类别">未返回可用于列示类别的授权记录。</Empty>;
+  return groups.size ? <Grid heads={['费用类别','类型','类别代码','已使用政策版本']}>{Array.from(groups, ([key,g])=><tr key={key}><th scope="row">{g.label}</th><td>{kindName(g.kind)}</td><td>{g.category}</td><td>{Array.from(g.versions).join('、') || '—'}</td></tr>)}</Grid> : <Empty title="本页暂无费用类别">未返回可用于列示类别的授权记录。</Empty>;
 }
 export function Categories() {
   const [s, setS] = useState<string>();

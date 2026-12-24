@@ -54,7 +54,7 @@ func TestB4FinanceReadAccess(t *testing.T) {
  RETURNING id,delivery_id,teacher_id,percent
  ), lessons AS (
  INSERT INTO edu_lesson_facts(delivery_id,student_id,teacher_id,occurred_on,minutes,units,category,progress_id,proof_url,entry_binding_id,entry_category,entry_fee)
- SELECT delivery_id,$3,teacher_id,date '2026-01-01'+percent,45,0.75,'paper',id,'https://example.invalid/private',$4,'论文',150.25 FROM progress
+ SELECT delivery_id,$3,teacher_id,date '2026-01-01'+percent,45,0.75,'paper',id,CASE WHEN percent=2 THEN 'https://example.invalid/private' END,$4,'论文',150.25 FROM progress
  RETURNING id
  ) INSERT INTO edu_lesson_imports(department_id,reference,digest,lesson_id)
  SELECT $5,id::text,sha256(uuid_send(id)),id FROM lessons`, teacher.UserID, plan, student, ownerBinding, seller.dept)
@@ -130,12 +130,12 @@ func TestB4FinanceReadAccess(t *testing.T) {
 		t.Fatal("missing shared lesson")
 	}
 	l := firstPage.Items[0]
-	if !l.MissingProof || l.AwaitingReview || l.ClaimState != "" || l.TeacherName != teacher.Identifier || l.OccurredOn != "2026-01-03" || l.OriginalFee != "150.25" {
-		t.Fatal("missing proof was not distinguished from a claim")
+	if !l.MissingProof || l.MissingRecording || !l.AwaitingReview || l.ClaimState != "" || l.TeacherName != teacher.Identifier || l.OccurredOn != "2026-01-03" || l.OriginalFee != "150.25" {
+		t.Fatal("missing screenshot incorrectly changed the review state or disclosed a recording")
 	}
 	older := decodeB1[finance.SharedLessons](t, fin.call(t, "GET", lessons+"&limit=1&cursor="+l.ID, nil, nil, 200))
-	if len(older.Items) != 1 || older.Items[0].OccurredOn != "2026-01-02" {
-		t.Fatal("incorrect lesson cursor")
+	if len(older.Items) != 1 || older.Items[0].OccurredOn != "2026-01-02" || !older.Items[0].MissingRecording || !older.Items[0].MissingProof || !older.Items[0].AwaitingReview {
+		t.Fatal("incorrect lesson cursor or missing attachment indicators")
 	}
 
 	preview := newBrowser(t, g)

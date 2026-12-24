@@ -63,7 +63,6 @@ body:has(.dialog[open]) { overflow: hidden; }
 .wide, .warning, .operator, .times, .summary, .confirm, .footer { grid-column: 1 / -1; }
 .warning, .fields :global(.biz-upload) [role=alert] { color: #973424; background: #fff3ec; }
 .summary { color: #365479; background: #f2f6fc; font-size: 13px; }
-.times { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .fields :global(.biz-upload) { min-width: 0; padding: 10px 12px; background: #f7f9fc; border: 1px dashed #c9d6e8; border-radius: var(--radius-control); }
 .fields :global(.biz-upload) label { display: block; }
 .fields :global(.biz-upload) input[type=file] { border: 0; background: none; padding: 3px 0; height: auto; font-size: 13px; }
@@ -94,8 +93,7 @@ body:has(.dialog[open]) { overflow: hidden; }
   .dialog { padding: 0 14px; }
   .dialog header { padding-top: 10px; }
   .fields, .times { gap: 10px; }
-  .times { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .times label:first-child { grid-column: 1 / -1; }
+  .times { grid-template-columns: minmax(0, 1fr); }
   .fields input, .fields select, .fields textarea { scroll-margin-bottom: 14px; }
   .footer button { flex: 1; justify-content: center; }
 }

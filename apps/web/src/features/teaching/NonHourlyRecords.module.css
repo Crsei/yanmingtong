@@ -1,0 +1,27 @@
+.root { min-width: 0; margin-bottom: 16px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.heading, .actions { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.heading { justify-content: space-between; }
+.heading h3 { font-size: 15px; font-weight: 650; }
+.note { font-size: 13px; color: var(--muted); margin: 4px 0 0; }
+.entry, .attachments { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 12px 16px; min-width: 0; }
+.entry { margin: 12px 0; padding: 16px; background: #f5f8fe; border: 1px solid var(--line); border-radius: 10px; }
+.entry label { display: grid; gap: 5px; align-content: start; min-width: 0; }
+.entry textarea { resize: vertical; }
+.wide, .attachments, .actions { grid-column: 1 / -1; }
+.primary { justify-content: center; background: var(--primary); color: white; padding: 6px 14px; }
+.primary:hover:not(:disabled) { background: #174ebc; }
+.attachments > div { min-width: 0; margin: 0; background: var(--surface); }
+.attachments input { max-width: 100%; }
+.table { min-width: 720px; }
+.table td { max-width: 210px; vertical-align: top; }
+.table td:nth-child(4) { white-space: nowrap; }
+.table td :is(small, a) { display: block; margin-top: 4px; }
+.table td small { color: var(--muted); }
+.content { white-space: pre-wrap; }
+.review summary { cursor: pointer; color: var(--primary); margin: 6px 0; }
+.review[open] { min-width: 185px; }
+.review .actions { margin-top: 8px; gap: 6px; }
+@media (max-width: 500px) {
+  .entry { padding: 10px; }
+  .actions > button:only-child { width: 100%; }
+}

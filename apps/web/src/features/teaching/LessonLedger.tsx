@@ -35,12 +35,12 @@ export function LessonLedger({ planId }: { planId: string }) {
           </td>
           <td data-label="授课内容" className="lesson-ledger-content">{lesson.content || '未登记授课内容'}</td>
           <td data-label="凭证 / 录屏"><div className="lesson-ledger-links">
-            {lesson.attendancePending && <span className="badge" data-tone="orange">凭证待补</span>}
+            {lesson.attendancePending && <span className="biz-note">参会时间截图未提供</span>}
             {preview && (lesson.proofFileId || lesson.proofUrl) ? <span className="biz-note">预览中不可打开附件或录屏</span> : <>
               {lesson.proofFileId && <DownloadFile id={lesson.proofFileId}>下载授课凭证</DownloadFile>}
               {lesson.proofUrl && <ExternalLink url={lesson.proofUrl}>查看课程录屏</ExternalLink>}
             </>}
-            {!lesson.proofFileId && !lesson.proofUrl && <span className="biz-note">暂无可查看资料</span>}
+            {!lesson.proofFileId && !lesson.proofUrl && <span className="biz-note">录屏或课程凭证未提供</span>}
           </div></td>
         </tr>)}</tbody>
       </table></div> : <Empty title={cursor ? '本页没有课次' : '暂无授课记录'}>{cursor ? '可返回首页查看最新记录。' : '本计划的已登记课次将在这里展示。'}</Empty>}

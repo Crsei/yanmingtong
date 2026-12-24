@@ -218,8 +218,8 @@ async function directEntry(page: Page, advisorPassword: string) {
   await lesson.getByLabel('时薪（元）').fill('200');
   await expect(lesson).toContainText('0.78 课时');
   await expect(lesson).toContainText('¥156.67');
+  await expect(lesson.getByRole('button', { name: '确认提交' })).toBeEnabled();
   await lesson.getByLabel('录屏链接').fill('https://example.invalid/test-lesson');
-  await expect(lesson.getByRole('button', { name: '确认提交' })).toBeDisabled();
   await portalPhoto(page, 'lesson-form');
   const image = await lesson.getByText('0.78 课时').screenshot();
   await lesson.getByLabel('参会时间截图').setInputFiles({ name: 'attendance.png', mimeType: 'image/png', buffer: image });
@@ -252,6 +252,22 @@ async function directEntry(page: Page, advisorPassword: string) {
   await expect(row).toHaveCount(1);
   await expect(row).toContainText('0.98 课时 · 59 分钟');
   await expect(row).toContainText('课时费 ¥196.67');
+  await button('展开非课时记录').click();
+  const monthly = page.getByRole('form', { name: '登记非课时记录' });
+  const person = monthly.getByLabel('所属员工');
+  const teacher = person.locator('option').filter({ hasText: '测试教师' });
+  await person.selectOption({ value: (await teacher.getAttribute('value'))! });
+  await monthly.getByLabel('月份或日期').fill('2026-10');
+  await monthly.getByRole('combobox', { name: '类别', exact: true }).selectOption('自定义');
+  await monthly.getByLabel('自定义类别').fill('一对一咨询补贴');
+  await monthly.getByLabel('金额（元）').fill('1900');
+  await monthly.getByLabel('内容').fill('月度咨询汇总');
+  await monthly.getByRole('button', { name: '登记非课时记录' }).click();
+  const monthlyRow = page.getByRole('row').filter({ hasText: '月度咨询汇总' });
+  await expect(monthlyRow).toContainText('一对一咨询补贴');
+  await expect(monthlyRow).toContainText('待核验');
+  await monthlyRow.scrollIntoViewIfNeeded();
+  await portalPhoto(page, 'non-hourly-admin');
 }
 
 async function importExample(page: Page) {
@@ -311,12 +327,12 @@ async function importExample(page: Page) {
   await expect(button('查看第 5 行授课凭证')).toHaveCount(0);
   await button('开始预检').click();
   await expect(heading('预检通过')).toBeVisible();
-  await expect(page.getByText('4 节课凭证待补', { exact: true })).toBeVisible();
+  await expect(page.getByText('4 节课未提供参会截图', { exact: true })).toBeVisible();
   await expect(button('确认导入')).toBeEnabled();
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(page.getByLabel('逐行预览')).toContainText('04.png');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByText('4 节课凭证待补', { exact: true }).scrollIntoViewIfNeeded();
+  await page.getByText('4 节课未提供参会截图', { exact: true }).scrollIntoViewIfNeeded();
   await portalPhoto(page, 'import-pending-narrow');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('radio', { name: '仅导入名单' }).check();
@@ -333,11 +349,26 @@ async function importExample(page: Page) {
   await button('继续导入').click();
   const onlyLessons = page.getByRole('radio', { name: '仅导入授课' });
   await onlyLessons.check();
+  await workbook.setInputFiles(await download('下载老师月表示例'));
+  await page.getByRole('combobox', { name: '默认部门' }).selectOption('DEMO-D');
+  const teacher = page.getByLabel('默认老师或员工');
+  await teacher.fill('示例教师甲');
+  await button('开始预检').click();
+  await expect(heading('预检通过')).toBeVisible();
+  const month = page.getByLabel('逐行预览');
+  await expect(month).toContainText('70 分钟');
+  await expect(month).toContainText('授课证明未提供');
+  await expect(month).toContainText('聊单咨询');
+  await expect(month).toContainText('项目补贴');
+  await expect(month).toContainText('非课时');
+  await portalPhoto(page, 'teacher-month-preview');
+  await teacher.clear();
+  await expect(button('确认导入')).toBeDisabled();
   await workbook.setInputFiles(example);
   const image = { name: '04.png', mimeType: 'image/png', buffer: await heading('批量导入').screenshot() };
   await attachments.setInputFiles(image);
   await button('开始预检').click();
-  await expect(page.getByText('3 节课凭证待补', { exact: true })).toBeVisible();
+  await expect(page.getByText('3 节课未提供参会截图', { exact: true })).toBeVisible();
   await expect(button('查看第 8 行参会时间截图')).toContainText('04.png');
   await button('移除 04.png').click();
   await expect(button('查看第 8 行参会时间截图')).toHaveCount(0);
@@ -346,7 +377,7 @@ async function importExample(page: Page) {
   await expect(page.getByText(/待新增 4 条，跳过 0 条/)).toBeVisible();
   await button('确认导入').click();
   await expect(heading('导入成功')).toBeVisible();
-  await expect(page.getByRole('status')).toContainText('4 节课凭证待补');
+  await expect(page.getByRole('status')).toContainText('4 节课未提供参会截图');
   await portalPhoto(page, 'import-success');
   await button('学生与授课').click();
   await page.getByLabel('业务部门').selectOption('DEMO-D');
@@ -385,7 +416,7 @@ async function importExample(page: Page) {
   await expect(page.getByText(/待补交 1 张参会截图/)).toBeVisible();
   await button('确认导入').click();
   await expect(page.getByRole('status')).toContainText('新增 0 条，跳过 3 条');
-  await expect(page.getByRole('status')).toContainText('2 节课凭证待补');
+  await expect(page.getByRole('status')).toContainText('2 节课未提供参会截图');
 }
 
 async function previewImportedRoster(page: Page) {
@@ -782,13 +813,13 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
         await expect(bill).toContainText('293.34');
         await bill.getByRole('button', { name: '查看课次' }).click();
         await expect(bill).toContainText('示例教师乙');
-        await expect(bill).toContainText('凭证待补');
+        await expect(bill).toContainText('参会截图未提供');
         await expect(bill.getByRole('link')).toHaveCount(0);
         await bill.scrollIntoViewIfNeeded();
         await portalPhoto(page, 'finance-shared-lessons');
       } else {
         await expect(page.getByText(/本页 4 节 · 209 分钟/)).toContainText('696.68');
-        await expect(page.getByRole('row').filter({ hasText: '示例学生甲 / 示例教师甲' })).toContainText('凭证待补');
+        await expect(page.getByRole('row').filter({ hasText: '示例学生甲 / 示例教师甲' })).toContainText('参会截图未提供');
         await expect(button('送交独立核验')).toHaveCount(0);
         await heading('导入课时待处理').scrollIntoViewIfNeeded();
         await portalPhoto(page, 'finance-import-tasks');

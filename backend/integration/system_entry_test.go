@@ -184,7 +184,6 @@ func TestB0SystemEntry(t *testing.T) {
 	pdf.finish(t, member{browser: b})
 	firstClass := fields{"department": "DESIGN", "studentId": one.ID, "planId": one.Plans[0].ID, "deliveryId": delivery,
 		"teacherId": binding, "category": "论文", "content": "论文基础课", "occurredOn": "2026-11-03", "minutes": 47, "hourlyRate": "200"}
-	write("lesson", firstClass, 422)
 	firstClass["proofUrl"], firstClass["attendanceFileId"] = "https://example.invalid/record", pdf.ID
 	write("lesson", firstClass, 422)
 	otherImage := upload(two.ID)
@@ -314,9 +313,7 @@ func TestB0SystemEntry(t *testing.T) {
 			b4Amount(t, quote.Amount, amount)
 			b4Amount(t, quote.Rate, "200")
 		}
-		input := fields{"occurredOn": "2026-11-04", "category": "论文", "content": "按实际分钟登记", "minutes": 47, "proofUrl": "https://example.invalid/recording"}
-		second.call(t, "POST", path+"/lessons", input, nil, 422)
-		input["attendanceFileId"] = studyPhoto(t, second.browser, second.dept, "task_evidence", taskID)
+		input := fields{"occurredOn": "2026-11-04", "category": "论文", "content": "按实际分钟登记", "minutes": 47}
 		for _, key := range []string{"units", "fee", "hourlyRate", "teacherId", "progressId"} {
 			input[key] = "100"
 			second.call(t, "POST", path+"/lessons", input, nil, 422)
@@ -326,7 +323,7 @@ func TestB0SystemEntry(t *testing.T) {
 		v := decodeB1[teaching.Task](t, second.call(t, "GET", path, nil, nil, 200))
 		var found bool
 		for _, record := range v.Lessons {
-			if record.ID == stored.ID && record.Quote != nil && record.Quote.Amount == "156.67" && record.StartedAt == "" && record.Minutes == 47 && !record.AdminEntered {
+			if record.ID == stored.ID && record.Quote != nil && record.Quote.Amount == "156.67" && record.StartedAt == "" && record.Minutes == 47 && !record.AdminEntered && record.ProofURL == "" && record.ProofFileID == "" && record.AttendanceFileID == "" {
 				found = true
 			}
 		}
@@ -335,6 +332,17 @@ func TestB0SystemEntry(t *testing.T) {
 		}
 		claim := decodeB1[finance.Claim](t, second.call(t, "POST", "/teaching/me/claims", finance.ClaimInput{SourceID: stored.ID, Kind: "lesson", Description: "核对课时", EvidenceID: b4File(t, second)}, nil, 201))
 		b4Amount(t, claim.Amount, "156.67")
+		entry := fields{"department": "DESIGN", "studentId": two.ID, "planId": two.Plans[0].ID, "deliveryId": taskID, "teacherId": second.grant, "occurredOn": "2026-11-06", "minutes": 50, "category": "  配色专题  ", "content": "定制训练"}
+		write("lesson", entry, 204)
+		write("lesson", entry, 409)
+		entry["category"] = "奖金"
+		write("lesson", entry, 422)
+		var preserved bool
+		must(t, db.QueryRow(ctx, `SELECT count(*)=1 FROM edu_lesson_facts WHERE delivery_id=$1 AND entry_category='配色专题' AND category='other'
+		 AND started_at IS NULL AND ended_at IS NULL AND proof_url IS NULL AND proof_file_id IS NULL AND attendance_file_id IS NULL`, taskID).Scan(&preserved))
+		if !preserved {
+			t.Fatal("custom category or optional evidence was not preserved")
+		}
 		write("lessonCorrection", fields{"department": "DESIGN", "studentId": two.ID, "planId": two.Plans[0].ID, "deliveryId": taskID, "teacherId": second.grant,
 			"category": "论文", "content": "不得更正已申报的课次", "occurredOn": "2026-11-04", "minutes": 59, "proofUrl": "https://example.invalid/fix",
 			"attendanceFileId": upload(two.ID), "originalId": stored.ID}, 409)

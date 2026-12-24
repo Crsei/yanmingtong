@@ -132,7 +132,7 @@ export interface paths {
         put?: never;
         /**
          * 超级管理员或部门负责人预检、确认导入名单、学生归属与授课记录
-         * @description 只接受管理页专用模板，部门负责人仅可导入本部门。员工登录标识可以留空，重名须填写不同的唯一标识。预检不保存业务记录或文件。确认须在 15 分钟内提交同一范围、文件、凭证及预检摘要；不覆盖已有数据。
+         * @description 接受管理模板或单张授课表。部门负责人仅可导入本部门。预检不保存业务记录或文件。确认须在 15 分钟内提交同一范围、人员、文件、凭证及预检摘要；不覆盖已有数据。
          */
         post: operations["importSystemData"];
         delete?: never;
@@ -1514,6 +1514,43 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["sendPatentReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/non-hourly-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 非课时记录，教师仅本人，本部门财务和管理员按授权范围查看，禁止预览 */
+        get: operations["listNonHourlyRecords"];
+        put?: never;
+        /** 教师为本人或管理员为在岗员工登记非课时记录 */
+        post: operations["createNonHourlyRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/non-hourly-records/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 仅本部门独立财务可核验一次，不自动入账或支付 */
+        post: operations["reviewNonHourlyRecord"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3278,14 +3315,14 @@ export interface components {
             version?: string;
             message?: string;
         };
-        /** @description 录屏链接与私有授课附件至少一项，且须单独上传参会截图。课时与单价由服务端核定。 */
+        /** @description 时间段、录屏、授课附件及参会截图均可不填。按实际分钟核价，只有月份和金额的非课时项目另行登记。 */
         B3LessonInput: {
             /** Format: date */
             occurredOn: string;
             /** Format: date-time */
             startedAt?: string;
             minutes: number;
-            /** @description 原表课程中文类别，如作品集或论文 */
+            /** @description 课程类别可自定义，原文保留；未单独配置的类别按其他核价。 */
             category: string;
             content: string;
             percent?: number;
@@ -3294,7 +3331,7 @@ export interface components {
             /** @description 内部备注，不向学生展示 */
             remark?: string;
             proofFileId?: components["schemas"]["Id"];
-            attendanceFileId: components["schemas"]["Id"];
+            attendanceFileId?: components["schemas"]["Id"];
             /** Format: uri */
             proofUrl?: string;
         };
@@ -3570,14 +3607,20 @@ export interface components {
         B3Reminder: {
             body: components["schemas"]["LongText"];
         };
+        /** @description 首次课时申报可不附申报凭证，其他费用必须提供。驳回后修订和独立核验通过仍须各自的财务凭证。 */
         B4ClaimInput: {
             /** @enum {string} */
             kind: "lesson" | "frontend" | "fixed" | "extra" | "project" | "labor" | "patent" | "correction";
             sourceId: components["schemas"]["Id"];
-            evidenceId: components["schemas"]["Id"];
+            evidenceId?: components["schemas"]["Id"];
             description: components["schemas"]["LongText"];
             units?: string;
-        };
+        } & ({
+            /** @enum {string} */
+            kind: "lesson";
+        } | {
+            evidenceId: components["schemas"]["Id"];
+        });
         B4RevisionInput: {
             revision: components["schemas"]["Version"];
         };
@@ -3631,6 +3674,55 @@ export interface components {
             id: components["schemas"]["Id"];
             name: components["schemas"]["ShortText"];
         };
+        NonHourlyInput: {
+            /** @description 管理员必填部门编码 */
+            department?: string;
+            /**
+             * Format: uuid
+             * @description 管理员必填该部门在岗员工的岗位绑定 ID；教师默认为当前岗位
+             */
+            employeeId?: string;
+            /** @description 月份或完整日期 */
+            period: string;
+            /** @description 学生姓名、对象或项目原文，不关联学生档案 */
+            subject?: string;
+            content: components["schemas"]["LongText"];
+            category: string;
+            /** @description 人民币元，须大于零 */
+            amount: string;
+            /** Format: uri */
+            proofUrl?: string;
+            proofFileId?: components["schemas"]["Id"];
+            attendanceFileId?: components["schemas"]["Id"];
+            /** @description 部门内唯一编号，省略时按业务字段生成 */
+            reference?: string;
+        };
+        NonHourlyReviewInput: {
+            /** @enum {string} */
+            decision: "verify" | "reject";
+            reason?: string;
+        };
+        NonHourlyRecord: {
+            id: components["schemas"]["Id"];
+            period: string;
+            employeeName: string;
+            reference: string;
+            category: string;
+            content: string;
+            amount: string;
+            subject?: string;
+            proofUrl?: string;
+            proofFileId?: components["schemas"]["Id"];
+            attendanceFileId?: components["schemas"]["Id"];
+            /** @enum {string} */
+            state: "pending" | "verified" | "rejected";
+            reason?: string;
+            canReview: boolean;
+        };
+        NonHourlyPage: {
+            items: components["schemas"]["NonHourlyRecord"][];
+            nextCursor?: components["schemas"]["Id"];
+        };
         B4ImportReviews: {
             items: components["schemas"]["B4ImportReview"][];
         };
@@ -3641,6 +3733,9 @@ export interface components {
             teacherName: string;
             occurredOn: components["schemas"]["CivilDate"];
             category: string;
+            entryCategory?: string;
+            hasProof: boolean;
+            hasAttendance: boolean;
             minutes: number;
             /** @description Original CNY fee */
             amount: string;
@@ -3648,7 +3743,7 @@ export interface components {
             approvedCurrency?: components["schemas"]["Currency"];
             /** @enum {string} */
             state: "blocked" | "ready" | "rejected";
-            blockers: ("attendance" | "held" | "payee" | "policy" | "currency" | "amount")[];
+            blockers: ("held" | "payee" | "policy" | "currency" | "amount")[];
             claimId?: components["schemas"]["Id"];
             /** Format: int64 */
             revision: number;
@@ -3696,7 +3791,10 @@ export interface components {
                 minutes: number;
                 originalFee?: string;
                 originalCurrency?: string;
+                /** @description 未提供参会时间截图 */
                 missingProof: boolean;
+                /** @description 未提供录屏链接或授课附件 */
+                missingRecording: boolean;
                 awaitingReview: boolean;
                 /** @enum {string} */
                 claimState?: "draft" | "pending" | "rejected" | "verified" | "settling" | "settled";
@@ -3724,7 +3822,7 @@ export interface components {
             /** @enum {string} */
             direction: "in" | "out";
             description: components["schemas"]["LongText"];
-            evidenceId: components["schemas"]["Id"];
+            evidenceId?: components["schemas"]["Id"];
             policyVersion: string;
             units: string;
             unitRate: string;
@@ -3844,6 +3942,8 @@ export interface components {
             progressId: components["schemas"]["Id"];
             progress: number;
             content: string;
+            hasProof: boolean;
+            hasAttendance: boolean;
             proofFileId?: components["schemas"]["Id"];
             proofUrl?: string;
             entryCategory?: string;
@@ -3861,11 +3961,13 @@ export interface components {
             reviewedAt: string;
         };
         B4Revision: {
+            /** @description 该版本由导入课时流程送审，与有无参会截图无关。 */
+            imported?: boolean;
             revision: components["schemas"]["Version"];
             amount: string;
             units: string;
             description: components["schemas"]["LongText"];
-            evidenceId: components["schemas"]["Id"];
+            evidenceId?: components["schemas"]["Id"];
             createdAt: string;
         };
         B4Allocation: {
@@ -5657,13 +5759,17 @@ export interface operations {
             content: {
                 "multipart/form-data": {
                     /**
-                     * @description roster 仅处理前三张名单表，lessons 仅导入课次或补证。参会截图可后补，录屏或授课凭证仍必填。
+                     * @description roster 仅处理名单，lessons 仅处理授课表（含非课时记录）。时间段、录屏和参会截图均可选。
                      * @enum {string}
                      */
                     scope: "all" | "roster" | "lessons";
+                    /** @description 补充授课表未填写的部门编码 */
+                    department?: string;
+                    /** @description 补充授课表未填写的任课老师或非课时员工，填唯一姓名或登录标识 */
+                    teacher?: string;
                     /**
                      * Format: binary
-                     * @description 单份 XLSX 或含一份 XLSX 和附件的 ZIP，上传和解包各不超过 64 MiB。授课表 P 列可粘贴授课凭证，Q 列可粘贴参会截图，每格一张 PNG 或 JPEG。
+                     * @description 单份 XLSX 或含一份 XLSX 和附件的 ZIP，上传和解包各不超过 64 MiB。授课表凭证、参会截图列可直接贴图，每格一张 PNG 或 JPEG。
                      */
                     workbook: string;
                     /** @description 仅独立 XLSX 可同时上传附件，按文件名关联。含表内图片共最多 200 份，每份最多 10 MiB，连同工作簿合计最多 64 MiB。 */
@@ -5708,7 +5814,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                section: "units" | "people" | "nameCheck" | "rules" | "audit" | "entryStaff" | "students" | "lessons" | "offers" | "offerResources" | "financeAccess";
+                section: "units" | "people" | "nameCheck" | "rules" | "audit" | "entryStaff" | "recordStaff" | "students" | "lessons" | "offers" | "offerResources" | "financeAccess";
             };
             cookie?: never;
         };
@@ -8477,6 +8583,97 @@ export interface operations {
             default: components["responses"]["Unexpected"];
         };
     };
+    listNonHourlyRecords: {
+        parameters: {
+            query?: {
+                /** @description 部门编码 */
+                department?: string;
+                cursor?: components["schemas"]["Id"];
+                limit?: components["parameters"]["PageLimit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按登记时间倒序；凭证字段缺失表示未提供。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NonHourlyPage"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    createNonHourlyRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NonHourlyInput"];
+            };
+        };
+        responses: {
+            /** @description 已登记待核验，不创建学生、课次、申报或付款。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NonHourlyRecord"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    reviewNonHourlyRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NonHourlyReviewInput"];
+            };
+        };
+        responses: {
+            /** @description 核验结果已保存，不能覆盖。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NonHourlyRecord"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
     b4ImportReviews: {
         parameters: {
             query?: {
@@ -8605,7 +8802,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 按授课日期倒序；原课费与实际费用单分别展示，缺凭证不视为已提交。 */
+            /** @description 按授课日期倒序；原课费与实际费用单分别展示。授课证明和参会截图未提供时仅标注缺失，不影响送审或独立核验。 */
             200: {
                 headers: {
                     [name: string]: unknown;

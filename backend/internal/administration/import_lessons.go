@@ -64,21 +64,48 @@ func (r *importRun) checkRows(rows []batch.EntryRow) []batch.Issue {
 			keyField = "专业编码"
 		case "授课":
 			keyField = "课次编号"
+			if v[keyField] == "" && v["实际分钟"] != "" {
+				// A missing code must survive reordering and evidence supplements.
+				key := strings.Join([]string{v["日期"], v["老师登录标识"], v["学号"], v["学生姓名"], v["类别"], v["内容"], v["开始时间"]}, "\x00")
+				sum := sha256.Sum256([]byte(key))
+				v[keyField] = fmt.Sprintf("AUTO-%x", sum[:12])
+			}
 		}
-		key := [3]string{row.Sheet, v["部门编码"], strings.ToLower(v[keyField])}
-		if line := seen[key]; line != 0 {
-			issue(keyField, fmt.Sprintf("同部门编号与第 %d 行重复。", line))
+		// Non-hourly references without a supplied number use the resolved
+		// employee account, not the raw identifier spelling in the worksheet.
+		if row.Sheet != "授课" || v[keyField] != "" {
+			key := [3]string{row.Sheet, v["部门编码"], strings.ToLower(v[keyField])}
+			if line := seen[key]; line != 0 {
+				issue(keyField, fmt.Sprintf("同部门编号与第 %d 行重复。", line))
+			}
+			seen[key] = row.Line
 		}
-		seen[key] = row.Line
 		if row.Sheet != "授课" {
 			continue
 		}
-		if !validText(v["课次编号"], 80) {
+		if !unitCode.MatchString(v["部门编码"]) {
+			issue("部门编码", "请在页面选择默认部门，或在表中填写部门编码。")
+		}
+		if !validText(v["老师登录标识"], 254) {
+			issue("老师登录标识", "请指定默认老师或员工，或按行填写唯一姓名、工号、手机号或邮箱。")
+		}
+		if !validText(v["类别"], 32) {
+			issue("类别", "请填写 1 至 32 个字符的类别，可直接输入自定义名称。")
+		}
+		if v["课次编号"] != "" && !validText(v["课次编号"], 80) {
 			issue("课次编号", "课次编号最多 80 字。")
 		}
 		minutes, _ := strconv.Atoi(v["实际分钟"])
-		if minutes < 1 || minutes > 1440 {
+		if v["实际分钟"] == "" {
+			if v["课时费（元）"] == "" || v["时薪（元）"] != "" || v["实际课时"] != "" || v["开始时间"] != "" || v["结束时间"] != "" {
+				issue("课时费", "无时长按非课时记录登记，请填写原金额并留空时薪、时间段和课时。")
+			}
+		} else if minutes < 1 || minutes > 1440 {
 			issue("实际分钟", "实际分钟应为 1 至 1440 的整数。")
+		} else if v["学生姓名"] == "" {
+			issue("学生姓名", "请填写本次授课的学生姓名。")
+		} else if v["类别"] == "工资" || v["类别"] == "报销" || v["类别"] == "奖金" {
+			issue("类别", "工资、报销和奖金请留空时间段、分钟和课时，只填原金额。")
 		}
 		if hours := v["实际课时"]; hours != "" {
 			hundredths := (minutes*100 + 30) / 60
@@ -93,9 +120,6 @@ func (r *importRun) checkRows(rows []batch.EntryRow) []batch.Issue {
 				issue("结束时间", "请同时填写开始时间，起止时间须与实际分钟一致。")
 			}
 		}
-		if v[proofName] == "" && v["录屏或网盘链接"] == "" {
-			issue(proofName, "请填写录屏或网盘链接，或提供授课凭证文件名。")
-		}
 		for _, field := range []string{attendanceName, proofName} {
 			name := v[field]
 			if name == "" {
@@ -109,8 +133,8 @@ func (r *importRun) checkRows(rows []batch.EntryRow) []batch.Issue {
 				issue(field, "参会时间截图仅接受 PNG 或 JPEG。")
 			case used[name] != 0:
 				issue(field, fmt.Sprintf("文件已用于第 %d 行，请为每份证明单独选择原件。", used[name]))
-			case field == proofName && r.input.Attachments[name] == nil:
-				issue(field, "未选择「"+name+"」。请补选授课凭证，或仅填录屏链接并清空凭证文件名。")
+			case (field == proofName || v["实际分钟"] == "") && r.input.Attachments[name] == nil:
+				issue(field, "未选择「"+name+"」。请补选同名附件，不提供时请清空文件名。")
 			}
 			used[name] = row.Line
 		}
@@ -137,7 +161,7 @@ type lessonImport struct {
 
 func (src *lessonImport) findTask(ctx context.Context, tx pgx.Tx, in lessonInput, kind string) (string, error) {
 	var ids []string
-	err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT id::text FROM edu_services WHERE lead_id=$1 AND teacher_binding_id=$2 AND kind=$3 AND content=$4 LIMIT 2 FOR UPDATE)`, in.PlanID, in.TeacherID, kind, in.Content).Scan(&ids)
+	err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT id::text FROM edu_services WHERE lead_id=$1 AND teacher_binding_id=$2 AND (kind=$3 OR $3='other') AND content=$4 LIMIT 2 FOR UPDATE)`, in.PlanID, in.TeacherID, kind, in.Content).Scan(&ids)
 	if err != nil {
 		return "", err
 	}
@@ -175,7 +199,30 @@ func (r *importRun) attachLesson(e enrollment, field, name string) (string, erro
 	return id, nil
 }
 
+func (r *importRun) nonHourlyFile(name string) (string, error) {
+	a := r.session.Actor
+	id, f, err := r.objects.PrepareImport(r.ctx, r.tx, a, a.DepartmentID, "finance_evidence", a.UserID, name, r.input.Attachments[name])
+	if err != nil {
+		return "", err
+	}
+	r.uploads = append(r.uploads, f)
+	return id, nil
+}
+
 func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
+	if v["学号"] == "" {
+		r.field = "学生姓名"
+		var codes []string
+		err := r.tx.QueryRow(r.ctx, `SELECT ARRAY(SELECT s.student_code FROM acq_students s JOIN departments d ON d.id=s.department_id
+		 WHERE d.code=$1 AND s.customer_name=$2 LIMIT 2 FOR UPDATE OF s)`, v["部门编码"], v["学生姓名"]).Scan(&codes)
+		if err != nil {
+			return "", false, err
+		}
+		if len(codes) != 1 {
+			return "", false, rejected("本部门未找到唯一同名学生，请核对学生档案；重名时请填写学号。")
+		}
+		v["学号"] = codes[0]
+	}
 	r.field = "学号"
 	e, err := r.enrollment(v["部门编码"], v["学号"])
 	if err != nil {
@@ -207,6 +254,9 @@ func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
 	summary := fmt.Sprintf("%s · %s · %s · %s（%s） · %s · %s · %s 分钟", v["课次编号"], v["部门编码"], v["日期"], e.name, v["学号"], v["老师登录标识"], v["类别"], v["实际分钟"])
 	if v["课时费（元）"] != "" {
 		summary += " · ¥" + v["课时费（元）"]
+	}
+	if v[proofName] == "" && v["录屏或网盘链接"] == "" {
+		summary += " · 授课证明未提供"
 	}
 	var existing, savedPhoto []byte
 	var originalID, originalName string
@@ -244,7 +294,7 @@ func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
 		}
 		if !supplied {
 			r.attendance = "pending"
-			return summary + " · 凭证待补", true, nil
+			return summary + " · 参会截图未提供", true, nil
 		}
 		id, err := r.attachLesson(e, attendanceName, screenshot)
 		if err != nil {
@@ -272,7 +322,7 @@ func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
 		}
 	} else {
 		r.attendance = "pending"
-		summary += " · 凭证待补"
+		summary += " · 参会截图未提供"
 		if screenshot != "" {
 			summary += "（" + screenshot + "）"
 		}

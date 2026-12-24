@@ -20,10 +20,11 @@ import (
 )
 
 type ImportInput struct {
-	Workbook      []byte
-	Archive       [32]byte
-	Attachments   map[string][]byte
-	Scope, Digest string
+	Workbook            []byte
+	Archive             [32]byte
+	Attachments         map[string][]byte
+	Scope, Digest       string
+	Department, Teacher string
 }
 
 type importChange struct {
@@ -84,6 +85,8 @@ func (r *importRun) receipt(session identity.Session, expires int64, plan string
 	enc.Encode(session.Actor.BindingID)
 	enc.Encode(session.CSRFToken)
 	enc.Encode(r.input.Scope)
+	enc.Encode(r.input.Department)
+	enc.Encode(r.input.Teacher)
 	enc.Encode(sha256.Sum256(r.input.Workbook))
 	if r.input.Archive != [32]byte{} {
 		enc.Encode(r.input.Archive)
@@ -98,6 +101,16 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	rows, issues := batch.ReadEntries(input.Workbook, input.Scope)
+	for _, row := range rows {
+		if row.Sheet == "授课" {
+			if row.Fields["部门编码"] == "" {
+				row.Fields["部门编码"] = input.Department
+			}
+			if row.Fields["老师登录标识"] == "" {
+				row.Fields["老师登录标识"] = input.Teacher
+			}
+		}
+	}
 	r := &importRun{Service: s, session: session, objects: objects, input: input, created: map[string]bool{}, checksums: make(map[string][32]byte, len(input.Attachments))}
 	if len(issues) == 0 {
 		issues = r.includePictures(rows)
@@ -172,7 +185,11 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 			}
 			return ImportResult{Rows: []importChange{}, Issues: []batch.Issue{{Sheet: row.Sheet, Row: row.Line, Field: r.field, Message: p.Message}}}, nil
 		}
-		result.Rows = append(result.Rows, importChange{Sheet: row.Sheet, Row: row.Line, Summary: summary, Skipped: skipped, Attendance: r.attendance, DuplicateName: r.duplicateName})
+		group := row.Sheet
+		if group == "授课" && row.Fields["实际分钟"] == "" {
+			group = "非课时"
+		}
+		result.Rows = append(result.Rows, importChange{Sheet: group, Row: row.Line, Summary: summary, Skipped: skipped, Attendance: r.attendance, DuplicateName: r.duplicateName})
 		if r.attendance == "pending" {
 			result.PendingAttendance++
 		}
@@ -214,7 +231,7 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 		return ImportResult{}, stalePreview
 	}
 	result.BatchID = uuid.NewString()
-	summary := fmt.Sprintf("批量导入 · 新增 %d 行 · 跳过 %d 行 · 补证 %d 节 · 待补 %d 节 · %s", result.Created, result.Skipped, result.Supplemented, result.PendingAttendance, result.BatchID)
+	summary := fmt.Sprintf("批量导入 · 新增 %d 行 · 跳过 %d 行 · 补证 %d 节 · 未提供参会截图 %d 节 · %s", result.Created, result.Skipped, result.Supplemented, result.PendingAttendance, result.BatchID)
 	if err := summarize(ctx, tx, summary); err != nil {
 		return ImportResult{}, err
 	}
@@ -240,6 +257,9 @@ func (r *importRun) apply(row batch.EntryRow) (string, bool, error) {
 	case "学生":
 		return r.studentRow(v)
 	case "授课":
+		if v["实际分钟"] == "" {
+			return r.nonHourlyRow(v)
+		}
 		return r.lessonRow(v)
 	}
 	return "", false, rejected("无法识别工作表。")

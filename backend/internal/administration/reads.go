@@ -106,6 +106,19 @@ func (s *Service) Read(ctx context.Context, session identity.Session, view strin
 			} else {
 				items, err = offerRows(ctx, tx, view, q)
 			}
+		case "recordStaff":
+			if !unitCode.MatchString(scope.code) {
+				return rejected("请选择业务部门。")
+			}
+			var staff pgx.Rows
+			staff, err = tx.Query(ctx, `SELECT json_build_object('id',b.binding_id,'name',u.display_name,'role',b.role,'department',d.code,
+			 'major',coalesce(m.code,''),'identifier',coalesce((SELECT normalized FROM login_identifiers WHERE user_id=u.id ORDER BY namespace='employee' DESC,namespace,normalized LIMIT 1),''))
+			 FROM system_workspace_targets b JOIN departments d ON d.id=b.department_id JOIN users u ON u.id=b.user_id
+			 JOIN role_bindings r ON r.id=b.binding_id LEFT JOIN majors m ON m.id=r.major_id AND m.department_id=r.department_id
+			 WHERE d.code=$1 AND b.role NOT IN ('student','guest') ORDER BY u.display_name,b.role,b.binding_id`, scope.code)
+			if err == nil {
+				items, err = pgx.CollectRows(staff, pgx.RowTo[json.RawMessage])
+			}
 		case "entryStaff", "students":
 			items, err = registrationRows(ctx, tx, view, q, scope)
 		case "lessons":

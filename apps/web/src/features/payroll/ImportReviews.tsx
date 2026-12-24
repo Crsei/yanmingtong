@@ -12,7 +12,6 @@ import { amountText } from './display';
 
 type Item = components['schemas']['B4ImportReview'];
 const needs: Record<Item['blockers'][number], string> = {
-  attendance: '请管理员补交参会截图',
   held: '已纳入历史费用核对，不得重复结算',
   payee: '请核对教师账号并配置核准的收款关系',
   policy: '授课日缺少唯一有效的核准课时政策',
@@ -58,15 +57,18 @@ export function ImportReviews() {
     <QueryState query={query}>{page => <>
       {page.items.length ? <>
         <p className="biz-note">{session.departmentName} · 本页 {page.items.length} 节 · {page.items.reduce((sum,r) => sum + r.minutes, 0)} 分钟 · 原始课时费 {amountText('CNY',page.items.reduce((sum,r) => sum + minor(r.amount), 0n))}</p>
-        <p>导入后无需教师再申报。原始金额不是应付款；补齐凭证、收款关系和核价后，由非收款人、非提交人的财务独立核验。</p>
+        <p>导入后无需教师再申报。授课证明和参会截图可选。原始金额不是应付款；收款关系和核价符合要求后，仍由非收款人、非提交人的财务独立核验。</p>
         <Grid heads={['授课日期 / 编号','学生 / 老师','类别 / 时长','原始课时费','处理状态','下一步']}>
           {page.items.map(r => <tr key={r.id}>
             <th scope="row">{r.occurredOn}<small className="money-note">{r.reference}</small></th>
             <td className="money-copy">{r.studentName} / {r.teacherName}</td>
-            <td>{categoryName(r.category)}<small className="money-note">{r.minutes} 分钟</small></td>
+            <td>{r.entryCategory ?? categoryName(r.category)}<small className="money-note">{r.minutes} 分钟</small>
+              {!r.hasProof && <small className="money-note">授课证明未提供</small>}
+              {!r.hasAttendance && <small className="money-note">参会截图未提供</small>}
+            </td>
             <td>{amountText('CNY',r.amount)}{r.approvedAmount && r.approvedCurrency && <small className="money-note">核价 {amountText(r.approvedCurrency,r.approvedAmount)}</small>}</td>
             <td className="money-copy">
-              <Status state={r.state}>{r.state === 'rejected' ? '已驳回' : r.state === 'ready' ? '可送核验' : r.blockers.includes('attendance') ? '凭证待补' : '待核对'}</Status>
+              <Status state={r.state}>{r.state === 'rejected' ? '已驳回' : r.state === 'ready' ? '可送核验' : '待核对'}</Status>
               {r.reason && <small className="money-note">驳回原因：{r.reason}</small>}
               {r.blockers.map(k => <small className="money-note" key={k}>{needs[k]}</small>)}
             </td>
@@ -77,7 +79,7 @@ export function ImportReviews() {
             </td>
           </tr>)}
         </Grid>
-      </> : <p className="biz-note">本页没有需要补齐或修订的导入课时。已送核验的费用请查看统一授课报账记录。</p>}
+      </> : <p className="biz-note">本页没有需要核对或修订的导入课时。已送核验的费用请查看统一授课报账记录。</p>}
       <Pager cursor={cursor} next={page.next} onChange={setCursor}/>
     </>}</QueryState>
   </Panel>;

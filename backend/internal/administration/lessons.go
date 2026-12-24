@@ -41,7 +41,7 @@ func (s *Service) lessonCorrection(ctx context.Context, tx pgx.Tx, in lessonCorr
 }
 
 func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original string) error {
-	category, err := in.Prepare(in.source != nil)
+	category, err := in.Prepare()
 	if err != nil {
 		return err
 	}
@@ -78,9 +78,9 @@ func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original
 	err = tx.QueryRow(ctx, `SELECT b.user_id::text FROM edu_services d
 		JOIN role_bindings b ON b.id=d.teacher_binding_id JOIN users u ON u.id=b.user_id AND u.disabled_at IS NULL
 		JOIN edu_teacher_eligibility e ON e.binding_id=b.id AND e.kind=d.kind AND e.enabled
-		WHERE d.id=$1 AND d.lead_id=$2 AND b.id=$3 AND ($6 OR d.kind=$4 OR ($5='其他' AND d.kind IN ('writing','interview')))
+		WHERE d.id=$1 AND d.lead_id=$2 AND b.id=$3 AND ($5 OR d.kind=$4 OR $4='other')
 		AND EXISTS(SELECT FROM edu_entry_bindings active WHERE active.id=b.id)
-		AND edu_task_access(d.id,b.id) FOR UPDATE OF d FOR SHARE OF b,u,e`, in.DeliveryID, in.PlanID, in.TeacherID, kind, in.Category, original != "").Scan(&teacher)
+		AND edu_task_access(d.id,b.id) FOR UPDATE OF d FOR SHARE OF b,u,e`, in.DeliveryID, in.PlanID, in.TeacherID, kind, original != "").Scan(&teacher)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return rejected("请核对该学生的任务、当前授课老师、所属专业和授课资格。")
 	}
@@ -152,7 +152,7 @@ func lessonRows(ctx context.Context, tx pgx.Tx, q url.Values, department string)
 		'content',CASE WHEN l.entry_category IS NULL THEN p.service_progress ELSE p.description END,'serviceProgress',p.service_progress,
 		'occurredOn',l.occurred_on,'startedAt',l.started_at,'endedAt',l.ended_at,'minutes',l.minutes,'units',round(l.units,2)::text,
 		'fee',l.entry_fee::text,'hourlyRate',l.entry_hourly_rate::text,'proofUrl',CASE WHEN l.entry_category IS NOT NULL THEN l.proof_url END,'quote',l.teacher_quote,
-		'attendancePending',l.entry_binding_id IS NOT NULL AND l.attendance_file_id IS NULL,'imported',i.lesson_id IS NOT NULL,'legacy',l.entry_category IS NULL,
+		'attendancePending',l.entry_category IS NOT NULL AND l.attendance_file_id IS NULL,'imported',i.lesson_id IS NOT NULL,'legacy',l.entry_category IS NULL,
 		'claimState',c.state,'claimAmount',c.amount::text,'claimCurrency',c.currency,
 		'proofFileId',CASE WHEN l.entry_binding_id IS NOT NULL THEN l.proof_file_id END,
 		'attendanceFileId',CASE WHEN l.entry_binding_id IS NOT NULL THEN l.attendance_file_id END,

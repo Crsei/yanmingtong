@@ -5,6 +5,7 @@ import { Empty } from '../../ui/Feedback';
 import { Completion, Deadline, ExternalLink, Facts, PageRows, TeachingDialog, deliveryStage, kindName, lessonKinds, useOverview, useTask, type Schema } from './common';
 import { FilePreview } from './Library';
 import { LessonRegistration, lessonUnits } from './LessonRegistration';
+import NonHourlyRecords from './NonHourlyRecords';
 
 function LessonHistory({ task }: { task: Schema['B3Task'] }) {
   const { session } = useWorkspace();
@@ -29,8 +30,9 @@ function LessonHistory({ task }: { task: Schema['B3Task'] }) {
         <td>{linked ? `${linked.percent}%` : '—'}</td>
         <td>{quote?.amount != null ? <>{quote.amount} {quote.currency}<small>单价 {quote.rate ?? '待核定'} / 课时</small></> : quote?.message ?? (l.teacherId === session.userId ? '待核定' : '—')}</td>
         <td>{l.proofFileId && <DownloadFile id={l.proofFileId}>下载课程凭证</DownloadFile>}{l.proofUrl && <ExternalLink url={l.proofUrl}>查看录屏</ExternalLink>}
-          {l.attendanceFileId && <button type="button" className="text-action" aria-haspopup="dialog" onClick={() => setScreenshot(l.attendanceFileId!)}>查看参会时间截图</button>}
-          {!l.proofFileId && !l.proofUrl && !l.attendanceFileId && '—'}
+          {!l.proofFileId && !l.proofUrl && <small>录屏或附件：未提供</small>}
+          {l.attendanceFileId ? <button type="button" className="text-action" aria-haspopup="dialog" onClick={() => setScreenshot(l.attendanceFileId!)}>查看参会时间截图</button>
+            : <small>参会时间截图：未提供</small>}
         </td>
       </tr>;
     })}</tbody>
@@ -171,6 +173,7 @@ export function Lessons() {
     <div className="page-heading"><PageTitle title="学生任务与授课记录">直接登记本次授课，或点击任务名称查看历史记录与材料。</PageTitle>
       <PageLink to="/teaching/tasks">返回我的教学任务</PageLink>
     </div>
+    <NonHourlyRecords />
     <QueryState query={query}>{data => <>
       <LessonRegistration assignments={data.assigned} />
       <AssignmentTable data={data} kind={kind} setKind={setKind} onInspect={setId} />

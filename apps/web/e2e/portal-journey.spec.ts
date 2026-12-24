@@ -345,7 +345,10 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
     await expect(field(lessonDialog, '授课任务').locator('option:checked')).toContainText(paper);
     await expect(field(lessonDialog, '关联教学进度')).toHaveCount(0);
     const day = today();
-    await fill(page, { 授课日期: day, 开始时间: '09:00', 实际分钟: '90', 课程内容: lessonContent, 学生可见进度: publicProgress, 完成百分比: '40', 内部备注: privateNote });
+    await fill(lessonDialog, { 授课日期: day, 开始时间: '09:00', 实际分钟: '60', 课程内容: lessonContent, 学生可见进度: publicProgress, 完成百分比: '40', 内部备注: privateNote });
+    await expect(field(lessonDialog, '结束时间')).toHaveValue('10:00');
+    await field(lessonDialog, '结束时间').fill('10:30');
+    await expect(field(lessonDialog, '实际分钟')).toHaveValue('90');
     const quote = await result<'B3LessonQuote'>(page, 'GET', `/teaching/tasks/${record.delivery}/lesson-quote`, 200,
       () => field(page, '课程类别').selectOption('论文'));
     expect(Number(quote.units)).toBe(1.5);
@@ -372,6 +375,7 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
     expect(lessonRequest.postDataJSON()).not.toHaveProperty('units');
     expect(lessonRequest.postDataJSON()).not.toHaveProperty('progressId');
     expect(lessonRequest.postDataJSON()).not.toHaveProperty('endedAt');
+    expect(lessonRequest.postDataJSON().startedAt).toMatch(new RegExp(`^${day}T09:00:00[+-]`));
     await expect(link(page, '前往个人财务中心申报 →')).toHaveAttribute('href', '/teaching/settlements');
     await page.goto(`/teaching/tasks/${record.delivery}`);
     await expect(page.getByText('90 分钟', { exact: true })).toBeVisible();

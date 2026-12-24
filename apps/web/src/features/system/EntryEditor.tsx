@@ -3,7 +3,8 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useWorkspace } from '../../lib/workspace';
 import { Loading } from '../../ui/Feedback';
 import { PrivateUpload } from '../../ui/PrivateUpload';
-import { kindName, lessonCategories, safeUrl } from '../teaching/common';
+import { LessonTimeFields, kindName, nonHourlyOnly, safeUrl, useLessonTime } from '../teaching/common';
+import { LessonCategory } from '../teaching/LessonCategory';
 import styles from './DirectEntry.module.css';
 
 export type AdminRequest = (route: `admin/${string}`, body?: string) => Promise<Response>;
@@ -148,24 +149,7 @@ function Qualification({ qualifications, kind }: { qualifications: string[]; kin
   return <p className={`${styles.note} ${styles.wide}`}>已授予资格：{qualifications.map(kindName).join('、')}</p>;
 }
 
-const mappedKinds: Record<string, string> = { 作品集: 'portfolio', 论文: 'paper', 专利: 'patent', 竞赛: 'competition' };
-const localTime = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const timeZone = localTime.resolvedOptions().timeZone;
-
-function lessonTime(day: string, time: string, minutes: number) {
-  if (!day || !time) return;
-  const civil = `${day}T${time.slice(0, 5)}`;
-  const start = new Date(civil);
-  if (!Number.isFinite(start.getTime()) || start.getHours() !== Number(time.slice(0, 2)) || start.getMinutes() !== Number(time.slice(3, 5))) return;
-  // Keep the business date and the local offset, including near midnight.
-  const offset = -start.getTimezoneOffset();
-  const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0');
-  const rest = String(Math.abs(offset) % 60).padStart(2, '0');
-  return {
-    startedAt: `${civil}:00${offset < 0 ? '-' : '+'}${hours}:${rest}`,
-    end: minutes ? localTime.format(start.getTime() + minutes * 60_000) : '',
-  };
-}
+const mappedKinds = { 作品集: 'portfolio', 论文: 'paper', 专利: 'patent', 竞赛: 'competition' };
 
 function cents(text: string) {
   if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(text)) return;
@@ -187,8 +171,7 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
 }) {
   const [category, setCategory] = useState(original?.category ?? '');
   const [date, setDate] = useState(original?.occurredOn ?? '');
-  const [time, setTime] = useState(() => clockOf(original));
-  const [duration, setDuration] = useState(original ? String(original.minutes) : '');
+  const timing = useLessonTime(date, () => clockOf(original), original ? String(original.minutes) : '');
   const [percent, setPercent] = useState('');
   const [rate, setRate] = useState(original?.hourlyRate ?? '');
   const [fee, setFee] = useState(original?.hourlyRate ? '' : original?.fee ?? '');
@@ -197,15 +180,13 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
   const [attendanceFileId, setAttendance] = useState<string>();
   const [proofPending, setProofPending] = useState(false);
   const [attendancePending, setAttendancePending] = useState(false);
-  const categoryKind = category ? mappedKinds[category] ?? 'other' : '';
-  const choices = assigned.filter(d => teacher?.qualifications.includes(d.kind) &&
-    (d.kind === categoryKind || (category === '其他' && (d.kind === 'writing' || d.kind === 'interview'))));
+  const nonHourly = nonHourlyOnly.includes(category);
+  const categoryKind = !category || nonHourly ? '' : Object.hasOwn(mappedKinds, category) ? mappedKinds[category as keyof typeof mappedKinds] : 'other';
+  const choices = assigned.filter(d => teacher?.qualifications.includes(d.kind) && (categoryKind === 'other' || d.kind === categoryKind));
   const task = choices.find(d => d.id === deliveryId);
   const kind = choices.length ? task?.kind ?? '' : categoryKind;
   const qualified = !!original || teacher?.qualifications.includes(kind);
-  const value = Number(duration);
-  const minutes = Number.isInteger(value) && value > 0 && value <= 1440 ? value : 0;
-  const timing = lessonTime(date, time, minutes);
+  const { minutes } = timing;
   const hourly = cents(rate);
   const manual = cents(fee);
   // Multiply first, then round once to the nearest cent. Displayed units are not a billing input.
@@ -216,20 +197,18 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
     : manual !== undefined && calculated !== undefined && manual !== calculated ? `原金额须与时薪折算结果 ¥${amount} 一致，或清空其中一项。` : '';
   const upload = { purpose: 'lesson_evidence', resourceId: studentId, departmentId: unit.id, disabled: form.busy } as const;
   const waiting = proofPending || attendancePending;
-  const invalidTime = !!(date && time && !timing);
   const invalidUrl = !!url.trim() && !safeUrl(url.trim());
-  const blocked = !qualified || waiting || !attendanceFileId || (!proofFileId && !url.trim()) || invalidTime || invalidUrl || !!priceError;
+  const blocked = !categoryKind || !qualified || waiting || !!timing.error || invalidUrl || !!priceError;
   return <EntryForm form={form} disabled={blocked} extra={{
-    minutes, startedAt: timing?.startedAt, percent: percent === '' ? undefined : Number(percent), proofFileId, attendanceFileId,
+    category, minutes, startedAt: timing.startedAt, percent: percent === '' ? undefined : Number(percent), proofFileId, attendanceFileId,
   }}>
-    {original && <p className={styles.warning}>仅更正这次课，教师和任务不变。请核对原始资料并重新上传参会截图及所需附件。提交后保留原件，新记录替代原课次参与统计与申报。</p>}
+    {original ? <p className={styles.warning}>仅更正这次课，教师和任务不变。原附件和截图保留在原记录中，新课次可按需重新上传。提交后新记录替代原课次参与统计与申报。</p>
+      : <p className={`${styles.note} ${styles.wide}`}>只有月份和金额、没有授课时长的咨询、工资或报销等，请在「非课时记录」登记，不要补造时长。</p>}
     {picker}
-    <label>课时类别<select name="category" value={category} required onChange={e => { setCategory(e.target.value); setDelivery?.(''); }}>
-      <option value="">请选择课时类别</option>
-      {lessonCategories.map(c => <option key={c} value={c}>{c}</option>)}
-    </select></label>
+    <LessonCategory label="课时类别" placeholder="请选择课时类别" className="" value={category} onChange={value => { setCategory(value); setDelivery?.(''); }} />
+    {nonHourly && <p className={styles.warning} role="alert">「{category}」不计课时，请改用页面的「非课时记录」登记。</p>}
     {teacher && !category && assigned.length > 0 && <p className={`${styles.note} ${styles.wide}`}>
-      已指派：{[...new Set(assigned.map(d => kindName(d.kind)))].join('、')}。选择课时类别后可关联对应任务，文书或面试请选择「其他」。
+      已指派：{[...new Set(assigned.map(d => kindName(d.kind)))].join('、')}。自定义类别可关联本人已有任务，核价和新派师资格按「其他」。
     </p>}
     {teacher && (choices.length ? <label className={styles.wide}>关联交付任务
       <select required name="deliveryId" value={task?.id ?? ''} onChange={e => setDelivery?.(e.target.value)}>
@@ -239,30 +218,30 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
     </label> : qualified && <label className={styles.confirm} key={`${teacher.id}:${category}`}>
       <input type="checkbox" required />该教师暂无可关联的同类任务，确认随课创建「{kindName(kind)}」交付任务
     </label>)}
-    {teacher && <Qualification qualifications={teacher.qualifications} kind={kind} />}
+    {teacher && !nonHourly && <Qualification qualifications={teacher.qualifications} kind={kind} />}
     <label className={styles.wide}>授课内容<textarea required name="content" rows={2} maxLength={2048} defaultValue={original?.content} placeholder="记录本次授课内容和教学进展" /></label>
     <label>学生可见进度<textarea name="serviceProgress" rows={2} maxLength={2048} defaultValue={original && original.content !== original.serviceProgress ? original.serviceProgress : ''} placeholder="请勿包含内部说明" /></label>
     <label>完成百分比（%）<input type="number" min="0" max="100" step="1" value={percent} onChange={e => setPercent(e.target.value)} placeholder="留空沿用原进度" /></label>
     <p className={`${styles.note} ${styles.wide}`}>未填学生可见进度时，授课内容将同步给学生，请勿填写内部资料。百分比留空将沿用任务最新进度，新任务从 0% 开始。</p>
+    <p className={`${styles.note} ${styles.wide}`}>时间段可留空，直接填授课时长。填写起止时间可自动计算分钟，结束早于开始按次日计算。</p>
     <div className={styles.times}>
       <label>授课日期<input type="date" name="occurredOn" required value={date} onChange={e => setDate(e.target.value)} /></label>
-      <label>授课时长（分钟）<input type="number" min="1" max="1440" step="1" required value={duration} onChange={e => setDuration(e.target.value)} placeholder="1 至 1440" /></label>
-      <label>开始时间<input type="time" step="60" value={time} onChange={e => setTime(e.target.value)} /></label>
+      <LessonTimeFields timing={timing} label="授课时长（分钟）" />
     </div>
     <p className={styles.summary} aria-live="polite">
       {minutes ? <strong>{(minutes / 60).toFixed(2)} 课时</strong> : '每 60 分钟计 1 课时'}
-      {timing?.end && ` · 结束时间 ${timing.end}`} · {timeZone}
+      {timing.summary && ` · ${timing.summary}`}
     </p>
-    {invalidTime && <p role="alert" className={styles.warning}>请填写有效的本地开始时间。</p>}
+    {timing.error && <p role="alert" className={styles.warning}>{timing.error}</p>}
     <label>时薪（元）<input name="hourlyRate" type="text" inputMode="decimal" maxLength={24} value={rate} onChange={e => setRate(e.target.value)} placeholder="按每 60 分钟折算" /></label>
     <label>课时费原金额（元）<input name="fee" type="text" inputMode="decimal" maxLength={24} value={fee} onChange={e => setFee(e.target.value)} placeholder="有时薪可留空" /></label>
     {priceError ? <p role="alert" className={styles.warning}>{priceError}</p>
       : <p className={styles.summary} aria-live="polite">{amount ? <strong>折算课时费 ¥{amount} · </strong> : '时薪、原金额均可留空。'}仅登记原始金额，不直接入账，另由财务审核。</p>}
-    <label className={styles.wide}>录屏链接<input name="proofUrl" type="url" maxLength={2048} value={url} onChange={e => setUrl(e.target.value)} placeholder="https:// 录屏或网盘链接" /></label>
+    <label className={styles.wide}>录屏链接或网盘链接（选填）<input name="proofUrl" type="url" maxLength={2048} value={url} onChange={e => setUrl(e.target.value)} placeholder="https:// 录屏或网盘链接" /></label>
     {invalidUrl && <p role="alert" className={styles.warning}>请使用不含用户名和密码的 HTTP(S) 录屏链接。</p>}
     <PrivateUpload {...upload} label="授课附件" onReady={file => setProof(file?.id)} onPendingChange={setProofPending} />
     <PrivateUpload {...upload} imageOnly label="参会时间截图" onReady={file => setAttendance(file?.id)} onPendingChange={setAttendancePending} />
-    <p className={`${styles.wide} ${styles.note}`}>{waiting ? '请完成上传，或移除未确认的文件。' : '请提供录屏或网盘链接，或上传本地录屏、授课凭证；另须上传 PNG 或 JPEG 参会时间截图。'}</p>
+    <p className={`${styles.wide} ${styles.note}`}>{waiting ? '请完成上传，或移除未确认的文件。' : '授课附件（相关截图、凭证或本地录制文件）和参会时间截图均选填。未提供资料仍可登记，须独立核验。'}</p>
   </EntryForm>;
 }
 

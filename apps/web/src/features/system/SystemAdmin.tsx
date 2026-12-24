@@ -63,7 +63,7 @@ function ManagementForms({ section, session }: { section: AdminSection; session:
   return <div ref={host} />;
 }
 
-function Registration({ session, section }: { session: Session; section: 'entry' | 'offers' }) {
+function Registration({ session, section }: { session: Session; section: 'entry' | 'offers' | 'import' }) {
   const [request, setRequest] = useState<ReturnType<typeof adminRequest>>();
   useLayoutEffect(() => {
     const controller = new AbortController();
@@ -71,7 +71,9 @@ function Registration({ session, section }: { session: Session; section: 'entry'
     return () => controller.abort();
   }, [session.csrfToken]);
   return <WorkspaceProvider session={session} watchNotifications={false}>
-    {request && (section === 'entry' ? <DirectEntry request={request} /> : <OfferDesk request={request} />)}
+    {request && (section === 'entry' ? <DirectEntry request={request} />
+      : section === 'import' ? <ManagerImport request={request} csrfToken={session.csrfToken} departmentName={session.departmentAdmin ? session.departmentName : undefined} />
+      : <OfferDesk request={request} />)}
   </WorkspaceProvider>;
 }
 
@@ -100,8 +102,7 @@ export default function SystemAdmin({ session }: { session: Session }) {
           <button key={key} type="button" aria-pressed={section === key} onClick={() => setSection(key)}>{key === 'overview' && session.departmentAdmin ? '部门概览' : label}</button>)}
       </nav>
       {section === 'overview' ? <SystemOverview session={session} />
-        : section === 'entry' || section === 'offers' ? <Registration session={session} section={section} key={session.csrfToken} />
-        : section === 'import' ? <ManagerImport csrfToken={session.csrfToken} departmentName={session.departmentAdmin ? session.departmentName : undefined} key={session.csrfToken} />
+        : section === 'entry' || section === 'offers' || section === 'import' ? <Registration session={session} section={section} key={session.csrfToken} />
         : <ManagementForms section={section} session={session} />}
     </main>
   </div>;

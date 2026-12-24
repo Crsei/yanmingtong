@@ -226,10 +226,7 @@ func (w *workbookReader) value(col columnSpec, c xlsxCell) (string, string) {
 	}
 	switch col.kind {
 	case "entryDate":
-		if !native {
-			c.value = strings.ReplaceAll(v, ".", "-")
-		}
-		return w.calendar("date", c)
+		return w.lessonDate(c)
 	case "clock":
 		return entryClock(v, native)
 	case "yuan":

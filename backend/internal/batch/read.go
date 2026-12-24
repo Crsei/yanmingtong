@@ -405,6 +405,11 @@ func (w *workbookReader) data(s sheetSpec, line int, cells []xlsxCell) error {
 	for i, col := range s.fields {
 		c := cells[i]
 		if strings.TrimSpace(c.value) == "" {
+			if s.Book == entryBook && s.Name == "授课" && col.name != "日期" && col.name != "内容" && col.name != "类别" {
+				// The old 17-column header predates the optional duration and
+				// per-upload defaults. Keep reading it without inventing values.
+				continue
+			}
 			if strings.HasPrefix(col.header, "*") {
 				w.issue(s.Name, line, col.name, "必填项不能为空")
 			}
@@ -417,6 +422,11 @@ func (w *workbookReader) data(s sheetSpec, line int, cells []xlsxCell) error {
 		}
 		if msg != "" {
 			w.issue(s.Name, line, col.name, msg)
+		}
+	}
+	if s.Book == entryBook && s.Name == "授课" && x.get("实际分钟") == "" && (x.get("实际课时") != "" || x.get("结束时间") != "") {
+		if field, msg := lessonMinutes(x.V); msg != "" {
+			w.issue(s.Name, line, field, msg)
 		}
 	}
 	x.Key = x.get(s.fields[0].name)

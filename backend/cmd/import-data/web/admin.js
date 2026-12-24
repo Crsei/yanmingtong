@@ -12,6 +12,7 @@ const events = {
   'student.login.create':'开通学生登录账号', 'student.login.reset':'重置学生临时密码',
   'system.studentProfile':'更正学生档案', 'teaching.lesson.create':'教师登记授课', 'system.lessonCorrection':'授课更正说明',
   'system.lessonAttendance':'补交参会截图',
+  'non_hourly.create':'登记非课时记录', 'non_hourly.verify':'核验非课时记录', 'non_hourly.reject':'驳回非课时记录',
   'finance.read_access.grant':'授予跨部门只读权限', 'finance.read_access.revoke':'撤销跨部门只读权限',
   'edu.advisor_access.grant':'授予学管能力', 'edu.advisor_access.revoke':'撤销学管能力',
   'advising.student.create':'学管本人建档', 'advising.assignment.create':'学管新增派师', 'advising.profile.update':'学管完善档案',

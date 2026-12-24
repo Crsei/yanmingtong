@@ -231,7 +231,14 @@ func TestB4Finance(t *testing.T) {
 	// Sourcing the existing fee imports only the B1 line, not a new commission.
 	policy("frontend", "sales", "", true)
 	fee := one(`SELECT id FROM acq_fee_sources WHERE contract_id=$1`, signed.ContractID)
+	fin.call(t, "POST", "/finance/claims", finance.ClaimInput{Kind: "frontend", SourceID: fee, Description: "missing commission voucher"}, nil, 422)
 	fc := decodeB1[finance.Claim](t, fin.call(t, "POST", "/finance/claims", finance.ClaimInput{Kind: "frontend", SourceID: fee, EvidenceID: financeFile, Description: "B1 commission"}, nil, 201))
+	// Direct inserts must keep the same guard, even outside the HTTP command.
+	_, err = db.Exec(ctx, `INSERT INTO fin_revisions(claim_id,revision,units,amount,description)
+ VALUES($1,2,1,1,'missing commission voucher')`, fc.ID)
+	if !errors.As(err, &invalid) || invalid.Code != "23514" {
+		t.Fatalf("commission revision without evidence accepted or wrong error: %v", err)
+	}
 	submitted := decodeB1[finance.Claim](t, fin.call(t, "POST", "/finance/claims/"+fc.ID+"/submit", finance.RevisionInput{Revision: 1}, nil, 200))
 	if submitted.CanReview || submitted.CanSubmit || submitted.CanResubmit {
 		t.Fatal("finance creator received an action on its own pending claim")

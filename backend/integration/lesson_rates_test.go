@@ -152,4 +152,28 @@ func TestB4LessonRateApprovalAndQuote(t *testing.T) {
 	if len(outside.Items) != 0 {
 		t.Fatal("submitted teacher form leaked to another department")
 	}
+	t.Run("teacher submits first version without evidence", func(t *testing.T) {
+		record := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", "/teaching/tasks/"+delivery+"/lessons", teaching.LessonInput{
+			OccurredOn: "2026-10-02", Minutes: 45, Category: "论文", Content: "现场授课"}, nil, 201))
+		input := finance.ClaimInput{Kind: "lesson", SourceID: record.ID, Description: "现场授课"}
+		draft := decodeB1[finance.Claim](t, teacher.call(t, "POST", "/teaching/me/claims", input, nil, 201))
+		if !draft.CanSubmit || draft.Lesson == nil || draft.Lesson.HasAttendance || draft.Lesson.HasProof || draft.EvidenceID != "" {
+			t.Fatalf("unavailable attachment in teacher draft: %+v", draft)
+		}
+		b4Amount(t, draft.Amount, "90")
+		path := "/finance/claims/" + draft.ID
+		teacher.call(t, "POST", path+"/submit", finance.RevisionInput{Revision: 1}, nil, 200)
+		pending := decodeB1[finance.Claims](t, reviewer.call(t, "GET", "/finance/claims?month=2026-10", nil, nil, 200)).Items
+		if len(pending) != 1 || pending[0].ID != draft.ID || !pending[0].CanReview || pending[0].State != "pending" ||
+			len(pending[0].Revisions) != 1 || pending[0].Revisions[0].Imported || pending[0].Revisions[0].EvidenceID != "" {
+			t.Fatalf("missing attachment-free teacher claim in independent review: %+v", pending)
+		}
+		reviewer.call(t, "POST", path+"/reviews", finance.ReviewInput{Revision: 1, Decision: "reject", Reason: "需另附核对依据"}, nil, 200)
+		teacher.call(t, "POST", path+"/resubmit", map[string]any{"revision": 1, "description": "缺少修订凭证"}, nil, 422)
+		revised := decodeB1[finance.Claim](t, teacher.call(t, "POST", path+"/resubmit", finance.ResubmitInput{
+			Revision: 1, Description: "补充核对依据", EvidenceID: b4File(t, teacher)}, nil, 200))
+		if len(revised.Revisions) != 2 || revised.Revisions[0].EvidenceID != "" || revised.Revisions[1].EvidenceID == "" || revised.State != "pending" {
+			t.Fatal("revision replaced original evidence history or bypassed approval")
+		}
+	})
 }

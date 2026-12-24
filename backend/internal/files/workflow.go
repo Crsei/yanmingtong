@@ -108,6 +108,17 @@ func authorizeWorkflowRead(ctx context.Context, tx pgx.Tx, a core.Actor, id uuid
 		)`, id, a.DepartmentID, a.UserID, a.BindingID, a.Role).Scan(&ok)
 	case "finance_evidence":
 		e = tx.QueryRow(ctx, `SELECT (k.binding_id=$2 AND k.user_id=$3) OR fin_file_access(k.id,$2) FROM file_upload_keys k WHERE k.id=$1`, id, a.BindingID, a.UserID).Scan(&ok)
+		if e == nil && !ok && (a.Role == "teacher" || a.Role == "director" || a.Role == "finance") {
+			if a.Role == "director" {
+				if err := checkSystem(ctx, tx, a); err != nil {
+					return err
+				}
+			}
+			e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM fin_non_hourly_records n WHERE $1 IN (n.proof_file_id,n.attendance_file_id)
+			 AND ((n.department_id=$2 AND ($3 IN ('finance','director') OR ($3='teacher' AND n.employee_id=$4)))
+			 OR ($3='director' AND EXISTS(SELECT FROM system_workspace_owners o WHERE o.binding_id=$5 AND o.system_admin))))`,
+				id, a.DepartmentID, a.Role, a.UserID, a.BindingID).Scan(&ok)
+		}
 	}
 	if errors.Is(e, pgx.ErrNoRows) {
 		return notFound()

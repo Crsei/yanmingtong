@@ -3,6 +3,7 @@ import { Empty } from '../../ui/Feedback';
 import { PageLink, PageTitle } from '../../ui/Business';
 import { BookNav } from '../finance/Presentation';
 import { DepartmentBooks } from '../finance/DepartmentBooks';
+import NonHourlyRecords from '../teaching/NonHourlyRecords';
 import { ImportReviews } from './ImportReviews';
 import { ClaimDetail } from './ClaimView';
 import { Categories, ClaimCollection, Sources } from './Collections';
@@ -28,7 +29,7 @@ export default function Screen({screen,id}: {screen:string; id?:string}) {
       <PageLink to="/finance/settlements">月度结算</PageLink>
     </nav>)}
     {screen==='teacherStatements' && <><ClaimCollection teacher title={titles[screen]}/><div id="pay-sources"><Sources teacher/></div></>}
-    {lessons && <><DepartmentBooks/><ImportReviews/><LessonRates/><ClaimCollection teacher={false} lessonsOnly/><Sources teacher={false}/></>}
+    {lessons && <><NonHourlyRecords/><DepartmentBooks/><ImportReviews/><LessonRates/><ClaimCollection teacher={false} lessonsOnly/><Sources teacher={false}/></>}
     {screen==='categories' && <Categories/>}{screen==='reviews' && <ClaimCollection teacher={false}/>}
     {(screen==='teacherStatement' || screen==='review') && id && <ClaimDetail teacher={teacher} id={id}/>}
     {screen==='settlements' && <Settlements/>}{screen==='settlement' && id && <SettlementDetail id={id}/>}

@@ -15,11 +15,13 @@ import (
 // Never evaluate formulas, fetch linked resources or allocate a grid based
 // on worksheet dimension hints. Only the management lesson sheet takes images.
 type workbookParts struct {
-	files    map[string]*zip.File
-	sheets   map[string]*zip.File
-	shared   []string
-	inCell   cellPictures
-	pictures []entryPicture
+	files        map[string]*zip.File
+	sheets       map[string]*zip.File
+	shared       []string
+	inCell       cellPictures
+	pictures     []entryPicture
+	lesson       lessonLayout
+	singleLesson bool
 }
 
 func attr(e xml.StartElement, name string) string {
@@ -242,6 +244,9 @@ var countFormula = regexp.MustCompile(`(?i)^COUNTA\('?(\p{Han}+)'?!\$?A\$?5:\$?A
 
 func (w *workbookReader) sheet(p *workbookParts, s sheetSpec) error {
 	cover := s.Name == coverSheet
+	lesson := s.Book == entryBook && s.Name == "授课"
+	single := p.singleLesson
+	lastMerged := 0
 	width := len(s.fields)
 	if cover {
 		width = 8
@@ -257,7 +262,7 @@ func (w *workbookReader) sheet(p *workbookParts, s sheetSpec) error {
 				return nil
 			}
 			if s.Name != "授课" {
-				return fmt.Errorf("「%s」不能放置图片。请放在「授课」表对应行的 P 或 Q 列。", s.Name)
+				return fmt.Errorf("「%s」不能放置图片。请放在「授课」表对应行的凭证或参会时间截图列。", s.Name)
 			}
 			if drawing != "" || attr(e, "id") == "" {
 				return errors.New("「授课」表的图片图层重复或缺少引用，请重新插入图片")
@@ -268,6 +273,7 @@ func (w *workbookReader) sheet(p *workbookParts, s sheetSpec) error {
 			start, end, _ := strings.Cut(attr(e, "ref"), ":")
 			_, a := cellPosition(start)
 			_, b := cellPosition(end)
+			lastMerged = max(lastMerged, b)
 			if a == 0 || b < a || !cover && b >= 4 || cover && a <= 5 && b >= 4 {
 				return fmt.Errorf("「%s」填写区和表头不能合并单元格", s.Name)
 			}
@@ -292,7 +298,25 @@ func (w *workbookReader) sheet(p *workbookParts, s sheetSpec) error {
 		if err != nil {
 			return err
 		}
+		if lesson && !header && (line == 4 || single && line < 4) {
+			if layout, ok := matchLessonHeader(line, cells); ok {
+				p.lesson, header = layout, true
+				return nil
+			}
+			if single {
+				if looksLikeLessonHeader(cells) {
+					return errors.New("「授课」表头不完整、重复或顺序错误，请按日期至参会时间截图的顺序填写")
+				}
+				return nil
+			}
+		}
 		switch {
+		case lesson && p.lesson.header != 0:
+			if filled && len(w.Issues) < maxReadIssues {
+				return w.lessonRow(p.lesson, line, cells)
+			}
+		case single:
+			return errors.New("请在前 4 行内填写完整授课表头（日期至参会时间截图）")
 		case cover:
 			if line == 4 || line == 5 {
 				w.cover(line, cells)
@@ -324,6 +348,12 @@ func (w *workbookReader) sheet(p *workbookParts, s sheetSpec) error {
 		}
 		return nil
 	})
+	if err == nil && single && !header {
+		return errors.New("请在前 4 行内填写完整授课表头（日期至参会时间截图）")
+	}
+	if err == nil && single && lastMerged >= p.lesson.header {
+		return errors.New("「授课」填写区和表头不能合并单元格")
+	}
 	if err == nil && !cover && !header {
 		w.issue(s.Name, 4, "表头", "缺少模板第 4 行表头")
 	}
@@ -394,18 +424,24 @@ func (w *workbookReader) readCells(d *xml.Decoder, p *workbookParts, s sheetSpec
 		}
 		last = col
 		field := c.Ref
-		if col <= len(s.fields) {
+		if p.lesson.header != 0 {
+			field = p.lesson.field(col)
+		} else if col <= len(s.fields) {
 			field = s.fields[col-1].name
 		} else if s.Name == coverSheet && (line == 4 || line == 5) && col <= 8 {
 			field = coverLabels[(line-4)*4+(col-1)/2]
 		}
-		if s.Book == entryBook && s.Name == "授课" && line >= 5 && (col == 16 || col == 17) && (c.Meta != "" || c.Formula != nil) {
+		if s.Book == entryBook && s.Name == "授课" && (c.Meta != "" || c.Formula != nil) {
 			picture, err := p.inCell.resolve(p, c)
 			if err != nil {
 				w.issue(s.Name, line, field, err.Error())
 				continue
 			}
 			if picture != nil {
+				if c.Formula == nil && c.Type != "e" && (c.Value != "" || c.Inline.string() != "") {
+					w.issue(s.Name, line, field, "同一格不能同时放置单元格图片和文字。")
+					continue
+				}
 				if err := p.addPicture(line, col, picture); err != nil {
 					return false, err
 				}
@@ -439,7 +475,7 @@ func (w *workbookReader) readCells(d *xml.Decoder, p *workbookParts, s sheetSpec
 			w.issue(s.Name, line, field, "文本过长或包含非法字符")
 			continue
 		}
-		if col > len(cells) || !workbookPosition(s.Name == coverSheet, line, col, len(p.sheets)) {
+		if col > len(cells) || !p.singleLesson && !workbookPosition(s.Name == coverSheet, line, col, len(p.sheets)) {
 			w.issue(s.Name, line, field, "模板填写范围以外不能有数据")
 			continue
 		}

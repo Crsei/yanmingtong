@@ -16,6 +16,9 @@ type ImportReview struct {
 	TeacherName      string   `json:"teacherName"`
 	OccurredOn       string   `json:"occurredOn"`
 	Category         string   `json:"category"`
+	EntryCategory    string   `json:"entryCategory,omitempty"`
+	HasProof         bool     `json:"hasProof"`
+	HasAttendance    bool     `json:"hasAttendance"`
 	Minutes          int      `json:"minutes"`
 	Amount           string   `json:"amount"`
 	ApprovedAmount   string   `json:"approvedAmount,omitempty"`
@@ -42,11 +45,11 @@ type ImportQueueInput struct {
 // lesson's rounded display quantity. Rejected claims keep their locked quote.
 // Native claims otherwise leave this queue, including pre-upgrade submissions.
 const importReviewsSQL = `SELECT l.id,i.department_id,i.reference,l.student_id,s.customer_name,l.teacher_id,u.display_name,
- l.entry_binding_id,b.user_id creator_id,l.occurred_on,l.category,l.minutes,l.entry_fee,l.attendance_file_id,g.description,
+ l.entry_binding_id,b.user_id creator_id,l.occurred_on,l.category,l.entry_category,l.minutes,l.entry_fee,l.attendance_file_id,g.description,
+ l.proof_file_id IS NOT NULL OR l.proof_url IS NOT NULL AS has_proof,
  c.id claim_id,coalesce(c.revision,0) revision,v.reason,q.policy_id,q.rate_id,q.version,q.units,q.rate,
  approved.amount,approved.currency,
  array_remove(ARRAY[
-  CASE WHEN l.attendance_file_id IS NULL THEN 'attendance' END,
   CASE WHEN i.held THEN 'held' END,
   CASE WHEN y.user_id IS NULL THEN 'payee' END,
   CASE WHEN c.id IS NULL AND q.policy_id IS NULL AND (y.user_id IS NOT NULL OR NOT EXISTS (
@@ -78,7 +81,8 @@ func ListImportReviews(ctx context.Context, s *domain.Store, a core.Actor, q Fil
  ORDER BY id LIMIT $3)
  SELECT jsonb_build_object('items',coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
  'id',id,'reference',reference,'studentName',customer_name,'teacherName',display_name,'occurredOn',occurred_on,
- 'category',category,'minutes',minutes,'amount',entry_fee::text,'approvedAmount',amount::text,'approvedCurrency',currency,
+ 'category',category,'entryCategory',entry_category,'hasProof',has_proof,'hasAttendance',attendance_file_id IS NOT NULL,
+ 'minutes',minutes,'amount',entry_fee::text,'approvedAmount',amount::text,'approvedCurrency',currency,
  'state',CASE WHEN claim_id IS NOT NULL THEN 'rejected' WHEN cardinality(blockers)>0 THEN 'blocked' ELSE 'ready' END,
  'blockers',blockers,'claimId',claim_id,'revision',revision,'reason',reason,'canQueue',cardinality(blockers)=0 AND teacher_id<>$4
  )) ORDER BY id),'[]')) FROM page`, a.DepartmentID, q.Cursor, q.limit(), a.UserID))
@@ -145,7 +149,7 @@ func queueImport(ctx context.Context, tx pgx.Tx, a core.Actor, lessonID string, 
  ), quoted AS (
  INSERT INTO fin_lesson_claim_quotes(claim_id,rate_id,version,units,amount)
  SELECT i.id,p.rate_id,p.version,p.units,p.amount FROM inserted i CROSS JOIN priced p RETURNING claim_id)
- SELECT q.claim_id,p.description,p.attendance_file_id FROM quoted q CROSS JOIN priced p`, lessonID).Scan(&id, &description, &evidence)
+ SELECT q.claim_id,p.description,coalesce(p.attendance_file_id::text,'') FROM quoted q CROSS JOIN priced p`, lessonID).Scan(&id, &description, &evidence)
 	} else {
 		err = tx.QueryRow(ctx, `UPDATE fin_claims c SET state='pending',revision=c.revision+1
  FROM (`+importReviewsSQL+`) p WHERE p.id=$1 AND p.claim_id=c.id AND cardinality(p.blockers)=0

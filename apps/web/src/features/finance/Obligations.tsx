@@ -6,7 +6,7 @@ import { useWorkspace } from '../../lib/workspace';
 import { DownloadFile, PageLink, PageTitle, Pager, Panel, QueryState } from '../../ui/Business';
 import { PrivateUpload } from '../../ui/PrivateUpload';
 import { Failure } from '../../ui/Feedback';
-import { Facts, Grid, limit, moneyPattern, nextKey, None, size, stateLabel, useListCursor, useMoneyQuery, useRefresh, uuidPattern, type Schema } from './shared';
+import { ClaimEvidence, Facts, Grid, limit, moneyPattern, nextKey, None, size, stateLabel, useListCursor, useMoneyQuery, useRefresh, uuidPattern, type Schema } from './shared';
 import { OwnExpenses } from './OwnExpenses';
 import { MoneyDialog, Status } from './Presentation';
 import { Notice } from '../../ui/Design';
@@ -112,7 +112,7 @@ function Registered({kind,add}:{kind:Kind;add:()=>void}) {
                 <p>{c.origin?.reference||`来源编号 ${c.sourceId}`}</p>
                 <p>收款人编号：{c.payeeId}</p>
                 {patent&&<p>{c.origin?.patentId} · {c.description}</p>}
-                <p><DownloadFile id={c.evidenceId}>查看申报凭证</DownloadFile></p>
+                <p><ClaimEvidence id={c.evidenceId}>查看申报凭证</ClaimEvidence></p>
                 {c.allocations.map(a=><p key={a.paymentId}>{a.paidOn} · {c.currency} {a.amount}　<DownloadFile id={a.evidenceId}>查看实付凭证</DownloadFile></p>)}
               </details>
             </td>

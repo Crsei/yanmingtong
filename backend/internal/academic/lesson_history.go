@@ -68,7 +68,7 @@ func PlanLessons(ctx context.Context, s *domain.Store, a core.Actor, lead, curso
 		page, err := domain.ScanJSON[LessonHistoryPage](tx.QueryRow(ctx, `WITH plan AS (`+lessonPlanScope+`),
  lessons AS NOT MATERIALIZED (SELECT l.id,l.delivery_id,l.student_id,l.teacher_id,l.occurred_on,l.started_at,l.ended_at,
  l.minutes,l.units,l.category,l.entry_category,l.progress_id,l.proof_file_id,l.proof_url,l.created_at,
- l.entry_binding_id IS NOT NULL AND l.attendance_file_id IS NULL AS needs_proof,l.entry_fee,p.can_see_cost
+ l.entry_category IS NOT NULL AND l.attendance_file_id IS NULL AS needs_proof,l.entry_fee,p.can_see_cost
  FROM edu_recorded_lessons l JOIN edu_services d ON d.id=l.delivery_id
  JOIN plan p ON p.lead_id=d.lead_id AND p.student_id=l.student_id),
  page AS (SELECT l.* FROM lessons l WHERE $5::text='' OR (l.occurred_on,l.created_at,l.id)<

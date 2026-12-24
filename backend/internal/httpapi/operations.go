@@ -85,8 +85,8 @@ func (s *server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 	return GetMe200JSONResponse(sessionView(state(ctx).session)), nil
 }
 
-// Only the lesson evidence workflow may use this capability. Revalidate the
-// actual login inside its storage transaction, not just the displayed role.
+// Revalidate managers accessing lesson and non-hourly evidence in the
+// storage transaction, not just by their displayed role.
 func (s *server) fileContext(ctx context.Context) context.Context {
 	session := state(ctx).session
 	if (!session.SystemAdmin && !session.DepartmentAdmin) || session.PreviewAdminID != "" {

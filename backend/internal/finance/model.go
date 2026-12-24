@@ -3,7 +3,7 @@ package finance
 type ClaimInput struct {
 	Kind        string `json:"kind"`
 	SourceID    string `json:"sourceId"`
-	EvidenceID  string `json:"evidenceId"`
+	EvidenceID  string `json:"evidenceId,omitempty"`
 	Description string `json:"description"`
 	Units       string `json:"units,omitempty"`
 }
@@ -86,7 +86,7 @@ type Claim struct {
 	Unpaid        string       `json:"unpaid"`
 	Direction     string       `json:"direction"`
 	Description   string       `json:"description"`
-	EvidenceID    string       `json:"evidenceId"`
+	EvidenceID    string       `json:"evidenceId,omitempty"`
 	PolicyVersion string       `json:"policyVersion"`
 	Units         string       `json:"units"`
 	UnitRate      string       `json:"unitRate"`
@@ -125,6 +125,8 @@ type Lesson struct {
 	ProgressID       string       `json:"progressId"`
 	Progress         int          `json:"progress"`
 	Content          string       `json:"content"`
+	HasProof         bool         `json:"hasProof"`
+	HasAttendance    bool         `json:"hasAttendance"`
 	ProofFileID      string       `json:"proofFileId,omitempty"`
 	ProofURL         string       `json:"proofUrl,omitempty"`
 	EntryCategory    string       `json:"entryCategory,omitempty"`
@@ -148,7 +150,8 @@ type Revision struct {
 	Amount      string `json:"amount"`
 	Units       string `json:"units"`
 	Description string `json:"description"`
-	EvidenceID  string `json:"evidenceId"`
+	EvidenceID  string `json:"evidenceId,omitempty"`
+	Imported    bool   `json:"imported,omitempty"`
 	CreatedAt   string `json:"createdAt"`
 }
 

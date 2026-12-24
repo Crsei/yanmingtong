@@ -5,9 +5,9 @@ import { useState, type ReactNode } from 'react';
 import { dataOrThrow } from '../../lib/api';
 import { useWorkspace } from '../../lib/workspace';
 import { Empty } from '../../ui/Feedback';
-import { PageLink, Pager, QueryState } from '../../ui/Business';
+import { DownloadFile, PageLink, Pager, QueryState } from '../../ui/Business';
 import { Status } from './Presentation';
-import { categoryName } from '../payroll/data';
+import { claimCategory } from '../payroll/data';
 
 export type Schema = components['schemas'];
 export const uuidPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
@@ -44,12 +44,15 @@ const kinds:Record<string,string>={lesson:'授课课时',frontend:'前端费用'
 const states:Record<string,string>={draft:'草稿',pending:'待审核',verified:'已核验',rejected:'已驳回',settling:'结算中',settled:'已结算'};
 export const kindLabel=(k:string)=>kinds[k]??k;
 export const stateLabel=(s:string)=>states[s]??s;
+export function ClaimEvidence({id,children}:{id?:string;children:string}) {
+  return id ? <DownloadFile id={id}>{children}</DownloadFile> : <>未提供</>;
+}
 export function ClaimRows({rows}:{rows:Schema['B4Claim'][]}) {
   if (!rows.length) return <None>当前范围内没有费用明细。</None>;
   return <Grid heads={['发生日 / 来源','类别 / 对方','应计','已付','未付','结算状态','最近付款日','核对']}>
     {rows.map(c=><tr key={c.id}>
       <td className="money-copy"><strong>{c.occurredOn}</strong><small className="money-note">{c.description}</small></td>
-      <td className="money-copy">{kindLabel(c.kind)} · {categoryName(c.category)}
+      <td className="money-copy">{kindLabel(c.kind)} · {claimCategory(c)}
         {c.lesson?<small className="money-note">{c.lesson.teacherName || `老师编号 ${c.lesson.teacherId.slice(0,8)}`} / {c.lesson.studentName || `学员编号 ${c.lesson.studentId.slice(0,8)}`}<br/>{c.units} 课时 × {c.unitRate}</small>:<small className="money-note" title={c.payeeId}>{c.origin?.name || `收款人编号 ${c.payeeId.slice(0,8)}`}</small>}
       </td>
       <td className="money-value">{c.currency} {c.amount}{c.direction==='in'?'（退回）':''}</td><td>{c.paid}</td><td>{c.unpaid}</td>

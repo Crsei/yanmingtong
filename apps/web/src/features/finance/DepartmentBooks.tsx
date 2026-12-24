@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { dataOrThrow } from '../../lib/api';
 import { useWorkspace } from '../../lib/workspace';
 import { Pager, Panel, QueryState } from '../../ui/Business';
-import { categoryName } from '../payroll/data';
 import { amountText } from '../payroll/display';
 import { Status } from './Presentation';
 import { limit, nextKey, None, size, stateLabel, type Schema } from './shared';
@@ -25,12 +24,14 @@ function Lessons({ department, studentId }: { department: string; studentId: str
     {!items.length && <None>没有可查看的授课记录。</None>}
     {items.slice(0, size).map(l => <div className={styles.lesson} key={l.id}>
       <div><time>{l.occurredOn}</time><br />{l.teacherName}</div>
-      <div>{categoryName(l.course)}<br />{l.minutes} 分钟</div>
+      <div>{l.course}<br />{l.minutes} 分钟</div>
       <div><small>原课费 / 报价</small>{l.originalCurrency && l.originalFee ? amountText(l.originalCurrency, l.originalFee) : '未记录'}</div>
       <div><small>费用单金额</small>{l.claimCurrency && l.claimAmount ? amountText(l.claimCurrency, l.claimAmount) : '—'}</div>
       <div>{l.claimState ? <Status state={l.claimState}>{stateLabel(l.claimState)}</Status>
-        : l.missingProof ? <Status state="pending">凭证待补</Status>
-        : l.awaitingReview ? <Status state="pending">待审核 · 未建单</Status> : '未建单'}</div>
+        : l.awaitingReview ? <Status state="pending">待核对 · 未建单</Status> : '未建单'}
+        {l.missingRecording && <small className="money-note">授课证明未提供</small>}
+        {l.missingProof && <small className="money-note">参会截图未提供</small>}
+      </div>
     </div>)}
     <Pager cursor={cursor} next={nextKey(items, l => l.id)} onChange={setCursor} />
   </>}</QueryState>;
@@ -42,7 +43,7 @@ function Account({ student, department }: { student: Student; department: string
     <header>
       <strong>{student.name} · {student.code}</strong>
       <span>{student.lessonCount} 课次 · {student.minutes} 分钟</span>
-      {student.missingProofCount > 0 && <Status state="pending">凭证待补 {student.missingProofCount} 课次</Status>}
+      {student.missingProofCount > 0 && <span className="biz-note">参会截图未提供 {student.missingProofCount} 课次</span>}
       {student.lessonCount > 0 && <button type="button" className="text-action" aria-expanded={open}
         onClick={() => setOpen(!open)}>{open ? '收起课次' : '查看课次'}</button>}
     </header>

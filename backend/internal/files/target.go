@@ -27,6 +27,9 @@ func getTarget(ctx context.Context, tx pgx.Tx, a core.Actor, fileID uuid.UUID) (
 			(purpose<>'lesson_evidence' AND requested_department_id=$2
 			 AND (purpose='announcement' OR ($3::text<>'editor' AND (purpose='promotion_image')=($3::text='blogger')))
 			 AND (purpose<>'contract_original' OR $3::text IN ('sales','finance')))
+			OR (purpose='finance_evidence' AND $3::text IN ('director','teacher','finance') AND EXISTS (
+				SELECT FROM fin_non_hourly_records n WHERE $1 IN (n.proof_file_id,n.attendance_file_id)
+				AND (n.department_id=$2 OR $3::text='director')))
 			OR (purpose='lesson_evidence' AND (
 				(requested_department_id=$2 AND $3::text IN ('teacher','academic','advisor','finance'))
 				OR ($3::text='director' AND (

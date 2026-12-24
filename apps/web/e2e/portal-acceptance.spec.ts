@@ -184,7 +184,7 @@ test('@portal 教师任务筛选、局部失败恢复、历史空态及窄屏授
   expect(Number(quote.units)).toBe(1.5);
   await expect(lesson.getByLabel('自动折算课时')).toHaveText('1.50 课时');
   await expect(lesson.getByLabel('课程类别').locator('option')).toHaveText([
-    '选择本次实际类别', '作品集', '夏令营预推免', '论文', '专利', '竞赛', '绩点辅导', '试听课', '南网', '英语课', '其他', '设计软件',
+    '选择本次实际类别', '作品集', '夏令营预推免', '论文', '专利', '竞赛', '绩点辅导', '聊单咨询', '试听课', '讲座课', '南网', '实习', '英语课', '报销', '奖金', '工资', '其他', '设计软件', '自定义',
   ]);
   await lesson.getByLabel('外部录屏链接').fill('https://example.invalid/lesson');
   const proof = lesson.getByLabel('私有课程凭证');
@@ -198,7 +198,7 @@ test('@portal 教师任务筛选、局部失败恢复、历史空态及窄屏授
   await expect(proof).toHaveValue('');
   await expect(lesson.getByRole('alert')).toHaveCount(0);
   await expect(lesson.getByLabel('课程内容')).toHaveValue('作品目录与选题指导');
-  await expect(submit).toBeDisabled();
+  await expect(submit).toBeEnabled();
   const screenshot = await page.screenshot({ type: 'png' });
   const [put, completed] = await Promise.all([
     page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname.startsWith('/ymt-private/staging/')),
@@ -246,4 +246,52 @@ test('@portal 教师任务筛选、局部失败恢复、历史空态及窄屏授
   await expect(main.getByText('完成度：0%')).toBeVisible();
   await expect(main.getByRole('table', { name: '授课记录', exact: true })).not.toContainText('内部核对作品集选题');
   await fitsViewport(main);
+});
+
+test('@portal 教师在本人已指派任务下登记自定义类别，不填时间段、链接和截图', async ({ page }) => {
+  const { deliveryId } = await signedDelivery(page, 'paper');
+  await loginPortal(page, 'teacher');
+  await page.goto(`/teaching/tasks/${deliveryId}`);
+  await page.getByRole('button', { name: '新增记录', exact: true }).click();
+  const lesson = page.getByRole('dialog', { name: '新增授课记录' });
+  await expect(lesson.getByLabel('授课任务')).toHaveValue(deliveryId);
+  await expect(lesson).toContainText('非课时记录');
+  const day = new Date().toISOString().slice(0, 10);
+  await lesson.getByLabel('授课日期').fill(day);
+  await lesson.getByLabel('课程内容').fill('讨论文献引用规范');
+  await lesson.getByLabel('实际分钟').fill('45');
+  const submit = lesson.getByRole('button', { name: '登记授课记录' });
+  await lesson.getByLabel('课程类别').selectOption('工资');
+  await expect(lesson.getByRole('alert')).toContainText('非课时记录');
+  await expect(submit).toBeDisabled();
+  await lesson.getByLabel('课程类别').selectOption('自定义');
+  const custom = lesson.getByLabel('自定义类别');
+  await custom.fill('   ');
+  await submit.click();
+  await expect(custom).toBeFocused();
+  await custom.fill('文'.repeat(33));
+  await expect(lesson.getByRole('alert')).toContainText('1–32');
+  await submit.click();
+  await expect(custom).toBeFocused();
+  const category = '文献研读 · 入门';
+  const quote = await result<'B3LessonQuote'>(page, 'GET', `/teaching/tasks/${deliveryId}/lesson-quote`, 200,
+    () => custom.fill(`  ${category}  `));
+  expect(Number(quote.units)).toBe(0.75);
+  const url = lesson.getByLabel('外部录屏链接');
+  await url.fill('https://user:password@example.invalid/lesson');
+  await submit.click();
+  await expect(lesson.getByRole('alert')).toContainText('不含用户名和密码');
+  await url.clear();
+  const [request] = await Promise.all([
+    page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === `/api/v1/teaching/tasks/${deliveryId}/lessons`),
+    result<'B3Receipt'>(page, 'POST', `/teaching/tasks/${deliveryId}/lessons`, 201, () => submit.click()),
+  ]);
+  expect(request.postDataJSON()).toEqual({ occurredOn: day, minutes: 45, category, content: '讨论文献引用规范' });
+  await expect(lesson).toHaveCount(0);
+  await page.reload();
+  const history = page.getByRole('table', { name: '授课记录', exact: true });
+  const row = history.getByRole('row').filter({ hasText: category });
+  await expect(row).toContainText('讨论文献引用规范');
+  await expect(row).toContainText('0.75 课时');
+  await expect(row).toContainText('未提供');
 });

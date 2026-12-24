@@ -56,7 +56,7 @@ func TestB4ImportedLessonReview(t *testing.T) {
  INSERT INTO edu_progress_facts(delivery_id,teacher_id,percent,description,service_progress) VALUES($1,$2,40,$3,'active') RETURNING id
  ), lesson AS (
  INSERT INTO edu_lesson_facts(delivery_id,teacher_id,student_id,occurred_on,minutes,units,category,progress_id,proof_url,entry_category,entry_binding_id,entry_fee,attendance_file_id)
- SELECT $1,$2,$4,'2026-11-03',1,0.01666666,'paper',id,'https://example.invalid/private-recording','论文',$5,$6::text::numeric,nullif($7,'')::uuid FROM progress RETURNING id)
+ SELECT $1,$2,$4,'2026-11-03',1,0.01666666,'paper',id,CASE WHEN $7<>'' THEN 'https://example.invalid/private-recording' END,'论文',$5,$6::text::numeric,nullif($7,'')::uuid FROM progress RETURNING id)
  INSERT INTO edu_lesson_imports(department_id,reference,digest,lesson_id) SELECT $8,$3,decode(repeat('ab',32),'hex'),id FROM lesson RETURNING lesson_id`, delivery, teacher.UserID, ref, student, binding, fee, image, teacher.dept).Scan(&id))
 		return id
 	}
@@ -87,7 +87,7 @@ func TestB4ImportedLessonReview(t *testing.T) {
 		t.Fatal("foreign finance obtained work items")
 	}
 	rows := list()
-	if len(rows) != 4 || rows[missing].StudentName != "学员甲" || rows[missing].State != "blocked" || !slices.Equal(rows[missing].Blockers, []string{"attendance", "payee", "policy"}) {
+	if len(rows) != 4 || rows[missing].StudentName != "学员甲" || rows[missing].State != "blocked" || !slices.Equal(rows[missing].Blockers, []string{"payee", "policy"}) {
 		t.Fatalf("unconfigured imports: %+v", rows)
 	}
 	queue := func(id string) string { return route + "/" + id + "/queue" }
@@ -101,7 +101,13 @@ func TestB4ImportedLessonReview(t *testing.T) {
 	if !rows[legacy].CanQueue || rows[legacy].State != "ready" || !slices.Equal(rows[mismatch].Blockers, []string{"amount"}) || !slices.Equal(rows[held].Blockers, []string{"held"}) {
 		t.Fatalf("wrong pricing gates: %+v", rows)
 	}
-	for _, id := range []string{held, missing, mismatch} {
+	if r := rows[missing]; r.State != "ready" || !r.CanQueue || len(r.Blockers) != 0 || r.HasAttendance || r.HasProof || r.EntryCategory != "论文" {
+		t.Fatalf("optional evidence blocked a priced lesson or fabricated attachments: %+v", r)
+	}
+	if !rows[legacy].HasAttendance || !rows[legacy].HasProof {
+		t.Fatal("lost existing evidence availability")
+	}
+	for _, id := range []string{held, mismatch} {
 		operator.call(t, "POST", queue(id), start, nil, 409)
 	}
 	if len(decodeB1[finance.Sources](t, teacher.call(t, "GET", "/teaching/me/claim-sources", nil, nil, 200)).Items) != 0 {
@@ -134,6 +140,7 @@ func TestB4ImportedLessonReview(t *testing.T) {
 	if r := list()[missing]; r.State != "rejected" || r.Reason != reject.Reason || r.Revision != 1 {
 		t.Fatalf("rejection lost: %+v", r)
 	}
+	operator.call(t, "POST", queue(missing), finance.ImportQueueInput{Revision: 1, Reason: "缺少财务修订凭证"}, nil, 422)
 	revision := finance.ImportQueueInput{Revision: 1, Reason: "补录核对依据", EvidenceID: draft.EvidenceID}
 	b4Race(t, operator, queue(missing), revision, revision, 200)
 	verify := finance.ReviewInput{Revision: 2, Decision: "verify", Amount: "1", EvidenceID: b4File(t, reviewer)}
@@ -161,13 +168,72 @@ func TestB4ImportedLessonReview(t *testing.T) {
 	admin.call(t, "POST", "/system/admin/lessonCorrection", map[string]any{"data": map[string]any{
 		"department": "DESIGN", "studentId": student, "planId": plan, "deliveryId": delivery, "teacherId": teacher.grant,
 		"category": "论文", "content": "核对后课时", "occurredOn": "2026-11-03", "minutes": 1, "fee": amount,
-		"proofUrl": "https://example.invalid/corrected", "attendanceFileId": photo(), "originalId": mismatch,
+		"originalId": mismatch,
 	}}, nil, 204)
 	var corrected bool
 	must(t, db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM edu_lesson_corrections r
  JOIN fin_claims c ON c.kind='lesson' AND c.source_id=r.replacement_id AND c.state='pending'
+ JOIN fin_revisions v ON v.claim_id=c.id AND v.revision=1 AND v.evidence_id IS NULL AND v.import_submitter_id IS NOT NULL
  WHERE r.original_id=$1)`, mismatch).Scan(&corrected))
 	if !corrected || len(list()) != 1 {
 		t.Fatal("correction lost its import lineage or left the original fee open")
 	}
+
+	t.Run("independent review without lesson attachments", func(t *testing.T) {
+		bare := add("bare", amount, "")
+		res := operator.call(t, "POST", queue(bare), start, nil, 200)
+		c := decodeB1[finance.Claim](t, res)
+		if c.State != "pending" || c.CanReview || c.SourceID != bare || c.SettlementID != "" || c.Lesson == nil ||
+			c.Lesson.HasProof || c.Lesson.HasAttendance || c.Lesson.EntryCategory != "论文" ||
+			len(c.Revisions) != 1 || !c.Revisions[0].Imported || bytes.Contains(res.data, []byte(`"evidenceId"`)) {
+			t.Fatalf("invalid attachment-free submission: %s", res.data)
+		}
+		b4Amount(t, c.Paid, "0")
+		operator.call(t, "POST", queue(bare), start, nil, 409)
+		reviewer.call(t, "POST", "/finance/settlements", settle, nil, 409)
+		reviews := "/finance/claims/" + c.ID + "/reviews"
+		in := finance.ReviewInput{Revision: 1, Decision: "verify", Amount: amount}
+		reviewer.call(t, "POST", reviews, in, nil, 422)
+		in.EvidenceID = b4File(t, operator)
+		operator.call(t, "POST", reviews, in, nil, 403)
+		reviewer.call(t, "POST", reviews, in, nil, 404)
+		in.EvidenceID = b4File(t, reviewer)
+		approved := decodeB1[finance.Claim](t, reviewer.call(t, "POST", reviews, in, nil, 200))
+		if approved.State != "verified" || approved.EvidenceID != "" || len(approved.Reviews) != 1 || approved.Reviews[0].EvidenceID != in.EvidenceID {
+			t.Fatal("review evidence was lost or used as the applicant's voucher")
+		}
+		b4Amount(t, approved.Paid, "0")
+		bill := decodeB1[finance.Settlement](t, reviewer.call(t, "POST", "/finance/settlements", settle, nil, 201))
+		if len(bill.Lines) != 1 || bill.Lines[0].ID != c.ID || bill.Lines[0].EvidenceID != "" {
+			t.Fatal("settlement did not separate verified lessons from pending ones")
+		}
+		payments := "/finance/settlements/" + bill.ID + "/payments"
+		key := nonce(t)
+		reviewer.call(t, "POST", payments, map[string]string{"key": key, "amount": amount, "paidOn": "2026-11-04"}, nil, 422)
+		reviewer.call(t, "POST", payments, finance.PaymentInput{Key: key, Amount: amount, PaidOn: "2026-11-04", EvidenceID: b4File(t, reviewer)}, nil, 201)
+	})
+
+	t.Run("manual source keeps entered category and approved pricing", func(t *testing.T) {
+		// The self-review check above granted this user a second binding.
+		teacher.browser = newBrowser(t, g)
+		teacher.login(t, teacher.account, teacher.password, teacher.grant)
+		exec(`INSERT INTO fin_policies(department_id,kind,category,track,version,approval_ref,valid_from,valid_until,currency,rate,digits,rounding,allow_partial,allow_cross_month,minutes_per_unit)
+ VALUES($1,'lesson','other','design','other-policy','approved','2026-11-03','2026-11-04','CNY',100,2,'half_up',false,false,60)`, teacher.dept)
+		admin.call(t, "POST", "/system/admin/lesson", map[string]any{"data": map[string]any{
+			"department": "DESIGN", "studentId": student, "planId": plan, "deliveryId": delivery, "teacherId": teacher.grant,
+			"category": "  面试实训  ", "content": "手工课次", "occurredOn": "2026-11-03", "minutes": 60,
+		}}, nil, 204)
+		sources := decodeB1[finance.Sources](t, teacher.call(t, "GET", "/teaching/me/claim-sources", nil, nil, 200)).Items
+		if len(sources) != 1 || sources[0].Category != "other" || sources[0].Lesson == nil || sources[0].Lesson.EntryCategory != "面试实训" {
+			t.Fatalf("missing manual source or wrong category: %+v", sources)
+		}
+		in := finance.ClaimInput{Kind: "lesson", SourceID: sources[0].ID, Description: "手工课次核对"}
+		c := decodeB1[finance.Claim](t, teacher.call(t, "POST", "/teaching/me/claims", in, nil, 201))
+		b4Amount(t, c.Amount, "100")
+		claim := decodeB1[finance.Claim](t, teacher.call(t, "POST", "/finance/claims/"+c.ID+"/submit", finance.RevisionInput{Revision: 1}, nil, 200))
+		if claim.State != "pending" || claim.CanReview || claim.EvidenceID != "" || claim.Lesson == nil || claim.Lesson.EntryCategory != "面试实训" || claim.Lesson.HasProof || claim.Lesson.HasAttendance {
+			t.Fatalf("manual entry not submitted without evidence: %+v", claim)
+		}
+		teacher.call(t, "POST", "/teaching/me/claims", in, nil, 409)
+	})
 }

@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { DownloadFile, PageLink, Panel } from '../../ui/Business';
+import { PageLink, Panel } from '../../ui/Business';
 import { Metrics, Notice } from '../../ui/Design';
 import { Empty } from '../../ui/Feedback';
-import { Grid } from '../finance/shared';
+import { ClaimEvidence, Grid } from '../finance/shared';
 import { minor, Status } from '../finance/Presentation';
 import { ReviewForm } from './ClaimView';
 import { amountText, approved, payeeLabel, studentLabel, timeSpan, unitsText } from './display';
-import { categoryName, claimPath, directionName, kindName, stateName, type Claim } from './data';
+import { categoryName, claimCategory, claimPath, directionName, kindName, stateName, type Claim } from './data';
 
 function TeacherTotals({rows}:{rows:Claim[]}) {
   const totals = new Map<string,{currency:string;direction:Claim['direction'];verified:bigint;pending:bigint;adjust:number}>();
@@ -28,7 +28,7 @@ function TeacherTotals({rows}:{rows:Claim[]}) {
 function TeacherRows({rows,lesson}:{rows:Claim[];lesson?:boolean}) {
   return <Grid heads={lesson?['关联学生 / 交付','申报课时','课时单价','金额','财务审批情况','操作']:['项目 / 交付内容','学生','结算方式','金额','财务审批情况','操作']}>
     {rows.map(c=><tr key={c.id}>
-      <th scope="row" className="money-copy">{lesson?`${studentLabel(c)} · ${categoryName(c.category)}`:c.description}<small className="money-note">{c.occurredOn} · 第 {c.revision} 版</small></th>
+      <th scope="row" className="money-copy">{lesson?`${studentLabel(c)} · ${claimCategory(c)}`:c.description}<small className="money-note">{c.occurredOn} · 第 {c.revision} 版</small></th>
       <td>{lesson?<>{unitsText(c.units)} 课时{c.lesson && <small className="money-note">{c.lesson.minutes} 分钟</small>}</>:studentLabel(c)}</td>
       <td>{lesson?amountText(c.currency,c.unitRate):kindName(c.kind)}</td>
       <td>{amountText(c.currency,c.amount)}{c.direction==='in' && '（退回）'}{c.allocations.length>0 && <small className="money-note">已付 {c.paid} / 未付 {c.unpaid}</small>}</td>
@@ -116,7 +116,7 @@ export function TeacherStatements({rows,month,showSections}:{rows:Claim[];month:
       {others.map(c=><article key={c.id} className="pay-labor">
       <div className="page-heading"><div><strong>{c.description}</strong><small className="money-note">{c.occurredOn} · {kindName(c.kind)} / {categoryName(c.category)}</small></div>
         <div><strong>{c.direction==='in'?'退回':'劳务工资'}　{amountText(c.currency,c.amount)}</strong><div>财务审批：<Status state={c.state}>{stateName(c.state)}</Status></div></div></div>
-      <div className="pay-files">附件 <DownloadFile id={c.evidenceId}>申报凭证</DownloadFile><PageLink to={claimPath(true,c.id)}>查看申报详情</PageLink></div>
+      <div className="pay-files">附件 <ClaimEvidence id={c.evidenceId}>申报凭证</ClaimEvidence><PageLink to={claimPath(true,c.id)}>查看申报详情</PageLink></div>
     </article>)}</Panel>}
     <div className="money-columns">
       <ApprovalBreakdown rows={rows}/>
@@ -153,7 +153,10 @@ export function ReviewRows({rows,items,lessonsOnly}:{rows:Claim[];items:Claim[];
         return <tr key={c.id} data-selected={c.id===selected}>
           <th scope="row"><PageLink to={claimPath(false,c.id)}>{lessonsOnly ? <time dateTime={c.occurredOn} title={c.occurredOn}>{String(index+1).padStart(2,'0')} · {c.occurredOn.slice(5)}</time> : c.occurredOn}</PageLink>{!lessonsOnly && <small className="money-note">第 {c.revision} 版</small>}</th>
           <td className="money-copy" title={c.payeeId}>{l?`${studentLabel(c)} / ${payeeLabel(c)}`:payeeLabel(c)}</td>
-          <td className="money-copy">{c.description}<small className="money-note">{!lessonsOnly && `${kindName(c.kind)} · `}{categoryName(c.category)}</small></td>
+          <td className="money-copy">{c.description}<small className="money-note">{!lessonsOnly && `${kindName(c.kind)} · `}{claimCategory(c)}</small>
+            {l && !l.hasProof && <small className="money-note">授课证明未提供</small>}
+            {l && !l.hasAttendance && <small className="money-note">参会截图未提供</small>}
+          </td>
           {lessonsOnly ? <><td>{l ? <span title={l.startedAt && l.endedAt ? `${l.startedAt} — ${l.endedAt}` : undefined}>{timeSpan(l)}</span> : '—'}</td><td>{l?.minutes??'—'}</td><td>{unitsText(c.units)}</td><td>{c.unitRate}</td></> : <td>{directionName(c.direction)}</td>}
           <td>{amountText(c.currency,c.amount)}{lessonsOnly && c.direction==='in' && '（退回）'}</td>
           <td><Status state={c.state}>{stateName(c.state)}</Status>{approved(c) && <small className="money-note">{c.settlementId?'已核验 · 已归集':'待归集'}</small>}</td>

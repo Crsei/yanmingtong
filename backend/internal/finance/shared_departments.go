@@ -52,6 +52,7 @@ type SharedLesson struct {
 	OriginalFee      string `json:"originalFee,omitempty"`
 	OriginalCurrency string `json:"originalCurrency,omitempty"`
 	MissingProof     bool   `json:"missingProof"`
+	MissingRecording bool   `json:"missingRecording"`
 	AwaitingReview   bool   `json:"awaitingReview"`
 	ClaimState       string `json:"claimState,omitempty"`
 	ClaimAmount      string `json:"claimAmount,omitempty"`
@@ -99,7 +100,7 @@ func ListSharedStudents(ctx context.Context, s *domain.Store, a core.Actor, q Fi
  ORDER BY s.created_at DESC,s.id DESC LIMIT $4
  ), lessons AS (
  SELECT l.student_id,count(*) lesson_count,sum(l.minutes) minutes,
- count(*) FILTER (WHERE l.entry_binding_id IS NOT NULL AND l.attendance_file_id IS NULL) missing
+ count(*) FILTER (WHERE l.attendance_file_id IS NULL) missing
  FROM page p JOIN edu_recorded_lessons l ON l.student_id=p.id
  JOIN edu_delivery_scope d ON d.id=l.delivery_id AND d.student_id=p.id AND d.department_id=$1
  GROUP BY l.student_id
@@ -124,8 +125,8 @@ func ListSharedLessons(ctx context.Context, s *domain.Store, a core.Actor, q Fil
  'course',coalesce(l.entry_category,l.category),'minutes',l.minutes,
  'originalFee',coalesce(l.entry_fee::text,l.teacher_quote->>'amount'),
  'originalCurrency',CASE WHEN l.entry_fee IS NOT NULL THEN 'CNY' ELSE l.teacher_quote->>'currency' END,
- 'missingProof',l.entry_binding_id IS NOT NULL AND l.attendance_file_id IS NULL,
- 'awaitingReview',i.lesson_id IS NOT NULL AND l.entry_fee>0 AND l.attendance_file_id IS NOT NULL AND c.id IS NULL,
+ 'missingProof',l.attendance_file_id IS NULL,'missingRecording',l.proof_file_id IS NULL AND l.proof_url IS NULL,
+ 'awaitingReview',i.lesson_id IS NOT NULL AND NOT i.held AND l.entry_fee>0 AND c.id IS NULL,
  'claimState',c.state,'claimAmount',r.amount::text,'claimCurrency',c.currency)
  FROM edu_recorded_lessons l JOIN users u ON u.id=l.teacher_id
  JOIN edu_delivery_scope d ON d.id=l.delivery_id AND d.student_id=l.student_id AND d.department_id=s.department_id

@@ -199,8 +199,9 @@ func TestB3Teaching(t *testing.T) {
 		teacher.call(t, "POST", taskPath+"/lessons", l, nil, 422)
 		l.ProofFileID = ""
 		teacher.call(t, "POST", "/teaching/tasks/"+comp+"/lessons", l, nil, 404)
-		l.ProofURL = ""
+		l.ProofURL = "https://user:secret@example.invalid/record"
 		teacher.call(t, "POST", taskPath+"/lessons", l, nil, 422)
+		l.ProofURL = ""
 		l.ProofFileID = proof
 		lesson := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", taskPath+"/lessons", l, nil, 201))
 		teacher.call(t, "POST", taskPath+"/lessons", l, nil, 409)

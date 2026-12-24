@@ -75,10 +75,23 @@ func ReadEntries(data []byte, scope string) ([]EntryRow, []Issue) {
 	if err != nil {
 		return invalid(err.Error())
 	}
-	if parts.sheets[coverSheet] == nil || len(parts.sheets) != len(entrySheets)+1 {
-		return invalid("请使用本页下载的批量导入模板，保留填写说明及四张数据表，不要使用分岗迁移表。")
+	parts.singleLesson = len(parts.sheets) == 1
+	if parts.singleLesson {
+		if scope != "all" && scope != "lessons" {
+			return invalid("单张授课表只可选择全部导入或仅导入授课。")
+		}
+		for name, file := range parts.sheets {
+			delete(parts.sheets, name)
+			parts.sheets["授课"] = file
+			break
+		}
+	} else if parts.sheets[coverSheet] == nil || len(parts.sheets) != len(entrySheets)+1 {
+		return invalid("请保留填写说明及四张数据表，或仅上传一张含完整授课表头的工作表。")
 	}
 	for _, sheet := range entrySheets {
+		if parts.singleLesson && sheet.Name != "授课" {
+			continue
+		}
 		if parts.sheets[sheet.Name] == nil {
 			return invalid("缺少工作表「" + sheet.Name + "」，请勿更改表名。")
 		}
@@ -90,12 +103,18 @@ func ReadEntries(data []byte, scope string) ([]EntryRow, []Issue) {
 		}
 	}
 	if len(r.Issues) == 0 && len(parts.pictures) != 0 {
-		w.bindPictures(parts.pictures)
+		w.bindPictures(parts)
+	}
+	if len(r.Issues) == 0 && parts.lesson.header != 0 {
+		w.checkPictureNames()
 	}
 	if len(r.Issues) > 0 {
 		return nil, r.Issues
 	}
 	if len(r.Rows) == 0 {
+		if parts.singleLesson {
+			return invalid("授课表没有数据。请在表头下方填写记录。")
+		}
 		return invalid("所选范围没有数据。请从第 5 行开始填写，第 3 行示例不导入。")
 	}
 	rows := make([]EntryRow, len(r.Rows))

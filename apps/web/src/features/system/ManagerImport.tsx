@@ -1,5 +1,7 @@
 import type { components } from '@yanmingtong/api-client';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { AdminRequest, Unit } from './EntryEditor';
 import { ApiFailure, explain, type Problem } from '../../lib/api';
 import { refreshSession } from '../../lib/session';
 import styles from './ManagerImport.module.css';
@@ -68,7 +70,7 @@ function Picker({ multiple = false, files, onChange }: {
     </div>
     <p id={hint} className={styles.note}>{multiple
       ? '表内已贴图的不用再传。也可在表中填文件名（含后缀，不填路径），在此选择同名图片或 PDF。'
-      : '从第 5 行填写，保留表头。可直接上传 XLSX，或将一份 XLSX 和附件打包成 ZIP。包内可分文件夹，附件不能重名。'}</p>
+      : '支持管理模板和单张老师月表；也可把一份 XLSX 和同名附件放入 ZIP。包内附件不能重名。'}</p>
     {!!files.length && <ul className={styles.files} aria-label={`已选${label}`}>
       {files.map((file, index) => <li key={index} className={styles.line}>
         <bdi>{file.name}</bdi>
@@ -83,9 +85,8 @@ function Picker({ multiple = false, files, onChange }: {
 
 function AttendanceNotice({ count }: { count: number }) {
   if (!count) return null;
-  return <div className={styles.warning}>
-    <strong>{count} 节课凭证待补</strong>。课次、授课老师和原始费用会保留，补齐参会截图并核验前不能结算。
-    可在「学生与授课 → 授课明细」逐节补传，或选「仅导入授课」用原表和同名截图批量补交。
+  return <div className={styles.note}>
+    <strong>{count} 节课未提供参会截图</strong>。截图选填，不影响登记或送审。未进入申报的导入课次可在「学生与授课 → 授课明细」或通过原表补交。
   </div>;
 }
 
@@ -165,11 +166,22 @@ function Preview({ report }: { report: Report }) {
   </>;
 }
 
-export default function ManagerImport({ csrfToken, departmentName }: { csrfToken: string; departmentName?: string }) {
+type Employee = { id: string; name: string; identifier: string };
+
+export default function ManagerImport({ request: adminRequest, csrfToken, departmentName }: { request: AdminRequest; csrfToken: string; departmentName?: string }) {
   const [scope, setScope] = useState<Scope>('all');
   const [workbook, setWorkbook] = useState<File>();
   const zipped = !!workbook && /\.zip$/i.test(workbook.name);
   const [attachments, setAttachments] = useState<File[]>([]);
+  const [unit, setUnit] = useState('');
+  const [teacher, setTeacher] = useState('');
+  const namesId = useId();
+  const client = useQueryClient();
+  const units = useQuery({ queryKey: ['system', 'importUnits'], enabled: scope !== 'roster', gcTime: 0,
+    queryFn: async (): Promise<Unit[]> => (await adminRequest('admin/units')).json() });
+  const department = departmentName ? units.data?.[0]?.code ?? '' : unit;
+  const people = useQuery({ queryKey: ['system', 'recordStaff', department], enabled: scope !== 'roster' && !!department, gcTime: 0,
+    queryFn: async (): Promise<Employee[]> => (await adminRequest(`admin/recordStaff?department=${encodeURIComponent(department)}`)).json() });
   const [pending, setPending] = useState<'check' | 'commit'>();
   const [outcome, setOutcome] = useState<Outcome>();
   const request = useRef<AbortController | null>(null);
@@ -202,6 +214,7 @@ export default function ManagerImport({ csrfToken, departmentName }: { csrfToken
   }
   function restart() {
     clearFiles();
+    setUnit(''); setTeacher('');
     setOutcome(undefined);
     heading.current?.focus();
   }
@@ -214,12 +227,21 @@ export default function ManagerImport({ csrfToken, departmentName }: { csrfToken
     const body = new FormData();
     body.set('scope', scope);
     body.set('workbook', workbook);
-    if (scope !== 'roster') for (const file of attachments) body.append('attachment', file);
+    if (scope !== 'roster') {
+      if (department) body.set('department', department);
+      if (teacher.trim()) body.set('teacher', teacher.trim());
+      for (const file of attachments) body.append('attachment', file);
+    }
     if (commit && digest) body.set('digest', digest);
     try {
       const result = await postImport(body, csrfToken, controller.signal);
       if (controller.signal.aborted) return;
       if (commit && !result.issues.length) {
+        if (scope !== 'lessons') {
+          // A roster upload can create the department needed by the next monthly sheet.
+          void client.invalidateQueries({ queryKey: ['system', 'importUnits'] });
+          void client.invalidateQueries({ queryKey: ['system', 'recordStaff'] });
+        }
         clearFiles();
         setOutcome({ kind: 'success', report: result, scope });
       } else setOutcome({ kind: 'preview', report: result });
@@ -244,6 +266,7 @@ export default function ManagerImport({ csrfToken, departmentName }: { csrfToken
       <div className={styles.actions}>
         <a className="button outline" href="/templates/manager-import.xlsx" download="研明通-批量导入模板.xlsx">下载 Excel 模板</a>
         <a className="text-action" href="/templates/manager-example.xlsx" download="研明通-批量导入示例.xlsx">下载示例</a>
+        <a className="text-action" href="/templates/manager-month.xlsx" download="研明通-老师月表示例.xlsx">下载老师月表示例</a>
         <a className="text-action" href="/templates/manager-pictures.zip" download="研明通-含图示例.zip">下载含图示例包</a>
       </div>
     </header>
@@ -258,12 +281,26 @@ export default function ManagerImport({ csrfToken, departmentName }: { csrfToken
       </div>
       <p className={styles.note}>{scope === 'roster'
         ? '只读取部门与专业、员工、学生，不会导入任何课次或费用。'
-        : scope === 'lessons' ? '名单已导入？用原表补录课次或补交截图，不变更员工和学生。请保留原课次编号。'
-        : '导入部门、员工、学生与课次，未使用的工作表可留空。已填课时费的课次会进入财务核验流程。'}</p>
+        : scope === 'lessons' ? '读取授课表中的课次和非课时记录，不变更员工或学生。也可选择老师的单张月表。'
+        : '可导入部门、员工、学生、授课和非课时记录。只交一张月表时，系统不会新建员工或学生。'}</p>
       {scope !== 'lessons' && <p className={styles.note}>员工登录标识可留空，系统分配备用工号。姓名唯一时可用姓名登录或关联学生、授课；重名请分别填写工号、手机号或邮箱。</p>}
       {scope !== 'roster' && <div className={styles.guide}>
-        <p><b>直接贴图</b>　「授课」表 <b>P 列</b>放授课凭证，<b>Q 列</b>放参会时间截图。每格一张 PNG 或 JPEG，浮动图片左上角对准对应格。</p>
-        <p className={styles.note}>录屏链接与授课凭证至少一项，参会截图可后补。含贴图共 ≤ 200 份附件，单件 ≤ 10 MiB。</p>
+          <p><b>按老师导入月表</b>　下方只补充表内空缺的部门和员工。学生在本部门同名时请填学号。类别可直接输入新名称。</p>
+          <div className={styles.defaults}>
+            <label>默认部门<select value={department} disabled={!!departmentName || units.isPending} onChange={e => {
+              setOutcome(undefined); setUnit(e.target.value); setTeacher('');
+            }}>
+              {!departmentName && <option value="">使用表内部门</option>}
+              {units.data?.map(item => <option key={item.code} value={item.code}>{item.name} · {item.code}</option>)}
+            </select></label>
+            <label>默认老师或员工<input list={namesId} value={teacher} maxLength={254} autoComplete="off" placeholder="唯一姓名、工号、手机号或邮箱" onChange={e => {
+              setOutcome(undefined); setTeacher(e.target.value);
+            }} /></label>
+            <datalist id={namesId}>{people.data?.map(employee => <option key={employee.id} value={employee.identifier || employee.name}>{employee.name}</option>)}</datalist>
+          </div>
+          {(units.isError || people.isError) && <p role="alert">{explain(units.error ?? people.error)} <button type="button" className="text-action" onClick={() => void (units.isError ? units : people).refetch()}>重新加载选项</button></p>}
+          <p className={styles.note}>时间段、录屏及参会截图均选填。填分钟、实际课时或完整时间段可登记授课；无时长时填月份和金额，单独计为非课时记录。</p>
+          <p className={styles.note}>新版表 I 列可填链接或贴授课凭证，J 列贴参会截图。每格一张 PNG 或 JPEG，浮动图片按左上角定位。含贴图最多 200 件，单件 ≤ 10 MiB。</p>
       </div>}
       <div className={styles.pickers}>
         <Picker files={workbook ? [workbook] : []} onChange={files => {

@@ -153,12 +153,7 @@ func (r *importRun) employeeRow(v map[string]string) (string, bool, error) {
 	return summary, false, pos.configure(r.ctx, r.tx, binding.BindingID, importReason)
 }
 
-// A login may have multiple active bindings. Do not arbitrarily choose an
-// appointment (especially a cross-department sales or blogger assignment).
-func (r *importRun) binding(raw, role, department, major string) (string, error) {
-	if raw == "" {
-		return "", nil
-	}
+func (r *importRun) employeeID(raw string) (string, error) {
 	var uid string
 	if login, ok := identity.ImportIdentifier(raw); ok {
 		var disabled bool
@@ -184,8 +179,21 @@ func (r *importRun) binding(raw, role, department, major string) (string, error)
 			return "", err
 		}
 	}
+	return uid, nil
+}
+
+// A login may have multiple active bindings. Do not arbitrarily choose an
+// appointment (especially a cross-department sales or blogger assignment).
+func (r *importRun) binding(raw, role, department, major string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	uid, err := r.employeeID(raw)
+	if err != nil {
+		return "", err
+	}
 	var ids []string
-	err := r.tx.QueryRow(r.ctx, `SELECT ARRAY(SELECT b.id::text FROM edu_entry_bindings b
+	err = r.tx.QueryRow(r.ctx, `SELECT ARRAY(SELECT b.id::text FROM edu_entry_bindings b
 	 JOIN departments d ON d.id=b.department_id LEFT JOIN majors m ON m.id=b.major_id
 	 WHERE b.user_id=$1 AND b.role=$2 AND ($2 IN ('sales','blogger') OR (d.code=$3 AND (b.major_id IS NULL OR m.code=$4))) LIMIT 2 FOR SHARE OF b)`,
 		uid, role, department, major).Scan(&ids)

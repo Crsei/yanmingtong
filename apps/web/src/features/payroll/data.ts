@@ -16,12 +16,13 @@ export const unitsPattern = '[0-9]{1,12}(\\.[0-9]{1,8})?';
 const kinds: Record<ClaimKind | 'expense', string> = { lesson: '授课课时', project: '单个项目', labor: '其他劳务', extra: '额外工作', fixed: '固定月薪', frontend: '前端费用', patent: '专利代理', expense: '其他支出', correction: '冲补差' };
 export const kindName = (value: string) => Object.hasOwn(kinds, value) ? kinds[value as keyof typeof kinds] : value;
 export const draftable = (value: string): value is ClaimKind => value !== 'expense' && Object.hasOwn(kinds, value);
-const categories: Record<string, string> = {
+const categories = {
   portfolio: '作品集', design_software: '设计软件课', gpa: '绩点课', paper: '论文', patent: '专利', competition: '竞赛', other: '其他',
   sales: '销售', blogger: '博主', consulting: '咨询', channel: '渠道', intermediary: '中介', operations: '运营', personnel: '人员',
   department_public: '部门公共支出', department_construction: '部门建设支出',
 };
-export const categoryName = (v: string) => Object.hasOwn(categories, v) ? categories[v] : v;
+export const categoryName = (v: string) => Object.hasOwn(categories, v) ? categories[v as keyof typeof categories] : v;
+export const claimCategory = (row: Claim | Source) => row.lesson?.entryCategory ?? categoryName(row.category);
 export const states: Record<string, string> = { draft: '待提交', pending: '待财务审核', rejected: '已驳回', verified: '已核验', settling: '待结算', settled: '已结算' };
 export const stateName = (v: string) => Object.hasOwn(states, v) ? states[v] : v;
 export const directionName = (v: Claim['direction']) => v === 'in' ? '退回' : '支出';

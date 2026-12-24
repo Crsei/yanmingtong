@@ -77,7 +77,7 @@ func (p *workbookParts) readDrawing(sheet, id string) error {
 		Row *int `xml:"row"`
 	}
 	var anchored, picture, linked bool
-	invalid := errors.New("「授课」表图片无法定位。请取消组合，将每张图片左上角放在对应行的 P 或 Q 列内。")
+	invalid := errors.New("「授课」表图片无法定位。请取消组合，将每张图片左上角放在对应行的凭证或参会时间截图列内。")
 	err = readPart(drawing, "from", func(d *xml.Decoder, e xml.StartElement) error {
 		switch e.Name.Local {
 		case "oneCellAnchor", "twoCellAnchor":
@@ -113,7 +113,26 @@ func (p *workbookParts) readDrawing(sheet, id string) error {
 	return err
 }
 
-func (w *workbookReader) bindPictures(pictures []entryPicture) {
+func (l lessonLayout) pictureField(col int) string {
+	if l.header != 0 {
+		switch col - l.offset {
+		case 9:
+			return "授课凭证文件名"
+		case 10:
+			return "参会时间截图文件名"
+		}
+	} else {
+		switch col {
+		case 16:
+			return "授课凭证文件名"
+		case 17:
+			return "参会时间截图文件名"
+		}
+	}
+	return ""
+}
+
+func (w *workbookReader) bindPictures(p *workbookParts) {
 	lessons := make(map[int]*row)
 	for _, x := range w.Rows {
 		if x.Sheet == "授课" {
@@ -122,20 +141,16 @@ func (w *workbookReader) bindPictures(pictures []entryPicture) {
 	}
 	media := make(map[*zip.File][]byte)
 	remaining := EntryMaxBytes
-	for _, pic := range pictures {
+	for _, pic := range p.pictures {
 		line, f := pic.line, pic.file
-		field := "授课凭证文件名"
-		switch pic.col {
-		case 16:
-		case 17:
-			field = "参会时间截图文件名"
-		default:
-			w.issue("授课", line, "图片位置", fmt.Sprintf("图片左上角在第 %d 列，请移到 P（授课凭证）或 Q（参会时间截图）列。", pic.col))
+		field := p.lesson.pictureField(pic.col)
+		if field == "" {
+			w.issue("授课", line, "图片位置", fmt.Sprintf("图片左上角在第 %d 列，请移到授课凭证或参会时间截图列。", pic.col))
 			continue
 		}
 		x := lessons[line]
 		if x == nil {
-			w.issue("授课", line, field, "图片所在行没有授课记录，请移到第 5 行起对应的课次。")
+			w.issue("授课", line, field, "图片所在行没有记录，请移到表头下方对应的数据行。")
 			continue
 		}
 		if x.Files[field] != nil {
@@ -155,12 +170,8 @@ func (w *workbookReader) bindPictures(pictures []entryPicture) {
 			continue
 		}
 		name := x.V[field]
-		if name == "" {
-			// Row numbers and OOXML part names can change on sorting or re-saving.
-			key := sha256.Sum256([]byte(x.V["部门编码"] + "\x00" + strings.ToLower(x.Key)))
-			name = fmt.Sprintf("%s-%x%s", strings.TrimSuffix(field, "文件名"), key[:8], ext)
-		} else if suffix := strings.ToLower(path.Ext(name)); !safeMember(name) || name != path.Base(name) || len(name) > 255 || (suffix != ext && !(ext == ".jpg" && suffix == ".jpeg")) {
-			w.issue("授课", line, field, "图片与格内文件名不符。直接粘贴时请清空该格文字。")
+		if p.lesson.header != 0 && (name != "" || field == "授课凭证文件名" && x.V["录屏或网盘链接"] != "") {
+			w.issue("授课", line, field, "贴图与已填链接或文件名冲突，请移除重复凭证。")
 			continue
 		}
 		remaining -= int(f.UncompressedSize64)
@@ -178,9 +189,47 @@ func (w *workbookReader) bindPictures(pictures []entryPicture) {
 			}
 			media[f] = data
 		}
+		if name == "" {
+			// Neither the row number nor the OOXML part name survives a re-sort.
+			// Numbered lessons must retain the original template's filenames.
+			var key [32]byte
+			if x.Key != "" {
+				key = sha256.Sum256([]byte(x.V["部门编码"] + "\x00" + strings.ToLower(x.Key)))
+			} else {
+				h := sha256.New()
+				for _, attr := range []string{"部门编码", "老师登录标识", "日期", "学号", "学生姓名", "内容", "类别", "开始时间", "实际分钟", "课时费（元）"} {
+					h.Write([]byte(x.V[attr]))
+					h.Write([]byte{0})
+				}
+				h.Write(data)
+				h.Sum(key[:0])
+			}
+			name = fmt.Sprintf("%s-%x%s", strings.TrimSuffix(field, "文件名"), key[:8], ext)
+		} else if suffix := strings.ToLower(path.Ext(name)); !safeMember(name) || name != path.Base(name) || len(name) > 255 || (suffix != ext && !(ext == ".jpg" && suffix == ".jpeg")) {
+			w.issue("授课", line, field, "图片与格内文件名不符。直接粘贴时请清空该格文字。")
+			continue
+		}
 		if x.Files == nil {
 			x.Files = make(map[string][]byte, 2)
 		}
 		x.V[field], x.Files[field] = name, data
+	}
+}
+
+func (w *workbookReader) checkPictureNames() {
+	used := make(map[string]int)
+	for _, x := range w.Rows {
+		if x.Sheet != "授课" {
+			continue
+		}
+		for _, field := range []string{"授课凭证文件名", "参会时间截图文件名"} {
+			if name := strings.ToLower(x.V[field]); name != "" {
+				if line := used[name]; line != 0 {
+					w.issue("授课", x.Line, field, fmt.Sprintf("与第 %d 行的附件重名，请为每份证明使用不同文件名。", line))
+				} else {
+					used[name] = x.Line
+				}
+			}
+		}
 	}
 }

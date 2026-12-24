@@ -65,6 +65,10 @@ func readImportForm(reader *multipart.Reader) (administration.ImportInput, error
 			limit = len("lessons")
 		case field == "digest" && name == "" && in.Digest == "":
 			limit = 200
+		case field == "department" && name == "" && in.Department == "":
+			limit = 48
+		case field == "teacher" && name == "" && in.Teacher == "":
+			limit = 512
 		case field == "workbook" && in.Workbook == nil:
 			ext := strings.ToLower(path.Ext(name))
 			bundled = ext == ".zip"
@@ -101,6 +105,16 @@ func readImportForm(reader *multipart.Reader) (administration.ImportInput, error
 			in.Scope = string(value)
 		case "digest":
 			in.Digest = string(value)
+		case "department", "teacher":
+			text := strings.TrimSpace(string(value))
+			if !utf8.Valid(value) || text == "" || strings.IndexFunc(text, unicode.IsControl) >= 0 {
+				return in, bad
+			}
+			if field == "department" {
+				in.Department = text
+			} else {
+				in.Teacher = text
+			}
 		case "workbook":
 			in.Workbook = value
 			remaining -= len(value)

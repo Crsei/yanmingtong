@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -14,11 +15,25 @@ import (
 	"yanmingtong/backend/internal/finance"
 )
 
-// The original course label is not interchangeable with its financial category.
-var lessonKinds = map[string]string{
-	"作品集": "portfolio", "论文": "paper", "专利": "patent", "竞赛": "competition",
-	"绩点辅导": "gpa", "设计软件": "design_software", "夏令营预推免": "other",
-	"试听课": "other", "南网": "other", "英语课": "other", "其他": "other",
+// A user's label is preserved in entry_category. It must never become an
+// arbitrary payroll policy key or confer a new teaching qualification.
+func pricingCategory(label string) string {
+	switch label {
+	case "作品集":
+		return "portfolio"
+	case "论文":
+		return "paper"
+	case "专利":
+		return "patent"
+	case "竞赛":
+		return "competition"
+	case "绩点辅导":
+		return "gpa"
+	case "设计软件":
+		return "design_software"
+	default:
+		return "other"
+	}
 }
 
 type LessonInput struct {
@@ -31,7 +46,7 @@ type LessonInput struct {
 	Percent          *int   `json:"percent,omitempty"`
 	ProofURL         string `json:"proofUrl,omitempty"`
 	ProofFileID      string `json:"proofFileId,omitempty"`
-	AttendanceFileID string `json:"attendanceFileId"`
+	AttendanceFileID string `json:"attendanceFileId,omitempty"`
 	Remark           string `json:"remark,omitempty"`
 }
 
@@ -40,14 +55,19 @@ func lessonCategory(day, label string, minutes int) (string, error) {
 	if err != nil || date.Year() == 0 || minutes < 1 || minutes > 1440 {
 		return "", core.Fail(422, "invalid_input", "请选择授课日期，并填写 1 至 1440 的实际分钟数。")
 	}
-	kind := lessonKinds[label]
-	if kind == "" {
-		return "", domain.Invalid("category")
+	label = strings.TrimSpace(label)
+	if label == "" || utf8.RuneCountInString(label) > 32 || strings.IndexFunc(label, unicode.IsControl) >= 0 {
+		return "", core.Fail(422, "invalid_input", "请填写 1 至 32 个字符的类别，不能包含换行或控制字符。")
 	}
-	return kind, nil
+	switch label {
+	case "工资", "报销", "奖金":
+		return "", core.Fail(422, "invalid_input", "工资、报销和奖金请登记为非课时记录，不计授课时长。")
+	}
+	return pricingCategory(label), nil
 }
 
-func (in *LessonInput) Prepare(imported bool) (string, error) {
+func (in *LessonInput) Prepare() (string, error) {
+	in.Category = strings.TrimSpace(in.Category)
 	code, err := lessonCategory(in.OccurredOn, in.Category, in.Minutes)
 	if err != nil {
 		return "", err
@@ -66,8 +86,8 @@ func (in *LessonInput) Prepare(imported bool) (string, error) {
 	if in.Percent != nil && (*in.Percent < 0 || *in.Percent > 100) {
 		return "", domain.Invalid("percent")
 	}
-	if (!imported && in.AttendanceFileID == "") || (in.AttendanceFileID != "" && strings.EqualFold(in.AttendanceFileID, in.ProofFileID)) || (in.ProofFileID == "" && in.ProofURL == "") {
-		return "", core.Fail(422, "invalid_input", "请提供录屏链接或授课凭证，并单独上传参会时间截图。")
+	if in.AttendanceFileID != "" && strings.EqualFold(in.AttendanceFileID, in.ProofFileID) {
+		return "", core.Fail(422, "invalid_input", "授课凭证和参会时间截图不能使用同一份文件。")
 	}
 	if in.ProofURL != "" {
 		u, err := url.Parse(in.ProofURL)
@@ -97,7 +117,7 @@ func GetLessonQuote(ctx context.Context, store *domain.Store, a core.Actor, deli
 
 func RecordTeachingLesson(ctx context.Context, store *domain.Store, a core.Actor, deliveryID string, in LessonInput) (Receipt, error) {
 	return domain.Run(ctx, store, a, teacher, func(tx pgx.Tx) (Receipt, error) {
-		code, err := in.Prepare(false)
+		code, err := in.Prepare()
 		if err != nil {
 			return Receipt{}, err
 		}
@@ -144,7 +164,6 @@ func (in LessonInput) checkFiles(ctx context.Context, tx pgx.Tx, s LessonSource)
 		expected++
 	}
 	if expected == 0 {
-		// URL-only import. Prepare and the deferred import constraint guard it.
 		return nil
 	}
 	var n int
@@ -191,7 +210,7 @@ func (in LessonInput) Save(ctx context.Context, tx pgx.Tx, s LessonSource) (stri
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM edu_recorded_lessons l JOIN edu_progress_facts p ON p.id=l.progress_id
 		WHERE l.student_id=$1 AND l.teacher_id=$2 AND l.occurred_on=$3 AND l.minutes=$4 AND l.category=$5 AND p.description=$6
 		AND l.started_at IS NOT DISTINCT FROM NULLIF($7,'')::timestamptz AND coalesce(l.entry_category,$8)=$8
-		AND l.id IS DISTINCT FROM nullif($9,'')::uuid)`, s.StudentID, s.TeacherID, in.OccurredOn, in.Minutes, lessonKinds[in.Category], in.Content, in.StartedAt, in.Category, s.Replaces).Scan(&duplicate)
+		AND l.id IS DISTINCT FROM nullif($9,'')::uuid)`, s.StudentID, s.TeacherID, in.OccurredOn, in.Minutes, pricingCategory(in.Category), in.Content, in.StartedAt, in.Category, s.Replaces).Scan(&duplicate)
 	if err != nil {
 		return "", err
 	}
@@ -210,7 +229,7 @@ func (in LessonInput) Save(ctx context.Context, tx pgx.Tx, s LessonSource) (stri
 		proof_file_id,proof_url,attendance_file_id,entry_hourly_rate,entry_fee,entry_category,entry_binding_id,recorded_by_teacher,teacher_quote,teacher_note)
 	SELECT $1,$2,$3,$4,started,started+minutes*interval '1 minute',minutes,coalesce((quote->>'units')::numeric,trunc(minutes::numeric/60,8)),$7,progress.id,
 		nullif($11,'')::uuid,nullif($12,''),nullif($13,'')::uuid,rate,coalesce(fee,round(rate*minutes/60,2)),$16,nullif(current_setting('ymt.system_binding',true),'')::uuid,
-		nullif($17,'')::uuid,quote,nullif($19,'') FROM input CROSS JOIN progress RETURNING id::text`, s.DeliveryID, s.StudentID, s.TeacherID, in.OccurredOn, in.StartedAt, in.Minutes, lessonKinds[in.Category], in.Percent, in.Content, in.ServiceProgress, in.ProofFileID, in.ProofURL, in.AttendanceFileID, s.HourlyRate, s.Fee, in.Category, s.TeacherBinding, s.Quote, in.Remark).Scan(&lesson)
+		nullif($17,'')::uuid,quote,nullif($19,'') FROM input CROSS JOIN progress RETURNING id::text`, s.DeliveryID, s.StudentID, s.TeacherID, in.OccurredOn, in.StartedAt, in.Minutes, pricingCategory(in.Category), in.Percent, in.Content, in.ServiceProgress, in.ProofFileID, in.ProofURL, in.AttendanceFileID, s.HourlyRate, s.Fee, in.Category, s.TeacherBinding, s.Quote, in.Remark).Scan(&lesson)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", core.Fail(422, "invalid_input", "课时费与时薪按实际分钟折算的金额不符，请核对或只填原始课时费。")
 	}

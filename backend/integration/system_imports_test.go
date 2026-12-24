@@ -66,11 +66,16 @@ func managerRoster(t *testing.T, workbook []byte, tabs map[int][][]string) []byt
 	return data.Bytes()
 }
 
-func uploadImport(t *testing.T, b *browser, filename string, workbook []byte, files map[string][]byte, scope, digest string, want int) administration.ImportResult {
+func uploadImport(t *testing.T, b *browser, filename string, workbook []byte, files map[string][]byte, scope, digest string, want int, defaults ...map[string]string) administration.ImportResult {
 	t.Helper()
 	var data bytes.Buffer
 	w := multipart.NewWriter(&data)
 	must(t, w.WriteField("scope", scope))
+	for _, options := range defaults {
+		for k, v := range options {
+			must(t, w.WriteField(k, v))
+		}
+	}
 	if digest != "" {
 		must(t, w.WriteField("digest", digest))
 	}
@@ -259,7 +264,7 @@ func TestB0SystemImports(t *testing.T) {
 	beforeImport := overview()
 	missing := post(sample, nil, "all", "", 200)
 	if len(missing.Issues) != 0 || missing.PendingAttendance != 4 || missing.Created != 25 || missing.Digest == "" {
-		t.Fatalf("missing screenshots should defer settlement, not class registration: %+v", missing)
+		t.Fatalf("optional screenshot status was lost: %+v", missing)
 	}
 	if before := post(sample, nil, "lessons", "", 200); len(before.Issues) != 1 || before.Issues[0].Field != "学号" {
 		t.Fatalf("lessons-only import must not provision a roster: %+v", before.Issues)
@@ -377,7 +382,7 @@ func TestB0SystemImports(t *testing.T) {
 		if len(collision.Issues) != 1 || !strings.Contains(collision.Issues[0].Message, "重名") || collision.Digest != "" {
 			t.Fatal("implicit name claimed an existing explicit account")
 		}
-		localBook := managerRoster(t, blank, map[int][][]string{3: {first, {"", "赵青", "OTHER", "", "课任老师", "", "论文"}}, 4: {{"O-01", "本部学员", "OTHER", "", "何明"}}, 5: {{"O-L01", "2026-11-03", "OTHER", "O-01", "本部学员", "赵青", "论文指导", "论文", "", "", "47", "", "", "", "https://example.org/local"}}})
+		localBook := managerRoster(t, blank, map[int][][]string{3: {first, {"", "赵青", "OTHER", "", "课任老师", "", "论文"}}, 4: {{"O-01", "本部学员", "OTHER", "", "何明"}}, 5: {{"2026-11-03", "本部学员", "论文指导", "论文", "", "47", "", "", "", "", "OTHER", "赵青", "O-01", "O-L01"}}})
 		plan := upload(local.browser, localBook, nil, "all", "", 200)
 		if plan.Created != 4 || plan.Digest == "" {
 			t.Fatalf("director's name-only roster preview: %+v", plan.Issues)

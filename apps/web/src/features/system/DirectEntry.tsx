@@ -5,6 +5,7 @@ import { Empty, Loading } from '../../ui/Feedback';
 import { stateLabel } from '../finance/shared';
 import { ExternalLink, kindName } from '../teaching/common';
 import StudentLogin from '../teaching/StudentLogin';
+import NonHourlyRecords from '../teaching/NonHourlyRecords';
 import EntryEditor, { type AdminRequest, type Entry, type Lesson, type Plan, type Unit } from './EntryEditor';
 import styles from './DirectEntry.module.css';
 
@@ -73,7 +74,7 @@ function StudentRow({ student, unit, edit, open }: {
         <strong>累计授课 {student.lessonCount} 次 · {student.lessonMinutes} 分钟{!open && ` · ${(student.lessonMinutes / 60).toFixed(2)} 小时`}</strong>
         {student.balances.map(b => b.lessonCost && <span key={b.currency}>登记授课成本 {money(b.currency, b.lessonCost)}</span>)}
         {student.unknownLessonCount > 0 && <span>{student.unknownLessonCount} 次金额待确认</span>}
-        {student.pendingProofCount > 0 && <span className={styles.pending}>凭证待补 {student.pendingProofCount} 次</span>}
+        {student.pendingProofCount > 0 && <span className={styles.note}>代录课次中 {student.pendingProofCount} 次未提供参会截图</span>}
       </div>
       {student.plans.map((plan, index) => {
       const major = unit.majors.find(m => m.code === plan.major)?.name || plan.major || '未指定专业';
@@ -113,9 +114,10 @@ function LessonRow({ lesson: l, edit }: { lesson: Lesson; edit: (entry: Entry) =
         {l.proofUrl && <ExternalLink url={l.proofUrl}>查看录屏</ExternalLink>}
         {l.proofFileId && <DownloadFile id={l.proofFileId}>下载授课附件</DownloadFile>}
         {l.attendanceFileId && <DownloadFile id={l.attendanceFileId}>下载参会时间截图</DownloadFile>}
+        {!l.legacy && !l.proofUrl && !l.proofFileId && !l.quote && <span className={styles.note}>授课证明未提供</span>}
         {l.attendancePending && <>
-          <span className={styles.pending}>凭证待补 · 暂不可结算</span>
-          <button type="button" className="button outline" onClick={() => edit({ action: 'lessonAttendance', original: l })}>补传参会截图</button>
+          <span className={styles.note}>参会截图未提供</span>
+          {l.imported && !l.claimed && <button type="button" className="button outline" onClick={() => edit({ action: 'lessonAttendance', original: l })}>补传参会截图</button>}
         </>}
       </div>
     </div>
@@ -126,7 +128,7 @@ function LessonRow({ lesson: l, edit }: { lesson: Lesson; edit: (entry: Entry) =
       {l.hourlyRate && <p className={styles.note}>时薪 ¥{l.hourlyRate} / 60 分钟</p>}
       {l.claimState ? <p>申报{l.claimAmount && l.claimCurrency && ` ${money(l.claimCurrency, l.claimAmount)}`} · {stateLabel(l.claimState)}</p>
         : l.imported && l.fee && /[1-9]/.test(l.fee)
-          ? <p className={styles.note}>{l.attendancePending ? '财务待办 · 待补凭证' : '财务待审核'}</p>
+          ? <p className={styles.note}>财务待审核</p>
           : <p className={styles.note}>未申报</p>}
       {!l.claimed && !l.legacy && (l.teacherId
         ? <button type="button" className="text-action" onClick={() => edit({ action: 'lessonCorrection', original: l })}>更正课次</button>
@@ -215,6 +217,7 @@ function Department({ request, unit }: { request: AdminRequest; unit: Unit }) {
           <StudentRow key={s.id} student={s} unit={unit} edit={edit} open={() => showDetail(s.id)} />)}</Records>
         : <Records<Lesson> revision={revision} request={request} route={`admin/lessons?${params}`}>{rows => list(rows, l => <LessonRow key={l.id} lesson={l} edit={edit} />)}</Records>}
     </div>
+    {!detail && <NonHourlyRecords department={unit.code} request={request} />}
     {entry && <EntryEditor request={request} unit={unit} entry={entry} close={() => edit(undefined)} saved={(name, message) => {
       edit(undefined);
       if (detail || entry.action === 'lessonAttendance') {

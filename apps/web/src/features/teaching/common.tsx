@@ -11,7 +11,8 @@ export const kindName = (kind: string) => kinds[kind] ?? kind;
 export const deliveryStage = (value: string) => value === 'open' ? '进行中' : value || '未填写';
 export const libraryKinds = { lecture: '讲座资料', skills: '技能课资料', text: '文本资料' };
 export const lessonKinds = { portfolio: '作品集', design_software: '设计软件', gpa: '绩点辅导', paper: '论文', patent: '专利', competition: '竞赛', other: '其他' };
-export const lessonCategories = ['作品集', '夏令营预推免', '论文', '专利', '竞赛', '绩点辅导', '试听课', '南网', '英语课', '其他', '设计软件'] as const;
+export const nonHourlyOnly: readonly string[] = ['报销', '奖金', '工资'];
+export const lessonCategories: readonly string[] = ['作品集', '夏令营预推免', '论文', '专利', '竞赛', '绩点辅导', '聊单咨询', '试听课', '讲座课', '南网', '实习', '英语课', ...nonHourlyOnly, '其他', '设计软件'];
 export const field = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
 export function safeUrl(value: string) {
   if (!/^https?:\/\//i.test(value)) return undefined;
@@ -24,6 +25,63 @@ export function ExternalLink({ url, children }: { url: string; children: ReactNo
   const href = safeUrl(url);
   return href ? <a href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{children}（外部网站）</a> : <span>链接格式不受支持</span>;
 }
+const localTime = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const timeZone = localTime.resolvedOptions().timeZone;
+const pad = (n: number) => String(n).padStart(2, '0');
+
+function localInstant(day: string, time: string, nextDay = false) {
+  if (!day || !time) return;
+  const date = new Date(`${day}T00:00`);
+  if (nextDay) date.setDate(date.getDate() + 1);
+  const hour = Number(time.slice(0, 2));
+  const minute = Number(time.slice(3, 5));
+  date.setHours(hour, minute, 0, 0);
+  if (date.getHours() === hour && date.getMinutes() === minute) return date;
+}
+
+// Use only the last edited duration or end time as input, never two conflicting values.
+export function useLessonTime(day: string, initialStart: string | (() => string) = '', initialMinutes = '') {
+  const [start, setStart] = useState(initialStart);
+  const [input, setInput] = useState({ duration: initialMinutes, end: '' });
+  const from = localInstant(day, start);
+  const to = localInstant(day, input.end, input.end < start);
+  const value = input.end ? from && to ? (to.getTime() - from.getTime()) / 60_000 : 0 : Number(input.duration);
+  const minutes = Number.isInteger(value) && value > 0 && value <= 1440 ? value : 0;
+  const error = input.end && !start ? '填写结束时间时，请同时填写开始时间。'
+    : day && start && !from ? '请填写有效的本地开始时间。'
+      : day && input.end && !minutes ? '请核对结束时间，实际时长须为 1–1440 分钟。' : '';
+  const until = from && minutes ? new Date(from.getTime() + minutes * 60_000) : undefined;
+  let startedAt: string | undefined;
+  if (from) {
+    const offset = -from.getTimezoneOffset();
+    const zone = `${offset < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
+    startedAt = `${day}T${start.slice(0, 5)}:00${zone}`;
+  }
+  return {
+    start, setStart, setInput, error, minutes,
+    duration: input.end ? String(minutes || '') : input.duration,
+    end: input.end || (until ? `${pad(until.getHours())}:${pad(until.getMinutes())}` : ''),
+    startedAt,
+    summary: until ? `结束时间 ${localTime.format(until)} · ${timeZone}` : '',
+  };
+}
+
+interface LessonClockFields {
+  start: string; end: string; duration: string;
+  setStart: (start: string) => void;
+  setInput: (input: { duration: string; end: string }) => void;
+}
+
+export function LessonTimeFields({ timing, label, className }: {
+  timing: LessonClockFields; label: string; className?: string;
+}) {
+  return <>
+    <label className={className}>开始时间（选填）<input name="startedAt" type="time" step="60" value={timing.start} onChange={e => timing.setStart(e.target.value)} /></label>
+    <label className={className}>结束时间（选填）<input type="time" step="60" value={timing.end} onChange={e => timing.setInput({ end: e.target.value, duration: '' })} /></label>
+    <label className={className}>{label}<input name="minutes" type="number" required min="1" max="1440" step="1" inputMode="numeric" placeholder="1 至 1440" value={timing.duration} onChange={e => timing.setInput({ duration: e.target.value, end: '' })} /></label>
+  </>;
+}
+
 export function useRoster() {
   const { api } = useWorkspace();
   return useQuery({ queryKey: ['portal', 'teaching', 'roster'], queryFn: async ({ signal }) => dataOrThrow(await api.GET('/advising/students', { signal })) });

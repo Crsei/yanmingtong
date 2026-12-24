@@ -8,15 +8,15 @@ import (
 	"yanmingtong/backend/internal/domain"
 )
 
-// Source previews reuse the lesson facts but never the proof fields: an
-// unsubmitted source is not authority to disclose an external recording URL.
-const lessonFields = `'teacherId',l.teacher_id,'teacherName',u.display_name,'studentId',l.student_id,'studentName',st.customer_name,'deliveryId',l.delivery_id,'startedAt',l.started_at,'endedAt',l.ended_at,'minutes',l.minutes,'recordedUnits',l.units::text,'progressId',g.id,'progress',g.percent,'content',g.description`
+// Source previews can show availability, never file IDs or recording URLs.
+const lessonFields = `'teacherId',l.teacher_id,'teacherName',u.display_name,'studentId',l.student_id,'studentName',st.customer_name,'deliveryId',l.delivery_id,'startedAt',l.started_at,'endedAt',l.ended_at,'minutes',l.minutes,'recordedUnits',l.units::text,'progressId',g.id,'progress',g.percent,'content',g.description,
+ 'hasProof',l.proof_file_id IS NOT NULL OR l.proof_url IS NOT NULL,'hasAttendance',l.attendance_file_id IS NOT NULL`
 const lessonTables = ` FROM edu_recorded_lessons l JOIN edu_progress_facts g ON (g.id,g.delivery_id,g.teacher_id)=(l.progress_id,l.delivery_id,l.teacher_id) JOIN users u ON u.id=l.teacher_id JOIN acq_students st ON st.id=l.student_id `
 
 const claimJSON = `jsonb_strip_nulls(jsonb_build_object('id',c.id,'revision',c.revision,'state',c.state,'kind',c.kind,'category',c.category,'sourceId',c.source_id,'payeeId',c.payee_id,'studentId',c.student_id,'occurredOn',c.occurred_on,'currency',c.currency,'direction',c.direction,'amount',c.amount::text,'paid',c.paid::text,'unpaid',c.unpaid::text,'policyVersion',coalesce((SELECT q.version FROM fin_lesson_claim_quotes q WHERE q.claim_id=c.id),p.version),'description',c.description,'evidenceId',c.evidence_id,'units',c.units::text,'unitRate',c.unit_rate::text,'settlementId',c.settlement_id,'lastPaymentOn',c.last_payment_on,
- 'lesson',(SELECT jsonb_build_object(` + lessonFields + `,'minutesPerUnit',p.minutes_per_unit,'proofFileId',CASE WHEN c.state<>'draft' THEN l.proof_file_id END,'proofUrl',CASE WHEN c.state<>'draft' THEN l.proof_url END,'entryCategory',CASE WHEN c.state<>'draft' THEN l.entry_category END,'teacherNote',CASE WHEN c.state<>'draft' THEN l.teacher_note END,'attendanceFileId',CASE WHEN c.state<>'draft' THEN l.attendance_file_id END)` + lessonTables + `WHERE c.kind='lesson' AND l.id=c.source_id AND st.department_id=c.department_id),
+ 'lesson',(SELECT jsonb_build_object(` + lessonFields + `,'minutesPerUnit',p.minutes_per_unit,'proofFileId',CASE WHEN c.state<>'draft' THEN l.proof_file_id END,'proofUrl',CASE WHEN c.state<>'draft' THEN l.proof_url END,'entryCategory',CASE WHEN c.state<>'draft' OR l.entry_binding_id IS NOT NULL THEN l.entry_category END,'teacherNote',CASE WHEN c.state<>'draft' THEN l.teacher_note END,'attendanceFileId',CASE WHEN c.state<>'draft' THEN l.attendance_file_id END)` + lessonTables + `WHERE c.kind='lesson' AND l.id=c.source_id AND st.department_id=c.department_id),
  'origin',CASE WHEN c.kind='frontend' THEN (SELECT jsonb_build_object('name',u.display_name,'reference',f.line_key||':'||fp.version,'group',f.report_group,'basis',f.basis_amount::text,'rate',f.rate::text) FROM acq_fee_sources f JOIN acq_fee_policies fp ON fp.id=f.policy_id JOIN users u ON u.id=f.payee_id WHERE f.id=c.source_id) ELSE (SELECT jsonb_build_object('name',b.detail,'reference',b.external_key,'group',b.category,'basis',b.ceiling::text,'rate','1','patentId',b.patent_id,'patentType',t.patent_type,'patentName',d.content,'bookId',b.book_id,'originalClaimId',b.original_claim_id) FROM fin_budgets b LEFT JOIN edu_patents t ON t.id=b.patent_id LEFT JOIN edu_services d ON d.id=t.id WHERE b.id=c.source_id AND b.kind=c.kind) END,
- 'revisions',(SELECT coalesce(jsonb_agg(jsonb_build_object('revision',r.revision,'amount',r.amount::text,'units',r.units::text,'description',r.description,'evidenceId',r.evidence_id,'createdAt',r.created_at) ORDER BY r.revision),'[]') FROM fin_revisions r WHERE r.claim_id=c.id),
+ 'revisions',(SELECT coalesce(jsonb_agg(jsonb_build_object('revision',r.revision,'amount',r.amount::text,'units',r.units::text,'description',r.description,'evidenceId',r.evidence_id,'imported',r.import_submitter_id IS NOT NULL,'createdAt',r.created_at) ORDER BY r.revision),'[]') FROM fin_revisions r WHERE r.claim_id=c.id),
  'reviews',(SELECT coalesce(jsonb_agg(jsonb_build_object('revision',v.revision,'decision',v.decision,'reason',v.reason,'reviewerId',v.reviewer_id,'evidenceId',v.evidence_id,'reviewedAt',v.created_at) ORDER BY v.revision),'[]') FROM fin_reviews v WHERE v.claim_id=c.id),
  'allocations',(SELECT coalesce(jsonb_agg(jsonb_build_object('paymentId',t.id,'paidOn',t.paid_on,'amount',v.amount::text,'evidenceId',t.evidence_id) ORDER BY t.paid_on,t.id),'[]') FROM fin_allocations v JOIN fin_payments t ON t.id=v.payment_id WHERE v.claim_id=c.id)))`
 
@@ -56,8 +56,10 @@ func draft(ctx context.Context, s *domain.Store, a core.Actor, in ClaimInput, ex
 		if in.Kind == "expense" && expense == "" {
 			return z, domain.Invalid("kind")
 		}
-		if err := file(ctx, tx, a, in.EvidenceID); err != nil {
-			return z, err
+		if in.Kind != "lesson" || in.EvidenceID != "" {
+			if err := file(ctx, tx, a, in.EvidenceID); err != nil {
+				return z, err
+			}
 		}
 		var id string
 		if in.Kind == "lesson" {
@@ -102,7 +104,7 @@ func draft(ctx context.Context, s *domain.Store, a core.Actor, in ClaimInput, ex
 }
 func appendRevision(ctx context.Context, tx pgx.Tx, id string, rev int64, qty, description, evidence, importSubmitter string) error {
 	tag, e := tx.Exec(ctx, `INSERT INTO fin_revisions(claim_id,revision,units,amount,description,evidence_id,import_submitter_id)
- SELECT c.id,$2,x.qty,CASE WHEN x.qty=c.base_units AND q.claim_id IS NOT NULL THEN q.amount ELSE fin_amount(c.kind,x.qty,c.unit_rate,p.digits,p.rounding) END,$4,$5,nullif($6,'')::uuid
+ SELECT c.id,$2,x.qty,CASE WHEN x.qty=c.base_units AND q.claim_id IS NOT NULL THEN q.amount ELSE fin_amount(c.kind,x.qty,c.unit_rate,p.digits,p.rounding) END,$4,nullif($5,'')::uuid,nullif($6,'')::uuid
  FROM fin_claims c JOIN fin_policies p ON c.policy_id=p.id LEFT JOIN fin_lesson_claim_quotes q ON q.claim_id=c.id
  CROSS JOIN LATERAL(SELECT coalesce(nullif($3,'')::numeric,c.base_units) qty)x
  WHERE c.id=$1 AND x.qty>0 AND x.qty<=c.base_units AND (c.kind='lesson' OR nullif($3,'') IS NULL)`, id, rev, qty, description, evidence, importSubmitter)
