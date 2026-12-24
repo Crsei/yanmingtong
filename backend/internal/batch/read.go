@@ -130,6 +130,8 @@ func safeMember(name string) bool {
 	return len(name) <= 1024 && name != "." && fs.ValidPath(name) && !strings.ContainsAny(name, `\:`) && strings.IndexFunc(name, unicode.IsControl) < 0
 }
 
+var errArchiveSize = errors.New("单个文件过大或累计解压大小超过 256 MiB")
+
 // Reject oversized central directories before archive/zip builds its file index.
 // These bounded packages have no need for a ZIP64 central directory.
 func (r *batchReader) archive(data []byte, partLimit uint64) ([]*zip.File, error) {
@@ -151,7 +153,7 @@ func (r *batchReader) archive(data []byte, partLimit uint64) ([]*zip.File, error
 		}
 		seen[key] = true
 		if f.UncompressedSize64 > partLimit || f.UncompressedSize64 > uint64(maxExpanded-r.expanded) {
-			return nil, errors.New("单个文件过大或累计解压大小超过 256 MiB")
+			return nil, errArchiveSize
 		}
 		r.expanded += int(f.UncompressedSize64)
 	}

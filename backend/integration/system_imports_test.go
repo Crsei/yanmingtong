@@ -5,18 +5,23 @@ package integration_test
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"encoding/xml"
 	"fmt"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"mime/multipart"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"yanmingtong/backend/internal/administration"
+	"yanmingtong/backend/internal/batch"
 	"yanmingtong/backend/internal/identity"
 )
 
@@ -61,9 +66,138 @@ func managerRoster(t *testing.T, workbook []byte, tabs map[int][][]string) []byt
 	return data.Bytes()
 }
 
-func TestB0SystemImports(t *testing.T) {
+func uploadImport(t *testing.T, b *browser, filename string, workbook []byte, files map[string][]byte, scope, digest string, want int) administration.ImportResult {
+	t.Helper()
+	var data bytes.Buffer
+	w := multipart.NewWriter(&data)
+	must(t, w.WriteField("scope", scope))
+	if digest != "" {
+		must(t, w.WriteField("digest", digest))
+	}
+	part, err := w.CreateFormFile("workbook", filename)
+	must(t, err)
+	_, err = part.Write(workbook)
+	must(t, err)
+	for name, value := range files {
+		part, err = w.CreateFormFile("attachment", name)
+		must(t, err)
+		_, err = part.Write(value)
+		must(t, err)
+	}
+	must(t, w.Close())
+	req := b.request(t, "POST", "/system/imports", nil, map[string]string{"Content-Type": w.FormDataContentType()})
+	req.ContentLength = int64(data.Len())
+	req.Body = io.NopCloser(&data)
+	resp, err := b.Do(req)
+	must(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	must(t, err)
+	if resp.StatusCode != want {
+		t.Fatalf("got %d, want %d: %.600s", resp.StatusCode, want, body)
+	}
+	if want != 200 {
+		return administration.ImportResult{}
+	}
+	return decodeB1[administration.ImportResult](t, reply{resp, body})
+}
+
+func TestB0SystemImportPictures(t *testing.T) {
 	ctx := t.Context()
 	db := pilotDatabase(t)
+	_, g, b := importAdmin(t, db)
+	pack, err := os.ReadFile("../../apps/web/public/templates/manager-pictures.zip")
+	must(t, err)
+	book, external, err := batch.ReadEntryBundle(pack, true)
+	must(t, err)
+	local := provision(t, g, "OTHER", "director")
+	uploadImport(t, local.browser, "表.zip", pack, nil, "all", "", 403)
+	submit := func(name string, data []byte, scope, digest string) administration.ImportResult {
+		t.Helper()
+		result := uploadImport(t, b, name, data, nil, scope, digest, 200)
+		if len(result.Issues) != 0 {
+			t.Fatalf("unexpected import issues: %+v", result.Issues)
+		}
+		return result
+	}
+	preview := submit("表.xlsx", book, "all", "")
+	if preview.PendingAttendance != 3 || preview.Digest == "" {
+		t.Fatal("the standalone workbook must supply both embedded images for the first lesson only")
+	}
+	var photoName string
+	for _, row := range preview.Rows {
+		if row.Sheet != "授课" || row.Row != 5 {
+			if len(row.Attachments) != 0 {
+				t.Fatal("thumbnail appeared on an unrelated row")
+			}
+			continue
+		}
+		if len(row.Attachments) != 2 || row.Attachments[0].Kind != "proof" || row.Attachments[1].Kind != "attendance" {
+			t.Fatal("two different pieces of evidence must be available on the same row")
+		}
+		for _, file := range row.Attachments {
+			im, err := jpeg.Decode(bytes.NewReader(file.Thumbnail))
+			must(t, err)
+			if !file.Embedded || im.Bounds().Dx() >= 816 {
+				t.Fatal("not an embedded thumbnail")
+			}
+		}
+		photoName = row.Attachments[1].Name
+	}
+	if photoName == "" {
+		t.Fatal("no first lesson preview")
+	}
+	conflict := uploadImport(t, b, "表.xlsx", book, map[string][]byte{photoName: external["02.png"]}, "all", "", 200)
+	if len(conflict.Issues) != 1 || conflict.Issues[0].Row != 5 || conflict.Digest != "" {
+		t.Fatal("a second file must not replace embedded evidence")
+	}
+	zipPlan := submit("表.zip", pack, "all", "")
+	if zipPlan.PendingAttendance != 0 || zipPlan.Digest == "" {
+		t.Fatal("ZIP attachments were not matched")
+	}
+	// Even the same extracted files must not be substituted for a signed ZIP.
+	uploadImport(t, b, "表.xlsx", book, external, "all", zipPlan.Digest, 409)
+	var count int
+	must(t, db.QueryRow(ctx, `SELECT count(*) FROM private_files`).Scan(&count))
+	if count != 0 {
+		t.Fatal("preview persisted attachments")
+	}
+	receipt := submit("表.xlsx", book, "all", preview.Digest)
+	if receipt.BatchID == "" || receipt.PendingAttendance != 3 {
+		t.Fatal("direct workbook did not persist the embedded evidence")
+	}
+	for _, row := range receipt.Rows {
+		if len(row.Attachments) != 0 {
+			t.Fatal("commit response must not duplicate private previews")
+		}
+	}
+	add := submit("表.zip", pack, "lessons", "")
+	if add.Supplemented != 3 || add.Created != 0 || add.Digest == "" {
+		t.Fatal("expected ZIP to supplement only the three missing screenshots")
+	}
+	updated := submit("表.zip", pack, "lessons", add.Digest)
+	if updated.Supplemented != 3 || updated.BatchID == "" {
+		t.Fatal("supplements were not saved")
+	}
+	again := submit("表.zip", pack, "lessons", "")
+	if again.Skipped != 4 || again.Digest != "" || again.PendingAttendance != 0 {
+		t.Fatal("replay must not duplicate a class or a charge")
+	}
+	var correct bool
+	sum := sha256.Sum256(external["02.png"])
+	must(t, db.QueryRow(ctx, `SELECT count(*)=4 AND sum(l.entry_fee)=696.68 AND count(l.proof_file_id)=1 AND
+	 count(l.attendance_file_id)=4 AND bool_or(i.reference='demo-l02' AND f.sha256=$1) AND
+	 bool_or(i.reference='demo-l01' AND f.filename=$2 AND p.sha256<>f.sha256 AND p.workflow_resource_id=l.student_id)
+	 FROM edu_recorded_lessons l JOIN edu_lesson_imports i ON l.id=i.lesson_id
+	 JOIN private_files f ON f.id=l.attendance_file_id LEFT JOIN private_files p ON p.id=l.proof_file_id`, sum[:], photoName).Scan(&correct))
+	if !correct {
+		t.Fatal("original images, student/lesson associations or total fees changed")
+	}
+}
+
+func importAdmin(t *testing.T, db *pgx.Conn) (account, *httptest.Server, *browser) {
+	t.Helper()
+	ctx := t.Context()
 	pool, err := pgxpool.New(ctx, os.Getenv("B0_TEST_DATABASE_URL"))
 	must(t, err)
 	t.Cleanup(pool.Close)
@@ -79,6 +213,13 @@ func TestB0SystemImports(t *testing.T) {
 	b.login(t, owner, initial, "")
 	b.call(t, "POST", "/me/password", map[string]any{"oldPassword": initial, "newPassword": password}, nil, 204)
 	b.login(t, owner, password, "")
+	return owner, g, b
+}
+
+func TestB0SystemImports(t *testing.T) {
+	ctx := t.Context()
+	db := pilotDatabase(t)
+	owner, g, b := importAdmin(t, db)
 	const route = "/system/imports"
 	local := provision(t, g, "OTHER", "director")
 	local.call(t, "POST", route, nil, nil, 415)
@@ -93,38 +234,7 @@ func TestB0SystemImports(t *testing.T) {
 	}
 	upload := func(b *browser, workbook []byte, files map[string][]byte, scope, digest string, want int) administration.ImportResult {
 		t.Helper()
-		var data bytes.Buffer
-		w := multipart.NewWriter(&data)
-		must(t, w.WriteField("scope", scope))
-		if digest != "" {
-			must(t, w.WriteField("digest", digest))
-		}
-		part, err := w.CreateFormFile("workbook", "导入.xlsx")
-		must(t, err)
-		_, err = part.Write(workbook)
-		must(t, err)
-		for name, value := range files {
-			part, err = w.CreateFormFile("attachment", name)
-			must(t, err)
-			_, err = part.Write(value)
-			must(t, err)
-		}
-		must(t, w.Close())
-		req := b.request(t, "POST", route, nil, map[string]string{"Content-Type": w.FormDataContentType()})
-		req.ContentLength = int64(data.Len())
-		req.Body = io.NopCloser(&data)
-		resp, err := b.Do(req)
-		must(t, err)
-		defer resp.Body.Close()
-		body, err := io.ReadAll(resp.Body)
-		must(t, err)
-		if resp.StatusCode != want {
-			t.Fatalf("got %d, want %d: %.600s", resp.StatusCode, want, body)
-		}
-		if want != 200 {
-			return administration.ImportResult{}
-		}
-		return decodeB1[administration.ImportResult](t, reply{resp, body})
+		return uploadImport(t, b, "导入.xlsx", workbook, files, scope, digest, want)
 	}
 	post := func(workbook []byte, files map[string][]byte, scope, digest string, want int) administration.ImportResult {
 		t.Helper()

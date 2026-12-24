@@ -44,9 +44,10 @@ func entryClock(v string, native bool) (string, string) {
 }
 
 type EntryRow struct {
-	Sheet  string
-	Line   int
-	Fields map[string]string
+	Sheet    string
+	Line     int
+	Fields   map[string]string
+	Pictures map[string][]byte // keyed by the same field as the resulting filename
 }
 
 // The direct-entry template reuses the offline desk's OOXML reader, not its
@@ -60,8 +61,14 @@ func ReadEntries(data []byte, scope string) ([]EntryRow, []Issue) {
 	if err != nil {
 		return invalid(err.Error())
 	}
-	if r.expanded > 32<<20 {
-		return invalid("工作簿解压后不能超过 32 MiB，请移除内嵌图片并分批导入。")
+	var media uint64
+	for _, f := range z {
+		if strings.HasPrefix(f.Name, "xl/media/") {
+			media += f.UncompressedSize64
+		}
+	}
+	if len(data) > EntryMaxBytes || media > EntryMaxBytes || r.expanded-int(media) > 32<<20 {
+		return invalid("工作簿和图片各不能超过 64 MiB，表格内容解压后不能超过 32 MiB，请分批导入。")
 	}
 	w := &workbookReader{batchReader: r, name: entryBook, book: entryBook}
 	parts, err := w.parts(z)
@@ -82,6 +89,9 @@ func ReadEntries(data []byte, scope string) ([]EntryRow, []Issue) {
 			return invalid(err.Error())
 		}
 	}
+	if len(r.Issues) == 0 && len(parts.pictures) != 0 {
+		w.bindPictures(parts.pictures)
+	}
 	if len(r.Issues) > 0 {
 		return nil, r.Issues
 	}
@@ -91,7 +101,7 @@ func ReadEntries(data []byte, scope string) ([]EntryRow, []Issue) {
 	rows := make([]EntryRow, len(r.Rows))
 	for i, x := range r.Rows {
 		v := x.V
-		rows[i] = EntryRow{Sheet: x.Sheet, Line: x.Line, Fields: v}
+		rows[i] = EntryRow{Sheet: x.Sheet, Line: x.Line, Fields: v, Pictures: x.Files}
 		switch x.Sheet {
 		case "部门与专业":
 			if (v["专业编码"] == "") != (v["专业名称"] == "") {

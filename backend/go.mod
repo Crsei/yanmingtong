@@ -15,6 +15,7 @@ require (
 	github.com/riverqueue/river v0.51.2
 	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.51.2
 	golang.org/x/crypto v0.60.0
+	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.50.0
 )
 

@@ -7,6 +7,7 @@ import styles from './ManagerImport.module.css';
 const scopes = { all: '全部数据', roster: '仅导入名单', lessons: '仅导入授课' } as const;
 type Scope = keyof typeof scopes;
 type Report = components['schemas']['SystemImportResult'];
+type Evidence = NonNullable<Report['rows'][number]['attachments']>[number];
 type Outcome =
   | { kind: 'preview'; report: Report }
   | { kind: 'error'; message: string }
@@ -14,8 +15,8 @@ type Outcome =
 
 const MiB = 1024 * 1024;
 function fileProblem(workbook: File | undefined, attachments: File[]) {
-  if (workbook && (!/\.xlsx$/i.test(workbook.name) || !workbook.size || workbook.size > 4 * MiB)) {
-    return '请选择不超过 4 MiB 的非空 .xlsx 工作簿。';
+  if (workbook && (!/\.(xlsx|zip)$/i.test(workbook.name) || !workbook.size || workbook.size > 64 * MiB)) {
+    return '请选择不超过 64 MiB 的非空 XLSX 工作簿或 ZIP 导入包。';
   }
   if (attachments.length > 200) return '一次最多选择 200 个授课附件。';
   let size = workbook?.size ?? 0;
@@ -49,14 +50,14 @@ function Picker({ multiple = false, files, onChange }: {
   multiple?: boolean; files: File[]; onChange: (files: File[]) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const label = multiple ? '授课附件' : 'Excel 工作簿';
+  const label = multiple ? '授课附件' : 'Excel 工作簿或 ZIP';
   const hint = multiple ? 'attachment-hint' : 'workbook-hint';
   return <div className={styles.picker}>
     <div className={styles.line}>
       <h3>{label}{multiple && <span className={styles.note}>（可多选）</span>}</h3>
       <label className={`button outline ${styles.choose}`}>
-        {files.length ? '重新选择' : multiple ? '选择附件' : '选择工作簿'}
-        <input ref={input} type="file" accept={multiple ? '.pdf,.png,.jpg,.jpeg' : '.xlsx'} multiple={multiple}
+        {files.length ? '重新选择' : multiple ? '选择附件' : '选择文件'}
+        <input ref={input} type="file" accept={multiple ? '.pdf,.png,.jpg,.jpeg' : '.xlsx,.zip'} multiple={multiple}
           aria-label={label} aria-describedby={hint} onChange={event => {
             const selected = event.currentTarget.files;
             if (!selected?.length) return;
@@ -66,8 +67,8 @@ function Picker({ multiple = false, files, onChange }: {
       </label>
     </div>
     <p id={hint} className={styles.note}>{multiple
-      ? '在表中填写完整文件名（含扩展名），在这里选择同名原件。不要填路径或嵌入图片。PDF、PNG、JPG/JPEG，每个 ≤ 10 MiB，最多 200 个。'
-      : '选择一个 .xlsx 文件（≤ 4 MiB）。保留前 4 行，从第 5 行填写，不使用公式、宏或压缩包。'}</p>
+      ? '表内已贴图的不用再传。也可在表中填文件名（含后缀，不填路径），在此选择同名图片或 PDF。'
+      : '从第 5 行填写，保留表头。可直接上传 XLSX，或将一份 XLSX 和附件打包成 ZIP。包内可分文件夹，附件不能重名。'}</p>
     {!!files.length && <ul className={styles.files} aria-label={`已选${label}`}>
       {files.map((file, index) => <li key={index} className={styles.line}>
         <bdi>{file.name}</bdi>
@@ -88,7 +89,30 @@ function AttendanceNotice({ count }: { count: number }) {
   </div>;
 }
 
+function evidenceLabel(file: Evidence) {
+  return file.kind === 'attendance' ? '参会时间截图' : '授课凭证';
+}
+
+function ImagePreview({ file, caption, close }: { file: Evidence; caption: string; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  return <dialog ref={dialog} className={styles.viewer} aria-label={evidenceLabel(file)} onCancel={close}>
+    <div className={styles.line}>
+      <h3>{evidenceLabel(file)}</h3>
+      <button type="button" className="button outline" onClick={close}>关闭预览</button>
+    </div>
+    <p>{caption}</p>
+    <img src={`data:image/jpeg;base64,${file.thumbnail}`} alt={evidenceLabel(file)} />
+    <p className={styles.note}>{file.embedded ? '来自 Excel 内嵌图片' : file.name} · 预览已缩小，导入保留原件</p>
+  </dialog>;
+}
+
 function Preview({ report }: { report: Report }) {
+  const [selected, select] = useState<{ file: Evidence; caption: string }>();
   const { rows, issues, created, skipped, pendingAttendance, supplemented } = report;
   const counts = new Map<string, { added: number; skipped: number; supplemented: number }>();
   for (const row of rows) {
@@ -119,12 +143,24 @@ function Preview({ report }: { report: Report }) {
         {Array.from(counts, ([sheet, count]) => <li key={sheet}><b>{sheet}</b>　新增 {count.added} · 跳过 {count.skipped}{!!count.supplemented && ` · 补证 ${count.supplemented}`}</li>)}
       </ul>
       <ul className={styles.scroll} tabIndex={0} aria-label="逐行预览">
-        {rows.map(({ sheet, row, summary, skipped, attendance }, i) => <li className={styles.row} key={i}>
+        {rows.map(({ sheet, row, summary, skipped, attendance, attachments }, i) => <li className={styles.row} key={i}>
           <span>{sheet} · 第 {row} 行</span>
           <span className={skipped ? 'badge' : 'badge unread'}>{skipped ? '跳过' : attendance === 'supplemented' ? '补证' : '待新增'}</span>
-          <span>{summary}</span>
+          <div className={styles.detail}>
+            {summary}
+            {attachments && <div className={styles.evidence}>
+              {attachments.map(file => file.thumbnail
+                ? <button type="button" key={file.kind} aria-label={`查看第 ${row} 行${evidenceLabel(file)}`}
+                    onClick={() => select({ file, caption: `第 ${row} 行 · ${summary}` })}>
+                    <img src={`data:image/jpeg;base64,${file.thumbnail}`} alt={evidenceLabel(file)} loading="lazy" />
+                    <span>{evidenceLabel(file)}<small>{file.embedded ? '表内图片' : file.name}</small></span>
+                  </button>
+                : <span key={file.kind}>{evidenceLabel(file)} · PDF · {file.name}</span>)}
+            </div>}
+          </div>
         </li>)}
       </ul>
+      {selected && <ImagePreview {...selected} close={() => select(undefined)} />}
     </>}
   </>;
 }
@@ -132,6 +168,7 @@ function Preview({ report }: { report: Report }) {
 export default function ManagerImport({ csrfToken, departmentName }: { csrfToken: string; departmentName?: string }) {
   const [scope, setScope] = useState<Scope>('all');
   const [workbook, setWorkbook] = useState<File>();
+  const zipped = !!workbook && /\.zip$/i.test(workbook.name);
   const [attachments, setAttachments] = useState<File[]>([]);
   const [pending, setPending] = useState<'check' | 'commit'>();
   const [outcome, setOutcome] = useState<Outcome>();
@@ -207,6 +244,7 @@ export default function ManagerImport({ csrfToken, departmentName }: { csrfToken
       <div className={styles.actions}>
         <a className="button outline" href="/templates/manager-import.xlsx" download="研明通-批量导入模板.xlsx">下载 Excel 模板</a>
         <a className="text-action" href="/templates/manager-example.xlsx" download="研明通-批量导入示例.xlsx">下载示例</a>
+        <a className="text-action" href="/templates/manager-pictures.zip" download="研明通-含图示例.zip">下载含图示例包</a>
       </div>
     </header>
     {outcome?.kind !== 'success' && <fieldset disabled={!!pending} className={styles.inputs}>
@@ -223,11 +261,19 @@ export default function ManagerImport({ csrfToken, departmentName }: { csrfToken
         : scope === 'lessons' ? '名单已导入？用原表补录课次或补交截图，不变更员工和学生。请保留原课次编号。'
         : '导入部门、员工、学生与课次，未使用的工作表可留空。已填课时费的课次会进入财务核验流程。'}</p>
       {scope !== 'lessons' && <p className={styles.note}>员工登录标识可留空，系统分配备用工号。姓名唯一时可用姓名登录或关联学生、授课；重名请分别填写工号、手机号或邮箱。</p>}
-      {scope !== 'roster' && <p className={styles.note}>须有录屏链接或授课凭证。参会截图可后补；工作簿与附件合计 ≤ 64 MiB。</p>}
+      {scope !== 'roster' && <div className={styles.guide}>
+        <p><b>直接贴图</b>　「授课」表 <b>P 列</b>放授课凭证，<b>Q 列</b>放参会时间截图。每格一张 PNG 或 JPEG，浮动图片左上角对准对应格。</p>
+        <p className={styles.note}>录屏链接与授课凭证至少一项，参会截图可后补。含贴图共 ≤ 200 份附件，单件 ≤ 10 MiB。</p>
+      </div>}
       <div className={styles.pickers}>
-        <Picker files={workbook ? [workbook] : []} onChange={files => { setOutcome(undefined); setWorkbook(files[0]); }} />
-        {scope !== 'roster' && <Picker multiple files={attachments} onChange={files => { setOutcome(undefined); setAttachments(files); }} />}
+        <Picker files={workbook ? [workbook] : []} onChange={files => {
+          setOutcome(undefined);
+          setWorkbook(files[0]);
+          if (files[0] && /\.zip$/i.test(files[0].name)) setAttachments([]);
+        }} />
+        {scope !== 'roster' && !zipped && <Picker multiple files={attachments} onChange={files => { setOutcome(undefined); setAttachments(files); }} />}
       </div>
+      <p className={styles.note}>上传合计和 ZIP 解包后各 ≤ 64 MiB。{zipped && (scope === 'roster' ? '仅导入名单，不导入包内授课附件。' : '附件从 ZIP 读取，无需另选。')}</p>
       {problem && <p className="error-panel" role="alert">{problem}</p>}
     </fieldset>}
     {outcome && <div ref={feedback} tabIndex={-1} className={styles.feedback}>

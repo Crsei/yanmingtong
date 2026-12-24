@@ -12,11 +12,14 @@ import (
 	"strings"
 )
 
-// Read only the OOXML parts that carry values. Never evaluate formulas, fetch
-// linked resources, or allocate a grid based on worksheet dimension hints.
+// Never evaluate formulas, fetch linked resources or allocate a grid based
+// on worksheet dimension hints. Only the management lesson sheet takes images.
 type workbookParts struct {
-	sheets map[string]*zip.File
-	shared []string
+	files    map[string]*zip.File
+	sheets   map[string]*zip.File
+	shared   []string
+	inCell   cellPictures
+	pictures []entryPicture
 }
 
 func attr(e xml.StartElement, name string) string {
@@ -116,7 +119,7 @@ func (w *workbookReader) parts(files []*zip.File) (*workbookParts, error) {
 	}); err != nil {
 		return nil, err
 	}
-	p := &workbookParts{sheets: make(map[string]*zip.File)}
+	p := &workbookParts{files: byName, sheets: make(map[string]*zip.File)}
 	seen := map[string]bool{}
 	err := readPart(byName["xl/workbook.xml"], "", func(_ *xml.Decoder, e xml.StartElement) error {
 		switch e.Name.Local {
@@ -192,6 +195,7 @@ type xlsxCell struct{ value, kind string }
 
 type xmlCell struct {
 	Ref     string   `xml:"r,attr"`
+	Meta    string   `xml:"vm,attr"`
 	Type    string   `xml:"t,attr"`
 	Value   string   `xml:"v"`
 	Inline  cellText `xml:"is"`
@@ -245,8 +249,21 @@ func (w *workbookReader) sheet(p *workbookParts, s sheetSpec) error {
 	cells := make([]xlsxCell, width)
 	last := 0
 	header := false
+	var drawing string
 	err := readPart(p.sheets[s.Name], "row", func(d *xml.Decoder, e xml.StartElement) error {
 		switch e.Name.Local {
+		case "drawing":
+			if s.Book != entryBook {
+				return nil
+			}
+			if s.Name != "授课" {
+				return fmt.Errorf("「%s」不能放置图片。请放在「授课」表对应行的 P 或 Q 列。", s.Name)
+			}
+			if drawing != "" || attr(e, "id") == "" {
+				return errors.New("「授课」表的图片图层重复或缺少引用，请重新插入图片")
+			}
+			drawing = attr(e, "id")
+			return nil
 		case "mergeCell":
 			start, end, _ := strings.Cut(attr(e, "ref"), ":")
 			_, a := cellPosition(start)
@@ -283,12 +300,18 @@ func (w *workbookReader) sheet(p *workbookParts, s sheetSpec) error {
 		case line == 4:
 			header = true
 			for i, col := range s.fields {
-				// Older management templates marked these now-optional columns as required.
-				if s.Book == entryBook && (col.name == "参会时间截图文件名" || col.name == "登录标识") && cells[i].value == "*"+col.header {
-					continue
+				title := col.header
+				if s.Book == entryBook {
+					// Keep both generations of the filename-only template usable.
+					if (col.name == "参会时间截图文件名" || col.name == "登录标识") && cells[i].value == "*"+title {
+						continue
+					}
+					if s.Name == "授课" && (col.name == "授课凭证文件名" || col.name == "参会时间截图文件名") && cells[i].value != title {
+						title = strings.TrimSuffix(col.name, "文件名") + "（贴图或文件名）"
+					}
 				}
-				if cells[i].value != col.header {
-					w.issue(s.Name, line, col.name, "表头必须与模板完全一致："+col.header)
+				if cells[i].value != title {
+					w.issue(s.Name, line, col.name, "表头必须与模板完全一致："+title)
 				}
 			}
 		case line >= 5 && filled:
@@ -303,6 +326,9 @@ func (w *workbookReader) sheet(p *workbookParts, s sheetSpec) error {
 	})
 	if err == nil && !cover && !header {
 		w.issue(s.Name, 4, "表头", "缺少模板第 4 行表头")
+	}
+	if err == nil && drawing != "" {
+		return p.readDrawing(p.sheets[s.Name].Name, drawing)
 	}
 	return err
 }
@@ -372,6 +398,19 @@ func (w *workbookReader) readCells(d *xml.Decoder, p *workbookParts, s sheetSpec
 			field = s.fields[col-1].name
 		} else if s.Name == coverSheet && (line == 4 || line == 5) && col <= 8 {
 			field = coverLabels[(line-4)*4+(col-1)/2]
+		}
+		if s.Book == entryBook && s.Name == "授课" && line >= 5 && (col == 16 || col == 17) && (c.Meta != "" || c.Formula != nil) {
+			picture, err := p.inCell.resolve(p, c)
+			if err != nil {
+				w.issue(s.Name, line, field, err.Error())
+				continue
+			}
+			if picture != nil {
+				if err := p.addPicture(line, col, picture); err != nil {
+					return false, err
+				}
+				continue
+			}
 		}
 		if c.Formula != nil {
 			// Only the original summary counts, never their cached results.

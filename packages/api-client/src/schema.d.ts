@@ -4658,6 +4658,18 @@ export interface components {
                 attendance?: "pending" | "supplemented";
                 /** @description 员工重名或姓名与他人工号冲突，须使用独立登录标识 */
                 duplicateName?: boolean;
+                /** @description 仅预检返回本次提交的授课凭证与参会截图；不返回原图或已存档的附件。 */
+                attachments?: {
+                    /** @enum {string} */
+                    kind: "proof" | "attendance";
+                    name: string;
+                    embedded: boolean;
+                    /**
+                     * Format: byte
+                     * @description JPEG 缩略图的 Base64，PDF 无此字段。
+                     */
+                    thumbnail?: string;
+                }[];
             }[];
             issues: {
                 sheet: string;
@@ -5651,10 +5663,10 @@ export interface operations {
                     scope: "all" | "roster" | "lessons";
                     /**
                      * Format: binary
-                     * @description 单份 XLSX，最多 4 MiB
+                     * @description 单份 XLSX 或含一份 XLSX 和附件的 ZIP，上传和解包各不超过 64 MiB。授课表 P 列可粘贴授课凭证，Q 列可粘贴参会截图，每格一张 PNG 或 JPEG。
                      */
                     workbook: string;
-                    /** @description 按文件名关联的凭证，每份最多 10 MiB，连同工作簿合计最多 64 MiB。 */
+                    /** @description 仅独立 XLSX 可同时上传附件，按文件名关联。含表内图片共最多 200 份，每份最多 10 MiB，连同工作簿合计最多 64 MiB。 */
                     attachment?: string[];
                     /** @description 预检时省略，确认时必填 */
                     digest?: string;

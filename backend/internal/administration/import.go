@@ -21,17 +21,19 @@ import (
 
 type ImportInput struct {
 	Workbook      []byte
+	Archive       [32]byte
 	Attachments   map[string][]byte
 	Scope, Digest string
 }
 
 type importChange struct {
-	Sheet         string `json:"sheet"`
-	Row           int    `json:"row"`
-	Summary       string `json:"summary"`
-	Skipped       bool   `json:"skipped"`
-	Attendance    string `json:"attendance,omitempty"`
-	DuplicateName bool   `json:"duplicateName,omitempty"`
+	Sheet         string          `json:"sheet"`
+	Row           int             `json:"row"`
+	Summary       string          `json:"summary"`
+	Skipped       bool            `json:"skipped"`
+	Attendance    string          `json:"attendance,omitempty"`
+	DuplicateName bool            `json:"duplicateName,omitempty"`
+	Attachments   []importPreview `json:"attachments,omitempty"`
 }
 
 type ImportResult struct {
@@ -83,6 +85,9 @@ func (r *importRun) receipt(session identity.Session, expires int64, plan string
 	enc.Encode(session.CSRFToken)
 	enc.Encode(r.input.Scope)
 	enc.Encode(sha256.Sum256(r.input.Workbook))
+	if r.input.Archive != [32]byte{} {
+		enc.Encode(r.input.Archive)
+	}
 	enc.Encode(r.checksums)
 	enc.Encode(expires)
 	enc.Encode(plan)
@@ -92,8 +97,12 @@ func (r *importRun) receipt(session identity.Session, expires int64, plan string
 func (s *Service) Import(ctx context.Context, session identity.Session, objects *files.Service, input ImportInput) (ImportResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	rows, issues := batch.ReadEntries(input.Workbook, input.Scope)
 	r := &importRun{Service: s, session: session, objects: objects, input: input, created: map[string]bool{}, checksums: make(map[string][32]byte, len(input.Attachments))}
-	for name, data := range input.Attachments {
+	if len(issues) == 0 {
+		issues = r.includePictures(rows)
+	}
+	for name, data := range r.input.Attachments {
 		r.checksums[name] = sha256.Sum256(data)
 	}
 	stalePreview := core.Fail(409, "stale_preview", "预检已过期或文件、导入范围、人员归属已变化，请重新预检。")
@@ -107,7 +116,6 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 			return ImportResult{}, stalePreview
 		}
 	}
-	rows, issues := batch.ReadEntries(input.Workbook, input.Scope)
 	if len(issues) == 0 {
 		issues = r.checkRows(rows)
 	}
@@ -185,6 +193,18 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 	enc.Encode(r.resolved)
 	actual := hex.EncodeToString(plan.Sum(nil))
 	if input.Digest == "" {
+		// Do not hold the import lock or a connection while rendering images.
+		// Thumbnails are derived, never part of a plan or a commit response.
+		if err := tx.Rollback(ctx); err != nil {
+			return ImportResult{}, err
+		}
+		issues, err := r.previewAttachments(ctx, rows, result.Rows)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		if len(issues) != 0 {
+			return ImportResult{Rows: []importChange{}, Issues: issues}, nil
+		}
 		if result.Created+result.Supplemented > 0 {
 			result.Digest = r.receipt(session, time.Now().Add(15*time.Minute).Unix(), actual)
 		}

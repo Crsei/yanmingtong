@@ -220,12 +220,12 @@ paths:
               required: [workbook, scope]
               properties:
                 scope: { type: string, enum: [all, roster, lessons], description: roster 仅处理前三张名单表，lessons 仅导入课次或补证。参会截图可后补，录屏或授课凭证仍必填。 }
-                workbook: { type: string, format: binary, description: 单份 XLSX，最多 4 MiB }
+                workbook: { type: string, format: binary, description: 单份 XLSX 或含一份 XLSX 和附件的 ZIP，上传和解包各不超过 64 MiB。授课表 P 列可粘贴授课凭证，Q 列可粘贴参会截图，每格一张 PNG 或 JPEG。 }
                 attachment:
                   type: array
                   maxItems: 200
                   items: { type: string, format: binary }
-                  description: 按文件名关联的凭证，每份最多 10 MiB，连同工作簿合计最多 64 MiB。
+                  description: 仅独立 XLSX 可同时上传附件，按文件名关联。含表内图片共最多 200 份，每份最多 10 MiB，连同工作簿合计最多 64 MiB。
                 digest: { type: string, minLength: 1, maxLength: 200, description: 预检时省略，确认时必填 }
       responses:
         '200':
@@ -6117,6 +6117,18 @@ components:
               skipped: { type: boolean }
               attendance: { type: string, enum: [pending, supplemented] }
               duplicateName: { type: boolean, description: 员工重名或姓名与他人工号冲突，须使用独立登录标识 }
+              attachments:
+                type: array
+                description: 仅预检返回本次提交的授课凭证与参会截图；不返回原图或已存档的附件。
+                maxItems: 2
+                items:
+                  type: object
+                  required: [kind, name, embedded]
+                  properties:
+                    kind: { type: string, enum: [proof, attendance] }
+                    name: { type: string }
+                    embedded: { type: boolean }
+                    thumbnail: { type: string, format: byte, description: JPEG 缩略图的 Base64，PDF 无此字段。 }
         issues:
           type: array
           items:

@@ -2,7 +2,7 @@
 
 Go API 与后台任务、PostgreSQL、MinIO、React 工作区、OpenAPI 契约及生成的 TypeScript 客户端。运行环境：Docker Engine + Compose v2。直接开发使用 Go 1.26.11、Node 24.23.0 和 pnpm 11.9.0。
 
-- 超级管理员「系统管理」或负责人「部门管理」→ 批量导入：[Excel 空白模板](apps/web/public/templates/manager-import.xlsx) · [脱敏示例](apps/web/public/templates/manager-example.xlsx) · [填表与导入说明](docs/数据收集/批量导入操作说明.md#网页导入)
+- 超级管理员「系统管理」或负责人「部门管理」→ 批量导入：[Excel 空白模板](apps/web/public/templates/manager-import.xlsx) · [脱敏示例](apps/web/public/templates/manager-example.xlsx) · [含图示例包](apps/web/public/templates/manager-pictures.zip) · [填表与导入说明](docs/数据收集/批量导入操作说明.md#网页导入)
 - [下载九份分岗 Excel 模板](docs/数据收集/研明通-分岗填报包.zip)
 - [公司数据整理指南](docs/数据收集/公司数据整理指南.md)
 - [批量导入：本机预检、确认、查账和开通账号](docs/数据收集/批量导入操作说明.md)

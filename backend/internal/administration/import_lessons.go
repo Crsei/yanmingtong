@@ -192,7 +192,10 @@ func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
 	}
 	r.field = "课次编号"
 	screenshot := v[attendanceName]
-	delete(v, attendanceName)
+	if screenshot != "" {
+		delete(v, attendanceName)
+		defer func() { v[attendanceName] = screenshot }()
+	}
 	photo, supplied := r.checksums[screenshot]
 	proof := r.checksums[v[proofName]]
 	// A teacher can be referenced by name or by a fixed login. Bind new rows
@@ -201,7 +204,7 @@ func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
 	v["老师登录标识"] = teacher
 	source := &lessonImport{reference: strings.ToLower(v["课次编号"]), digest: lessonFingerprint(v, [32]byte{}, proof)}
 	v["老师登录标识"] = spelling
-	summary := fmt.Sprintf("%s · %s · %s（%s） · %s · %s · %s 分钟", v["部门编码"], v["日期"], e.name, v["学号"], v["老师登录标识"], v["类别"], v["实际分钟"])
+	summary := fmt.Sprintf("%s · %s · %s · %s（%s） · %s · %s · %s 分钟", v["课次编号"], v["部门编码"], v["日期"], e.name, v["学号"], v["老师登录标识"], v["类别"], v["实际分钟"])
 	if v["课时费（元）"] != "" {
 		summary += " · ¥" + v["课时费（元）"]
 	}
