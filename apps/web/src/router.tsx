@@ -4,12 +4,11 @@ import { Inbox } from './features/inbox/Inbox';
 import { Home, WorkspaceShell } from './features/workspace/Workspace';
 import { login, refreshSession, startSession, useSession } from './lib/session';
 import { useWorkspace, WorkspaceProvider } from './lib/workspace';
-import { salesPreview } from './features/sales/availability';
 import { isSalesId, parseSalesSearch } from './features/sales/model';
 import { Failure, Loading } from './ui/Feedback';
 import { pages } from './features/portal/catalog';
 import { PrivateScreen, PublicScreen } from './features/portal/Screen';
-import { workspacePreview } from './features/portal/availability';
+import { salesPreview, workspaceAvailable, workspacePreview } from './features/portal/availability';
 
 const LoginScreen = lazy(() => import('./features/login/LoginScreen').then(({ LoginScreen }) => ({ default: LoginScreen })));
 const PasswordScreen = lazy(() => import('./features/password/PasswordScreen'));
@@ -44,7 +43,7 @@ function Replace(props: { to: '/login'; returnTo?: Landing } | { to: Landing | '
 // a previous account's cursor, resource ID or arbitrary data across a login.
 function loginSearch(raw: Record<string, unknown>): { returnTo?: Landing } {
   const value = raw.returnTo;
-  return { returnTo: value === '/inbox' || value === '/home' || (salesPreview && value === '/sales/leads') || guestLanding(value) ? value : undefined };
+  return { returnTo: value === '/inbox' || value === '/home' || value === '/sales/leads' || guestLanding(value) ? value : undefined };
 }
 function inboxSearch(raw: Record<string, unknown>): { cursor?: string; notice?: string } {
   const id = (value: unknown) => typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n ? value : undefined;
@@ -66,7 +65,7 @@ function LoginRoute() {
     if (auth.session.systemPreview) return <Replace to="/system/workspace" />;
     if (PreviewConsole && auth.session.previewAdminBindingId) return <Replace to="/preview" />;
     if (auth.session.role === 'guest' && guestLanding(returnTo)) return <Replace to={returnTo} />;
-    const sales = salesPreview && returnTo === '/sales/leads' && auth.session.role === 'sales';
+    const sales = returnTo === '/sales/leads' && auth.session.role === 'sales';
     return <Replace to={sales ? '/sales/leads' : returnTo === '/inbox' ? '/inbox' : '/home'} />;
   }
   return <Suspense fallback={<main className="standalone"><Loading>正在加载登录页…</Loading></main>}>
@@ -95,7 +94,7 @@ function ProtectedWorkspace({ area = 'business' }: { area?: 'business' | 'passwo
   if (auth.state === 'checking') return <main className="standalone"><Loading>正在核对登录身份…</Loading></main>;
   if (auth.state === 'unavailable') return <main className="standalone"><h1>暂时无法确认登录身份</h1><Failure error={auth.error} retry={() => void refreshSession('replace')} /><Link to="/login" search={{}}>返回登录</Link></main>;
   if (auth.state !== 'active' && auth.state !== 'verifying') {
-    const sales = salesPreview && (path === '/sales/leads' || (path.startsWith('/sales/leads/') && isSalesId(path.slice('/sales/leads/'.length))));
+    const sales = path === '/sales/leads' || (path.startsWith('/sales/leads/') && isSalesId(path.slice('/sales/leads/'.length)));
     if (guestLanding(path)) return <Replace to="/login" returnTo={path} />;
     if (workspacePreview && path.startsWith('/guest/orders/')) return <Replace to="/login" returnTo="/guest/orders" />;
     return <Replace to="/login" returnTo={sales ? '/sales/leads' : path === '/inbox' ? '/inbox' : '/home'} />;
@@ -152,7 +151,7 @@ const salesDetail = createRoute({ getParentRoute: () => salesLayout, path: 'sale
 
 function SalesBoundary() {
   const { session } = useWorkspace();
-  const available = salesPreview || session.systemPreview;
+  const available = salesPreview || workspaceAvailable(session);
   if (!available || session.role !== 'sales') return <section className="panel">
     <h1>{!available ? '当前环境未开放销售工作台' : '当前身份无法访问销售获客'}</h1>
     <p>你仍可返回当前身份的工作台。</p><Link to="/home">返回工作台</Link>

@@ -29,7 +29,7 @@ export async function loggedIn(page: Page, name: string, path: '/home' | '/inbox
   await expect(page).toHaveURL(url => url.pathname === path);
   await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
   const nav = page.getByRole('navigation', { name: '工作台导航' });
-  await expect(nav.getByRole('link', { name: '我的工作台', exact: true })).toBeVisible();
+  await expect(nav.locator('a[href="/home"]')).toBeVisible();
   await expect(nav.getByRole('link', { name: '消息通知', exact: true })).toBeVisible();
 }
 

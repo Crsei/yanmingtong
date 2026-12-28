@@ -13,13 +13,12 @@ test('login → home → real worker notification → persisted read → logout'
   await loggedIn(page, single.name, '/inbox');
   await expect(page.getByText('暂无消息', { exact: true })).toBeVisible();
   const resourceId = await deliverMaterial(page, current);
-  const ready = page.getByText('文件已就绪', { exact: true });
+  const ready = page.getByRole('row').filter({ hasText: '文件已就绪' });
   await expect(ready).toBeVisible({ timeout: 20_000 });
-  await page.getByRole('button', { name: '标为已读', exact: true }).click();
-  await expect(page.getByText('已读', { exact: true })).toBeVisible();
+  await ready.getByRole('button', { name: '标为已读', exact: true }).click();
+  await expect(ready.getByText('已读', { exact: true })).toBeVisible();
   await page.reload();
-  await expect(ready).toBeVisible();
-  await expect(page.getByText('已读', { exact: true })).toBeVisible();
+  await expect(ready.getByText('已读', { exact: true })).toBeVisible();
   const reply = await page.request.get('/api/v1/me/notifications');
   expect(reply.status()).toBe(200);
   const inbox: components['schemas']['NotificationPage'] = await reply.json();

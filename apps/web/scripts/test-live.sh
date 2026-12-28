@@ -135,16 +135,16 @@ else
       actor "${role^^}" E2EA "$role" "验收${names[$i]}" --major-code STUDY
     done
     actor OTHERACADEMIC E2EB academic 异部门验收教务 --major-code OTHER
+    # Both bundles exercise real business pages against this run's private tmpfs DB.
+    sql=(docker exec -i "$pg" psql -XqAt -v ON_ERROR_STOP=1 -U postgres)
+    "${sql[@]}" <"$web/e2e/portal-seed.sql"
     if [[ $mode == portal ]]; then
-      # All configuration below is applied only to this run's private tmpfs DB.
       actor REVIEWER E2EA finance 独立核验财务 --major-code STUDY
       actor PREVIEW E2EA guest 全局预览管理员
       # Separate initial credential for the password gate; never mutate a shared role's password.
       E2E_PILOT_ID="PILOT-$nonce"; E2E_PILOT_PASSWORD=$(openssl rand -hex 24)
       printf '%s\n' "$E2E_PILOT_PASSWORD" | "$scratch/account" provision --identifier "$E2E_PILOT_ID" --display-name 首次登录 --department PILOT --role sales >/dev/null
       actor_env+=(E2E_PILOT_ID E2E_PILOT_PASSWORD)
-      sql=(docker exec -i "$pg" psql -XqAt -v ON_ERROR_STOP=1 -U postgres)
-      "${sql[@]}" <"$web/e2e/portal-seed.sql"
       dept=$("${sql[@]}" -c "select id from departments where code='E2EA'")
       for origin in sales blogger; do
         node -e 'const [departmentId,origin]=process.argv.slice(1);

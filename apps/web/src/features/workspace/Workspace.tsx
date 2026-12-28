@@ -5,8 +5,7 @@ import { useWorkspace } from '../../lib/workspace';
 import { roleLabel } from '../../lib/roles';
 import { Failure, Loading } from '../../ui/Feedback';
 import { RecentNotices } from '../inbox/Inbox';
-import { salesPreview } from '../sales/availability';
-import { workspaceAvailable } from '../portal/availability';
+import { salesPreview, workspaceAvailable } from '../portal/availability';
 import styles from '../password/PasswordActions.module.css';
 import WorkIdentitySwitcher from './WorkIdentitySwitcher';
 
