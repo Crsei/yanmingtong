@@ -69,6 +69,16 @@ func TestB0LessonMonth(t *testing.T) {
 		t.Fatalf("custom category: %+v", draft.Issues)
 	}
 	assert(`SELECT count(*)=1 FROM edu_lesson_facts WHERE entry_category='定制作品指导' AND category='other' AND minutes=45 AND proof_file_id IS NULL AND attendance_file_id IS NULL`)
+	first := managerRoster(t, blank, map[int][][]string{5: {{"2026-10-18", "示例学生甲", "首次指导", "作品集", "09:00–10:30", "47", "1.25", "", "", "", "", "", "", "FIRST", "200"}}})
+	preview = post(first, "lessons", "", defaults, 200)
+	if preview.Digest == "" || len(preview.Rows) != 1 || !strings.Contains(preview.Rows[0].Summary, "1.25 课时") || !strings.Contains(preview.Rows[0].Summary, "09:00–10:30") {
+		t.Fatalf("independent clock, minutes and units: %+v", preview)
+	}
+	if post(first, "lessons", preview.Digest, defaults, 200).Created != 1 || post(first, "lessons", "", defaults, 200).Skipped != 1 {
+		t.Fatal("first lesson without recording did not import exactly once")
+	}
+	assert(`SELECT count(*)=1 FROM edu_recorded_lessons WHERE started_at='2026-10-18 09:00:00+08' AND ended_at='2026-10-18 10:30:00+08'
+ AND minutes=47 AND units=1.25 AND entry_fee=156.67 AND proof_url IS NULL AND proof_file_id IS NULL AND attendance_file_id IS NULL`)
 	// An identical display name must never silently link the wrong student's file.
 	admin.call(t, "POST", "/system/admin/student", map[string]any{"data": map[string]string{"department": "DEMO-D", "name": "示例学生甲", "code": "OTHER-01"}}, nil, 204)
 	ambiguous := post(book, "lessons", "", defaults, 200)

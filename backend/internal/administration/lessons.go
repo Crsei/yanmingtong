@@ -18,7 +18,7 @@ import (
 type lessonInput struct {
 	teaching.LessonInput
 	Department, StudentID, PlanID, TeacherID, DeliveryID string
-	HourlyRate, Fee                                      string
+	HourlyRate, Fee, Units                               string
 	source                                               *lessonImport
 }
 
@@ -28,6 +28,7 @@ type lessonCorrectionInput struct {
 }
 
 var entryAmount = regexp.MustCompile(`^[0-9]{1,10}(\.[0-9]{1,2})?$`)
+var entryUnits = regexp.MustCompile(`^[0-9]{1,4}(\.[0-9]{1,2})?$`)
 
 func (s *Service) lesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason string) error {
 	return saveLesson(ctx, tx, in, reason, "")
@@ -50,6 +51,9 @@ func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original
 	}
 	if in.HourlyRate != "" && (!entryAmount.MatchString(in.HourlyRate) || strings.Trim(in.HourlyRate, "0.") == "") || in.Fee != "" && !entryAmount.MatchString(in.Fee) {
 		return rejected("时薪须大于零，课时费不得为负，金额最多保留两位小数。")
+	}
+	if in.Units != "" && (!entryUnits.MatchString(in.Units) || strings.Trim(in.Units, "0.") == "") {
+		return rejected("实际课时须为正数，整数部分最多四位，小数最多两位。")
 	}
 	kind := category
 	if kind == "gpa" || kind == "design_software" {
@@ -104,7 +108,7 @@ func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original
 			return core.Fail(409, "lesson_locked", "原课次已更正或已进入费用申报，不可再次更正。已申报费用请走财务复核流程。")
 		}
 	}
-	lesson, err := in.Save(ctx, tx, teaching.LessonSource{DepartmentID: dept, StudentID: in.StudentID, TeacherID: teacher, DeliveryID: in.DeliveryID, HourlyRate: in.HourlyRate, Fee: in.Fee, Replaces: original})
+	lesson, err := in.Save(ctx, tx, teaching.LessonSource{DepartmentID: dept, StudentID: in.StudentID, TeacherID: teacher, DeliveryID: in.DeliveryID, HourlyRate: in.HourlyRate, Fee: in.Fee, Units: in.Units, Replaces: original})
 	if err != nil {
 		return err
 	}

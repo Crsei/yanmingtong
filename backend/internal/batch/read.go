@@ -424,7 +424,7 @@ func (w *workbookReader) data(s sheetSpec, line int, cells []xlsxCell) error {
 			w.issue(s.Name, line, col.name, msg)
 		}
 	}
-	if s.Book == entryBook && s.Name == "授课" && x.get("实际分钟") == "" && (x.get("实际课时") != "" || x.get("结束时间") != "") {
+	if s.Book == entryBook && s.Name == "授课" && (x.get("实际分钟") != "" || x.get("实际课时") != "" || x.get("结束时间") != "") {
 		if field, msg := lessonMinutes(x.V); msg != "" {
 			w.issue(s.Name, line, field, msg)
 		}

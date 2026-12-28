@@ -248,30 +248,32 @@ func lessonClocks(raw string, native bool) (string, string, string) {
 	return "", "", "请填写完整时间段，例如 21:00–22:10，结束时间须晚于开始时间。"
 }
 
-// An integer minute maps to just one displayed hundredth of an hour. Check the
-// forward conversion after inversion so e.g. 0.01 cannot turn into 1 minute.
+// The interval, actual minutes and reported units are separate facts. Only
+// derive missing minutes, preferring reported hours over the clock interval.
 func lessonMinutes(v map[string]string) (string, string) {
 	minutes, _ := strconv.Atoi(v["实际分钟"])
-	if end := v["结束时间"]; end != "" {
-		a, _ := time.Parse("15:04", v["开始时间"])
-		b, _ := time.Parse("15:04", end)
-		duration := int(b.Sub(a) / time.Minute)
-		if minutes != 0 && duration != minutes {
-			return "实际分钟", "实际分钟须与时间段一致。"
-		}
-		minutes = duration
-	}
 	if hours := v["实际课时"]; hours != "" {
 		whole, frac, _ := strings.Cut(hours, ".")
 		if len(frac) > 2 {
-			return "实际课时", "实际课时请按分钟换算后保留两位小数。"
+			return "实际课时", "实际课时最多保留两位小数。"
 		}
-		hundredths, _ := strconv.Atoi(whole + (frac + "00")[:2])
 		if minutes == 0 {
-			minutes = (hundredths*60 + 50) / 100
+			hundredths, _ := strconv.Atoi(whole + (frac + "00")[:2])
+			derived := (hundredths*60 + 50) / 100
+			if (derived*100+30)/60 == hundredths {
+				minutes = derived
+			}
 		}
-		if (minutes*100+30)/60 != hundredths {
-			return "实际课时", "实际课时不对应整分钟或与授课时长不一致。"
+	}
+	if end := v["结束时间"]; end != "" {
+		start := v["开始时间"]
+		if start == "" || start == end {
+			return "结束时间", "请填写开始时间，起止时间不能相同。"
+		}
+		if minutes == 0 {
+			a, _ := time.Parse("15:04", start)
+			b, _ := time.Parse("15:04", end)
+			minutes = (int(b.Sub(a)/time.Minute) + 1440) % 1440
 		}
 	}
 	if minutes < 1 || minutes > 1440 {

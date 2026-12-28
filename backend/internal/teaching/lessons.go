@@ -39,6 +39,7 @@ func pricingCategory(label string) string {
 type LessonInput struct {
 	OccurredOn       string `json:"occurredOn"`
 	StartedAt        string `json:"startedAt,omitempty"`
+	EndedAt          string `json:"endedAt,omitempty"`
 	Minutes          int    `json:"minutes"`
 	Category         string `json:"category"`
 	Content          string `json:"content"`
@@ -74,10 +75,16 @@ func (in *LessonInput) Prepare() (string, error) {
 	}
 	in.Content, in.ServiceProgress = strings.TrimSpace(in.Content), strings.TrimSpace(in.ServiceProgress)
 	in.ProofURL, in.Remark = strings.TrimSpace(in.ProofURL), strings.TrimSpace(in.Remark)
-	if in.StartedAt != "" {
+	if in.StartedAt != "" || in.EndedAt != "" {
 		start, err := time.Parse(time.RFC3339, in.StartedAt)
 		if err != nil || start.Format(time.DateOnly) != in.OccurredOn || start.Second() != 0 || start.Nanosecond() != 0 {
 			return "", core.Fail(422, "invalid_input", "开始时间应是授课当日的整分钟，且包含当地时区。")
+		}
+		if in.EndedAt != "" {
+			end, err := time.Parse(time.RFC3339, in.EndedAt)
+			if err != nil || end.Second() != 0 || end.Nanosecond() != 0 || !end.After(start) || end.Sub(start) > 24*time.Hour {
+				return "", core.Fail(422, "invalid_input", "结束时间须为晚于开始时间的整分钟，时间段不超过 24 小时。")
+			}
 		}
 	}
 	if in.Content == "" || utf8.RuneCountInString(in.Content) > 2048 || utf8.RuneCountInString(in.ServiceProgress) > 2048 || utf8.RuneCountInString(in.Remark) > 512 {
@@ -141,7 +148,7 @@ func RecordTeachingLesson(ctx context.Context, store *domain.Store, a core.Actor
 // administrator supplies original evidence amounts, never a payroll approval.
 type LessonSource struct {
 	DepartmentID, StudentID, DeliveryID, TeacherID, TeacherBinding string
-	HourlyRate, Fee, Replaces                                      string
+	HourlyRate, Fee, Units, Replaces                               string
 	Quote                                                          *finance.LessonQuote
 }
 
@@ -227,9 +234,10 @@ func (in LessonInput) Save(ctx context.Context, tx pgx.Tx, s LessonSource) (stri
 	)
 	INSERT INTO edu_lesson_facts(delivery_id,student_id,teacher_id,occurred_on,started_at,ended_at,minutes,units,category,progress_id,
 		proof_file_id,proof_url,attendance_file_id,entry_hourly_rate,entry_fee,entry_category,entry_binding_id,recorded_by_teacher,teacher_quote,teacher_note)
-	SELECT $1,$2,$3,$4,started,started+minutes*interval '1 minute',minutes,coalesce((quote->>'units')::numeric,trunc(minutes::numeric/60,8)),$7,progress.id,
+	SELECT $1,$2,$3,$4,started,coalesce(nullif($20,'')::timestamptz,started+minutes*interval '1 minute'),minutes,
+		coalesce((quote->>'units')::numeric,nullif($21,'')::numeric,trunc(minutes::numeric/60,8)),$7,progress.id,
 		nullif($11,'')::uuid,nullif($12,''),nullif($13,'')::uuid,rate,coalesce(fee,round(rate*minutes/60,2)),$16,nullif(current_setting('ymt.system_binding',true),'')::uuid,
-		nullif($17,'')::uuid,quote,nullif($19,'') FROM input CROSS JOIN progress RETURNING id::text`, s.DeliveryID, s.StudentID, s.TeacherID, in.OccurredOn, in.StartedAt, in.Minutes, pricingCategory(in.Category), in.Percent, in.Content, in.ServiceProgress, in.ProofFileID, in.ProofURL, in.AttendanceFileID, s.HourlyRate, s.Fee, in.Category, s.TeacherBinding, s.Quote, in.Remark).Scan(&lesson)
+		nullif($17,'')::uuid,quote,nullif($19,'') FROM input CROSS JOIN progress RETURNING id::text`, s.DeliveryID, s.StudentID, s.TeacherID, in.OccurredOn, in.StartedAt, in.Minutes, pricingCategory(in.Category), in.Percent, in.Content, in.ServiceProgress, in.ProofFileID, in.ProofURL, in.AttendanceFileID, s.HourlyRate, s.Fee, in.Category, s.TeacherBinding, s.Quote, in.Remark, in.EndedAt, s.Units).Scan(&lesson)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", core.Fail(422, "invalid_input", "课时费与时薪按实际分钟折算的金额不符，请核对或只填原始课时费。")
 	}

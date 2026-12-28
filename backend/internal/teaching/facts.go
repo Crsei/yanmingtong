@@ -131,7 +131,7 @@ func ImportLesson(ctx context.Context, s *domain.Store, a core.Actor, id string,
 		default:
 			return Receipt{}, domain.Invalid("category")
 		}
-		if in.ProofFileID == "" && in.ProofURL == "" || in.ProofURL != "" && !validURL(in.ProofURL) {
+		if in.ProofURL != "" && !validURL(in.ProofURL) {
 			return Receipt{}, domain.Invalid("proof")
 		}
 		sid, e := lockTask(ctx, tx, a, id, "")

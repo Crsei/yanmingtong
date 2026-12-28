@@ -319,6 +319,14 @@ func TestB0SystemEntry(t *testing.T) {
 			second.call(t, "POST", path+"/lessons", input, nil, 422)
 			delete(input, key)
 		}
+		input["endedAt"] = "2026-11-04T18:30:00+08:00"
+		second.call(t, "POST", path+"/lessons", input, nil, 422)
+		input["startedAt"] = "2026-11-04T19:00:00+08:00"
+		second.call(t, "POST", path+"/lessons", input, nil, 422)
+		input["endedAt"] = "2026-11-05T20:00:00+08:00"
+		second.call(t, "POST", path+"/lessons", input, nil, 422)
+		delete(input, "startedAt")
+		delete(input, "endedAt")
 		stored := decodeB1[teaching.Receipt](t, second.call(t, "POST", path+"/lessons", input, nil, 201))
 		v := decodeB1[teaching.Task](t, second.call(t, "GET", path, nil, nil, 200))
 		var found bool

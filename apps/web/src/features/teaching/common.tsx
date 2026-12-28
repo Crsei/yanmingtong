@@ -39,18 +39,29 @@ function localInstant(day: string, time: string, nextDay = false) {
   if (date.getHours() === hour && date.getMinutes() === minute) return date;
 }
 
-// Use only the last edited duration or end time as input, never two conflicting values.
-export function useLessonTime(day: string, initialStart: string | (() => string) = '', initialMinutes = '') {
-  const [start, setStart] = useState(initialStart);
-  const [input, setInput] = useState({ duration: initialMinutes, end: '' });
+// Only derive a missing value. Editing either field must not discard the other.
+interface LessonTimeOptions {
+  initialStart?: () => string;
+  initialEnd?: () => string;
+  initialMinutes?: string;
+  units?: string;
+}
+
+export function useLessonTime(day: string, options: LessonTimeOptions = {}) {
+  const [start, setStart] = useState(options.initialStart ?? '');
+  const [end, setEnd] = useState(options.initialEnd ?? '');
+  const [duration, setDuration] = useState(options.initialMinutes ?? '');
   const from = localInstant(day, start);
-  const to = localInstant(day, input.end, input.end < start);
-  const value = input.end ? from && to ? (to.getTime() - from.getTime()) / 60_000 : 0 : Number(input.duration);
+  const to = localInstant(day, end, end < start);
+  const elapsed = from && to ? (to.getTime() - from.getTime()) / 60_000 : 0;
+  const hours = Number(options.units || 0);
+  const converted = Math.round(hours * 60);
+  const value = duration ? Number(duration) : hours && Number((converted / 60).toFixed(2)) === hours ? converted : elapsed;
   const minutes = Number.isInteger(value) && value > 0 && value <= 1440 ? value : 0;
-  const error = input.end && !start ? '填写结束时间时，请同时填写开始时间。'
+  const error = end && !start ? '填写结束时间时，请同时填写开始时间。'
     : day && start && !from ? '请填写有效的本地开始时间。'
-      : day && input.end && !minutes ? '请核对结束时间，实际时长须为 1–1440 分钟。' : '';
-  const until = from && minutes ? new Date(from.getTime() + minutes * 60_000) : undefined;
+      : day && end && (elapsed <= 0 || elapsed > 1440) ? '请核对起止时间，时间段须大于零且不超过 24 小时。' : '';
+  const until = to ?? (from && minutes ? new Date(from.getTime() + minutes * 60_000) : undefined);
   let startedAt: string | undefined;
   if (from) {
     const offset = -from.getTimezoneOffset();
@@ -58,18 +69,19 @@ export function useLessonTime(day: string, initialStart: string | (() => string)
     startedAt = `${day}T${start.slice(0, 5)}:00${zone}`;
   }
   return {
-    start, setStart, setInput, error, minutes,
-    duration: input.end ? String(minutes || '') : input.duration,
-    end: input.end || (until ? `${pad(until.getHours())}:${pad(until.getMinutes())}` : ''),
-    startedAt,
-    summary: until ? `结束时间 ${localTime.format(until)} · ${timeZone}` : '',
+    start, setStart, setEnd, setDuration, error, minutes,
+    duration: duration || String(minutes || ''),
+    end: end || (until ? `${pad(until.getHours())}:${pad(until.getMinutes())}` : ''),
+    startedAt, endedAt: to?.toISOString(),
+    summary: from && until && !error ? `结束时间 ${localTime.format(until)} · ${timeZone}` : '',
   };
 }
 
 interface LessonClockFields {
   start: string; end: string; duration: string;
   setStart: (start: string) => void;
-  setInput: (input: { duration: string; end: string }) => void;
+  setEnd: (end: string) => void;
+  setDuration: (duration: string) => void;
 }
 
 export function LessonTimeFields({ timing, label, className }: {
@@ -77,8 +89,8 @@ export function LessonTimeFields({ timing, label, className }: {
 }) {
   return <>
     <label className={className}>开始时间（选填）<input name="startedAt" type="time" step="60" value={timing.start} onChange={e => timing.setStart(e.target.value)} /></label>
-    <label className={className}>结束时间（选填）<input type="time" step="60" value={timing.end} onChange={e => timing.setInput({ end: e.target.value, duration: '' })} /></label>
-    <label className={className}>{label}<input name="minutes" type="number" required min="1" max="1440" step="1" inputMode="numeric" placeholder="1 至 1440" value={timing.duration} onChange={e => timing.setInput({ duration: e.target.value, end: '' })} /></label>
+    <label className={className}>结束时间（选填）<input type="time" step="60" value={timing.end} onChange={e => timing.setEnd(e.target.value)} /></label>
+    <label className={className}>{label}<input name="minutes" type="number" required min="1" max="1440" step="1" inputMode="numeric" placeholder="1 至 1440" value={timing.duration} onChange={e => timing.setDuration(e.target.value)} /></label>
   </>;
 }
 

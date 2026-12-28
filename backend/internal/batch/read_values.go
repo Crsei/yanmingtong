@@ -324,9 +324,6 @@ func (w *workbookReader) conditions(x *row) {
 		verified := get("原状态") == "已核验" || get("原状态") == "结算中" || get("原状态") == "已结算"
 		when(verified, "核验金额", "核验日期", "核验人身份号", "独立核验凭证")
 	case "授课记录":
-		if get("授课证明路径") == "" && get("录屏网址") == "" {
-			issue("授课证明路径", "授课证明和录屏网址至少填写一项")
-		}
 		if get("开始时间") != "" && (!strings.HasPrefix(get("开始时间"), get("授课日期")) || !x.instant("结束时间").After(x.instant("开始时间"))) {
 			issue("结束时间", "授课日期须为当地开始日，结束时间须晚于开始时间")
 		}

@@ -11,7 +11,7 @@ const deliveryJSON = `jsonb_strip_nulls(jsonb_build_object('id',d.id,'kind',d.ki
 const teacherDeliveryJSON = `(` + deliveryJSON + ` || jsonb_build_object('studentId',d.student_id,'studentName',s.customer_name,'classType',coalesce(p.class_type,'')))`
 const progressJSON = `jsonb_build_object('id',f.id,'teacherId',f.teacher_id,'percent',f.percent,'description',f.description,'serviceProgress',f.service_progress,'createdAt',f.created_at)`
 const lessonJSON = `jsonb_strip_nulls(jsonb_build_object('id',l.id,'teacherId',l.teacher_id,'progressId',l.progress_id,'occurredOn',l.occurred_on,'startedAt',l.started_at,'endedAt',l.ended_at,'minutes',l.minutes,
- 'units',CASE WHEN l.entry_binding_id IS NULL THEN l.units::text ELSE round(l.minutes::numeric/60,2)::text END,
+ 'units',CASE WHEN l.entry_binding_id IS NULL THEN l.units::text ELSE round(l.units,2)::text END,
  'category',l.category,'entryCategory',l.entry_category,'adminEntered',l.entry_binding_id IS NOT NULL,'proofFileId',l.proof_file_id,'proofUrl',l.proof_url,
  'quote',CASE WHEN l.recorded_by_teacher=$2 THEN l.teacher_quote END,'remark',CASE WHEN l.recorded_by_teacher=$2 THEN l.teacher_note END,
  'attendanceFileId',CASE WHEN l.recorded_by_teacher=$2 THEN l.attendance_file_id END))`

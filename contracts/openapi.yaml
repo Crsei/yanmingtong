@@ -4123,6 +4123,7 @@ components:
       properties:
         occurredOn: { type: string, format: date }
         startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time, description: 可与实际分钟独立登记；须同时提供开始时间，时间段大于零且不超过 24 小时。 }
         minutes: { type: integer, minimum: 1, maximum: 1440 }
         category: { type: string, minLength: 1, maxLength: 32, description: 课程类别可自定义，原文保留；未单独配置的类别按其他核价。 }
         content: { type: string, minLength: 1, maxLength: 2048 }

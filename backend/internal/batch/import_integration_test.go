@@ -182,6 +182,9 @@ func TestBatchImport(t *testing.T) {
 	if got := delta("06", 2, "P3|T1|JS|2026-06-16 15:30|70|检查|新进度"); got.Digest == "" || got.Created != 1 {
 		t.Fatalf("prior reference: %+v", got)
 	}
+	if got := delta("06", 3, "K2|T1|P1|JS|2026-06-16|2026-06-16 14:30|2026-06-16 15:30|0.75|作品集|||首次指导"); got.Digest == "" || got.Created != 1 {
+		t.Fatalf("lesson without recording or attachment: %+v", got)
+	}
 	t.Run("Corrections", func(t *testing.T) {
 		exerciseCorrections(t, service, saved.BatchID, inputs, options)
 	})

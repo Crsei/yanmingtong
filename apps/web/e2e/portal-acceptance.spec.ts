@@ -248,7 +248,7 @@ test('@portal 教师任务筛选、局部失败恢复、历史空态及窄屏授
   await fitsViewport(main);
 });
 
-test('@portal 教师在本人已指派任务下登记自定义类别，不填时间段、链接和截图', async ({ page }) => {
+test('@portal 教师跨日授课按实际分钟登记自定义类别，不填链接和截图', async ({ page }) => {
   const { deliveryId } = await signedDelivery(page, 'paper');
   await loginPortal(page, 'teacher');
   await page.goto(`/teaching/tasks/${deliveryId}`);
@@ -259,7 +259,11 @@ test('@portal 教师在本人已指派任务下登记自定义类别，不填时
   const day = new Date().toISOString().slice(0, 10);
   await lesson.getByLabel('授课日期').fill(day);
   await lesson.getByLabel('课程内容').fill('讨论文献引用规范');
+  await lesson.getByLabel('开始时间').fill('23:30');
+  await lesson.getByLabel('结束时间').fill('00:30');
+  await expect(lesson.getByLabel('实际分钟')).toHaveValue('60');
   await lesson.getByLabel('实际分钟').fill('45');
+  await expect(lesson.getByLabel('结束时间')).toHaveValue('00:30');
   const submit = lesson.getByRole('button', { name: '登记授课记录' });
   await lesson.getByLabel('课程类别').selectOption('工资');
   await expect(lesson.getByRole('alert')).toContainText('非课时记录');
@@ -286,12 +290,17 @@ test('@portal 教师在本人已指派任务下登记自定义类别，不填时
     page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === `/api/v1/teaching/tasks/${deliveryId}/lessons`),
     result<'B3Receipt'>(page, 'POST', `/teaching/tasks/${deliveryId}/lessons`, 201, () => submit.click()),
   ]);
-  expect(request.postDataJSON()).toEqual({ occurredOn: day, minutes: 45, category, content: '讨论文献引用规范' });
+  const { startedAt, endedAt, ...other } = request.postDataJSON();
+  expect(Date.parse(endedAt) - Date.parse(startedAt)).toBe(60 * 60_000);
+  expect(other).toEqual({ occurredOn: day, minutes: 45, category, content: '讨论文献引用规范' });
   await expect(lesson).toHaveCount(0);
   await page.reload();
   const history = page.getByRole('table', { name: '授课记录', exact: true });
   const row = history.getByRole('row').filter({ hasText: category });
   await expect(row).toContainText('讨论文献引用规范');
+  await row.getByText('详情', { exact: true }).click();
+  await expect(row).toContainText('结束时间');
+  await expect(row).toContainText('45 分钟');
   await expect(row).toContainText('0.75 课时');
   await expect(row).toContainText('未提供');
 });

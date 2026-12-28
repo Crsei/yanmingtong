@@ -20,7 +20,7 @@ function LessonHistory({ task }: { task: Schema['B3Task'] }) {
       const quote = l.teacherId === session.userId ? l.quote : undefined;
       return <tr key={l.id}>
         <td><time dateTime={l.occurredOn} title={l.occurredOn}>{l.occurredOn.slice(5)}</time>
-          <details><summary>详情</summary><Facts rows={[[ '记录编号', l.id ], [ '授课日期', l.occurredOn ], [ '课程类别', category ], [ '登记来源', source ], [ '开始时间', l.startedAt ?? '未登记' ]]} /></details>
+          <details><summary>详情</summary><Facts rows={[[ '记录编号', l.id ], [ '授课日期', l.occurredOn ], [ '课程类别', category ], [ '登记来源', source ], [ '开始时间', l.startedAt ?? '未登记' ], [ '结束时间', l.endedAt ?? '未登记' ]]} /></details>
         </td>
         <td>{lessonUnits(l.units)} 课时<small>{l.minutes} 分钟</small></td>
         <td><span>{linked?.description || linked?.serviceProgress || '未记录课程内容'}</span><small>{category} · {source}</small>

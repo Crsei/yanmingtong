@@ -299,7 +299,7 @@ export default function ManagerImport({ request: adminRequest, csrfToken, depart
             <datalist id={namesId}>{people.data?.map(employee => <option key={employee.id} value={employee.identifier || employee.name}>{employee.name}</option>)}</datalist>
           </div>
           {(units.isError || people.isError) && <p role="alert">{explain(units.error ?? people.error)} <button type="button" className="text-action" onClick={() => void (units.isError ? units : people).refetch()}>重新加载选项</button></p>}
-          <p className={styles.note}>时间段、录屏及参会截图均选填。填分钟、实际课时或完整时间段可登记授课；无时长时填月份和金额，单独计为非课时记录。</p>
+          <p className={styles.note}>时间段、实际分钟和实际课时可不同。优先用实填分钟，未填时先按课时换算，再按时段计算。录屏、网盘链接及参会截图均选填。无时长时填月份和金额，单独计为非课时记录。</p>
           <p className={styles.note}>新版表 I 列可填链接或贴授课凭证，J 列贴参会截图。每格一张 PNG 或 JPEG，浮动图片按左上角定位。含贴图最多 200 件，单件 ≤ 10 MiB。</p>
       </div>}
       <div className={styles.pickers}>

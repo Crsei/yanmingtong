@@ -3321,6 +3321,11 @@ export interface components {
             occurredOn: string;
             /** Format: date-time */
             startedAt?: string;
+            /**
+             * Format: date-time
+             * @description 可与实际分钟独立登记；须同时提供开始时间，时间段大于零且不超过 24 小时。
+             */
+            endedAt?: string;
             minutes: number;
             /** @description 课程类别可自定义，原文保留；未单独配置的类别按其他核价。 */
             category: string;

@@ -157,12 +157,14 @@ function cents(text: string) {
   return BigInt(whole + decimal.padEnd(2, '0'));
 }
 
-function clockOf(lesson?: Lesson) {
-  if (!lesson?.startedAt) return '';
+function clockOf(lesson: Lesson | undefined, field: 'startedAt' | 'endedAt') {
+  if (!lesson?.startedAt || !lesson[field]) return '';
   const start = new Date(lesson.startedAt);
   const pad = (n: number) => String(n).padStart(2, '0');
   if (`${start.getFullYear()}-${pad(start.getMonth()+1)}-${pad(start.getDate())}` !== lesson.occurredOn) return '';
-  return `${pad(start.getHours())}:${pad(start.getMinutes())}`;
+  const time = new Date(lesson[field]);
+  if (field === 'endedAt' && time.getTime() - start.getTime() === 86400000) return '';
+  return `${pad(time.getHours())}:${pad(time.getMinutes())}`;
 }
 
 function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliveryId, setDelivery, form, original }: {
@@ -171,7 +173,11 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
 }) {
   const [category, setCategory] = useState(original?.category ?? '');
   const [date, setDate] = useState(original?.occurredOn ?? '');
-  const timing = useLessonTime(date, () => clockOf(original), original ? String(original.minutes) : '');
+  const [units, setUnits] = useState(original && original.units !== (original.minutes / 60).toFixed(2) ? original.units : '');
+  const timing = useLessonTime(date, {
+    initialStart: () => clockOf(original, 'startedAt'), initialEnd: () => clockOf(original, 'endedAt'),
+    initialMinutes: original?.minutes.toString(), units,
+  });
   const [percent, setPercent] = useState('');
   const [rate, setRate] = useState(original?.hourlyRate ?? '');
   const [fee, setFee] = useState(original?.hourlyRate ? '' : original?.fee ?? '');
@@ -200,7 +206,7 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
   const invalidUrl = !!url.trim() && !safeUrl(url.trim());
   const blocked = !categoryKind || !qualified || waiting || !!timing.error || invalidUrl || !!priceError;
   return <EntryForm form={form} disabled={blocked} extra={{
-    category, minutes, startedAt: timing.startedAt, percent: percent === '' ? undefined : Number(percent), proofFileId, attendanceFileId,
+    category, minutes, startedAt: timing.startedAt, endedAt: timing.endedAt, percent: percent === '' ? undefined : Number(percent), proofFileId, attendanceFileId,
   }}>
     {original ? <p className={styles.warning}>仅更正这次课，教师和任务不变。原附件和截图保留在原记录中，新课次可按需重新上传。提交后新记录替代原课次参与统计与申报。</p>
       : <p className={`${styles.note} ${styles.wide}`}>只有月份和金额、没有授课时长的咨询、工资或报销等，请在「非课时记录」登记，不要补造时长。</p>}
@@ -223,13 +229,14 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
     <label>学生可见进度<textarea name="serviceProgress" rows={2} maxLength={2048} defaultValue={original && original.content !== original.serviceProgress ? original.serviceProgress : ''} placeholder="请勿包含内部说明" /></label>
     <label>完成百分比（%）<input type="number" min="0" max="100" step="1" value={percent} onChange={e => setPercent(e.target.value)} placeholder="留空沿用原进度" /></label>
     <p className={`${styles.note} ${styles.wide}`}>未填学生可见进度时，授课内容将同步给学生，请勿填写内部资料。百分比留空将沿用任务最新进度，新任务从 0% 开始。</p>
-    <p className={`${styles.note} ${styles.wide}`}>时间段可留空，直接填授课时长。填写起止时间可自动计算分钟，结束早于开始按次日计算。</p>
+    <p className={`${styles.note} ${styles.wide}`}>时间段选填，结束早于开始按次日计算。实际分钟可另填，留空时先按课时换算，再按时段计算。时薪按实际分钟折算。</p>
     <div className={styles.times}>
       <label>授课日期<input type="date" name="occurredOn" required value={date} onChange={e => setDate(e.target.value)} /></label>
       <LessonTimeFields timing={timing} label="授课时长（分钟）" />
     </div>
+    <label>实际课时（选填）<input name="units" type="number" min="0.01" max="9999.99" step="0.01" value={units} onChange={e => setUnits(e.target.value)} placeholder="留空按每 60 分钟折算" /></label>
     <p className={styles.summary} aria-live="polite">
-      {minutes ? <strong>{(minutes / 60).toFixed(2)} 课时</strong> : '每 60 分钟计 1 课时'}
+      {units || minutes ? <strong>{Number(units || minutes / 60).toFixed(2)} 课时</strong> : '每 60 分钟计 1 课时'}
       {timing.summary && ` · ${timing.summary}`}
     </p>
     {timing.error && <p role="alert" className={styles.warning}>{timing.error}</p>}

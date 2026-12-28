@@ -94,6 +94,23 @@ func TestLessonSheetHeaderPositionsAndScope(t *testing.T) {
 	}
 }
 
+func TestLessonSheetIndependentTimes(t *testing.T) {
+	header := workbookRow(1, strings.Split(shortLessonHeader, "|")...)
+	data := header + workbookRow(2, "2026-10-10", "甲", "写作", "论文", "19:30-20:30", "45", "1.25") +
+		workbookRow(3, "2026-10-11", "甲", "答疑", "论文", "19:30-20:30", "", "1.05") +
+		workbookRow(4, "2026-10-12", "甲", "复习", "论文", "19:30-20:30", "50")
+	rows, issues := ReadEntries(lessonWorkbook(t, true, data, ""), "lessons")
+	if len(issues) != 0 || len(rows) != 3 {
+		t.Fatalf("independent timings: %v %v", rows, issues)
+	}
+	for i, want := range [][2]string{{"45", "1.25"}, {"63", "1.05"}, {"50", ""}} {
+		v := rows[i].Fields
+		if v["实际分钟"] != want[0] || v["开始时间"] != "19:30" || v["结束时间"] != "20:30" || v["实际课时"] != want[1] {
+			t.Fatalf("changed recording: %v", v)
+		}
+	}
+}
+
 func TestLessonSheetRejectsAmbiguousInput(t *testing.T) {
 	header := workbookRow(1, strings.Split(shortLessonHeader, "|")...)
 	full := workbookRow(1, strings.Split(fullLessonHeader, "|")...)
@@ -116,8 +133,8 @@ func TestLessonSheetRejectsAmbiguousInput(t *testing.T) {
 		{"missing student", header + workbookRow(2, "2026-02-02", "", "答疑", "专利", "", "60"), ""},
 		{"category control", header + workbookRow(2, "2026-02-02", "甲", "答疑", "专\n利", "", "60"), ""},
 		{"category too long", header + workbookRow(2, "2026-02-02", "甲", "答疑", strings.Repeat("新", 33), "", "60"), ""},
-		{"inconsistent minutes", header + row("19:30-20:30", "45"), ""},
-		{"inconsistent hours", header + row("19:30-20:30", "", "1.05"), ""},
+		{"excessive actual minutes", header + row("19:30-20:30", "1441"), ""},
+		{"zero hours", header + row("19:30-20:30", "45", "0"), ""},
 		{"unrepresentable hours", header + row("", "", "0.01"), ""},
 		{"bad interval", header + row("20:30-19:30", "", "", "50"), ""},
 		{"start only", header + row("<v>0.5</v>", "", "", "50"), ""},

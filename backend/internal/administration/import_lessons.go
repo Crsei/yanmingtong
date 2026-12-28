@@ -107,19 +107,6 @@ func (r *importRun) checkRows(rows []batch.EntryRow) []batch.Issue {
 		} else if v["类别"] == "工资" || v["类别"] == "报销" || v["类别"] == "奖金" {
 			issue("类别", "工资、报销和奖金请留空时间段、分钟和课时，只填原金额。")
 		}
-		if hours := v["实际课时"]; hours != "" {
-			hundredths := (minutes*100 + 30) / 60
-			want := fmt.Sprintf("%d.%02d", hundredths/100, hundredths%100)
-			if hours != strings.TrimRight(strings.TrimRight(want, "0"), ".") {
-				issue("实际课时", "按实际分钟应为 "+want+" 小时，也可留空。")
-			}
-		}
-		if end := v["结束时间"]; end != "" {
-			start, err := time.Parse("15:04", v["开始时间"])
-			if err != nil || start.Add(time.Duration(minutes)*time.Minute).Format("15:04") != end {
-				issue("结束时间", "请同时填写开始时间，起止时间须与实际分钟一致。")
-			}
-		}
 		for _, field := range []string{attendanceName, proofName} {
 			name := v[field]
 			if name == "" {
@@ -252,6 +239,12 @@ func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
 	source := &lessonImport{reference: strings.ToLower(v["课次编号"]), digest: lessonFingerprint(v, [32]byte{}, proof)}
 	v["老师登录标识"] = spelling
 	summary := fmt.Sprintf("%s · %s · %s · %s（%s） · %s · %s · %s 分钟", v["课次编号"], v["部门编码"], v["日期"], e.name, v["学号"], v["老师登录标识"], v["类别"], v["实际分钟"])
+	if v["结束时间"] != "" {
+		summary += " · " + v["开始时间"] + "–" + v["结束时间"]
+	}
+	if v["实际课时"] != "" {
+		summary += " · " + v["实际课时"] + " 课时"
+	}
 	if v["课时费（元）"] != "" {
 		summary += " · ¥" + v["课时费（元）"]
 	}
@@ -311,9 +304,18 @@ func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
 	}
 	minutes, _ := strconv.Atoi(v["实际分钟"])
 	in := lessonInput{Department: v["部门编码"], StudentID: e.student, PlanID: e.plan, TeacherID: teacher, source: source,
-		HourlyRate: v["时薪（元）"], Fee: v["课时费（元）"], LessonInput: teaching.LessonInput{OccurredOn: v["日期"], Minutes: minutes, Category: v["类别"], Content: v["内容"], ProofURL: v["录屏或网盘链接"]}}
-	if v["开始时间"] != "" {
-		in.StartedAt = in.OccurredOn + "T" + v["开始时间"] + ":00+08:00"
+		HourlyRate: v["时薪（元）"], Fee: v["课时费（元）"], Units: v["实际课时"],
+		LessonInput: teaching.LessonInput{OccurredOn: v["日期"], Minutes: minutes, Category: v["类别"], Content: v["内容"], ProofURL: v["录屏或网盘链接"]}}
+	if start := v["开始时间"]; start != "" {
+		in.StartedAt = in.OccurredOn + "T" + start + ":00+08:00"
+		if end := v["结束时间"]; end != "" {
+			day := in.OccurredOn
+			if end < start {
+				date, _ := time.Parse(time.DateOnly, day)
+				day = date.AddDate(0, 0, 1).Format(time.DateOnly)
+			}
+			in.EndedAt = day + "T" + end + ":00+08:00"
+		}
 	}
 	if supplied {
 		in.AttendanceFileID, err = r.attachLesson(e, attendanceName, screenshot)

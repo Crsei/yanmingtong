@@ -30,7 +30,7 @@ function LessonFields({ delivery, action, done }: { delivery: Schema['B3Delivery
   const [proofPending, setProofPending] = useState(false);
   const [attendancePending, setAttendancePending] = useState(false);
   const [warning, setWarning] = useState('');
-  const { minutes, startedAt } = timing;
+  const { minutes, startedAt, endedAt } = timing;
   const nonHourly = nonHourlyOnly.includes(category);
   const validQuote = !!occurredOn && !!category && !nonHourly && !!minutes && !timing.error;
   const quoteCategory = category && !lessonCategories.includes(category) ? '其他' : category;
@@ -57,7 +57,7 @@ function LessonFields({ delivery, action, done }: { delivery: Schema['B3Delivery
     if (proofUrl && !safeUrl(proofUrl)) { setWarning('请填写不含用户名和密码的可信 HTTP(S) 录屏或网盘链接。'); return; }
     const body: Schema['B3LessonInput'] = {
       occurredOn, minutes, category, content, ...(attendance && { attendanceFileId: attendance.id }),
-      ...(startedAt && { startedAt }), ...(proof && { proofFileId: proof.id }), ...(proofUrl && { proofUrl }),
+      ...(startedAt && { startedAt }), ...(endedAt && { endedAt }), ...(proof && { proofFileId: proof.id }), ...(proofUrl && { proofUrl }),
       ...(remark && { remark }), ...(serviceProgress && { serviceProgress }), ...(percent !== '' && { percent: Number(percent) }),
     };
     void action.run(async () => {
@@ -72,7 +72,7 @@ function LessonFields({ delivery, action, done }: { delivery: Schema['B3Delivery
       <LessonCategory value={category} onChange={setCategory} />
       {nonHourly && <p className="error-panel teacher-field-wide" role="alert">「{category}」不计课时，请改用页面的「非课时记录」登记。</p>}
       <label className="biz-field teacher-field-wide">课程内容<textarea name="content" required maxLength={2048} placeholder="填写本次实际指导内容" /></label>
-      <p className="biz-note teacher-field-wide">时间段可留空，直接填实际分钟。填写起止时间可自动计算分钟，结束早于开始按次日计算。</p>
+      <p className="biz-note teacher-field-wide">时间段选填，结束早于开始按次日计算。实际分钟留空时按时段计算，也可另填，核价以实际分钟为准。</p>
       <LessonTimeFields timing={timing} label="实际分钟" className="biz-field" />
       {timing.summary && <p className="biz-note" aria-live="polite">{timing.summary}</p>}
       {timing.error && <p className="error-panel teacher-field-wide" role="alert">{timing.error}</p>}
