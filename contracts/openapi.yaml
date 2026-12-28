@@ -231,7 +231,7 @@ paths:
                 digest: { type: string, minLength: 1, maxLength: 200, description: 预检时省略，确认时必填 }
       responses:
         '200':
-          description: 预检结果、可定位的问题或实际导入回执。存在问题时整批不写入。
+          description: 预检列出可忽略字段和跳过的行。有 digest 时可确认导入其余记录；成功回执含 batchId 和原问题。文件结构、权限或确认内容变化仍阻止写入。
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SystemImportResult' }
@@ -276,7 +276,7 @@ paths:
       description: 经办人取自当前会话。data 按操作严格校验。实际登录的部门负责人只能办理本部门业务；跨部门授权、全局商品和财务岗位授权由超级管理员办理。不会代签合同或自动支付课时费。
       security: *writeAuth
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection, lessonAttendance, financeAccess, offer], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection, lessonAttendance, lessonDuration, financeAccess, offer], x-go-type: string } }
       requestBody:
         required: true
         content:

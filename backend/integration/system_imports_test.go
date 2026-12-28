@@ -153,8 +153,13 @@ func TestB0SystemImportPictures(t *testing.T) {
 		t.Fatal("no first lesson preview")
 	}
 	conflict := uploadImport(t, b, "表.xlsx", book, map[string][]byte{photoName: external["02.png"]}, "all", "", 200)
-	if len(conflict.Issues) != 1 || conflict.Issues[0].Row != 5 || conflict.Digest != "" {
-		t.Fatal("a second file must not replace embedded evidence")
+	if len(conflict.Issues) == 0 || conflict.Issues[0].Row != 5 || conflict.Digest == "" || conflict.Created != preview.Created || conflict.PendingAttendance != 4 {
+		t.Fatal("conflicting attendance screenshot should be omitted without blocking the roster")
+	}
+	for _, row := range conflict.Rows {
+		if row.Sheet == "授课" && row.Row == 5 && (len(row.Attachments) != 1 || row.Attachments[0].Kind != "proof" || !row.Attachments[0].Embedded) {
+			t.Fatal("only the unambiguous embedded lesson proof should remain")
+		}
 	}
 	zipPlan := submit("表.zip", pack, "all", "")
 	if zipPlan.PendingAttendance != 0 || zipPlan.Digest == "" {
@@ -266,7 +271,7 @@ func TestB0SystemImports(t *testing.T) {
 	if len(missing.Issues) != 0 || missing.PendingAttendance != 4 || missing.Created != 25 || missing.Digest == "" {
 		t.Fatalf("optional screenshot status was lost: %+v", missing)
 	}
-	if before := post(sample, nil, "lessons", "", 200); len(before.Issues) != 1 || before.Issues[0].Field != "学号" {
+	if before := post(sample, nil, "lessons", "", 200); len(before.Issues) != 4 || before.Issues[0].Field != "学号" || before.Skipped != 4 || before.Digest != "" {
 		t.Fatalf("lessons-only import must not provision a roster: %+v", before.Issues)
 	}
 	files := map[string][]byte{}
@@ -278,7 +283,7 @@ func TestB0SystemImports(t *testing.T) {
 	last := files["04.png"]
 	files["04.png"] = []byte("not an image")
 	bad := post(sample, files, "all", "", 200)
-	if len(bad.Issues) != 1 || bad.Issues[0].Row != 8 || bad.Issues[0].Field != "参会时间截图文件名" || bad.Digest != "" {
+	if len(bad.Issues) != 1 || bad.Issues[0].Row != 8 || bad.Issues[0].Field != "参会时间截图文件名" || bad.Digest == "" || bad.Created != 25 || bad.PendingAttendance != 1 {
 		t.Fatalf("bad final attachment: %+v", bad.Issues)
 	}
 	files["04.png"] = last

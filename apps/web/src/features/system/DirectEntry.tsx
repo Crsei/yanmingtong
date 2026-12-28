@@ -122,11 +122,16 @@ function LessonRow({ lesson: l, edit }: { lesson: Lesson; edit: (entry: Entry) =
       </div>
     </div>
     <div className={styles.total}>
-      <strong>{l.units} 课时 · {l.minutes} 分钟</strong>
-      <p className={styles.note}>实际时长 {(l.minutes / 60).toFixed(2)} 小时</p>
+      {l.minutes == null ? <>
+        <strong>待补时长 · 暂不结算</strong>
+        <button type="button" className={styles.primary} onClick={() => edit({ action: 'lessonDuration', original: l })}>补录时长</button>
+      </> : <>
+        <strong>{l.units} 课时 · {l.minutes} 分钟</strong>
+        <p className={styles.note}>实际时长 {(l.minutes / 60).toFixed(2)} 小时</p>
+      </>}
       <p>{l.quote ? l.quote.amount ? `登记时预估 ${l.quote.currency} ${l.quote.amount}` : '登记时未核价' : l.fee ? `原课时费 ¥${l.fee}` : '未登记金额'}</p>
       {l.hourlyRate && <p className={styles.note}>时薪 ¥{l.hourlyRate} / 60 分钟</p>}
-      {l.claimState ? <p>申报{l.claimAmount && l.claimCurrency && ` ${money(l.claimCurrency, l.claimAmount)}`} · {stateLabel(l.claimState)}</p>
+      {l.minutes == null ? null : l.claimState ? <p>申报{l.claimAmount && l.claimCurrency && ` ${money(l.claimCurrency, l.claimAmount)}`} · {stateLabel(l.claimState)}</p>
         : l.imported && l.fee && /[1-9]/.test(l.fee)
           ? <p className={styles.note}>财务待审核</p>
           : <p className={styles.note}>未申报</p>}
@@ -220,7 +225,7 @@ function Department({ request, unit }: { request: AdminRequest; unit: Unit }) {
     {!detail && <NonHourlyRecords department={unit.code} request={request} />}
     {entry && <EntryEditor request={request} unit={unit} entry={entry} close={() => edit(undefined)} saved={(name, message) => {
       edit(undefined);
-      if (detail || entry.action === 'lessonAttendance') {
+      if (detail || entry.action === 'lessonAttendance' || entry.action === 'lessonDuration') {
         if (detail && (entry.action === 'lesson' || entry.action === 'lessonCorrection')) setDetail({ id: detail.id, offset: 0 });
         setReceipt(message); refresh(n => n + 1);
       } else search(entry.action === 'lesson' || entry.action === 'lessonCorrection' ? 'lessons' : 'students', name, message);

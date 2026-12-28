@@ -5785,7 +5785,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 预检结果、可定位的问题或实际导入回执。存在问题时整批不写入。 */
+            /** @description 预检列出可忽略字段和跳过的行。有 digest 时可确认导入其余记录；成功回执含 batchId 和原问题。文件结构、权限或确认内容变化仍阻止写入。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5848,7 +5848,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection" | "lessonAttendance" | "financeAccess" | "offer";
+                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection" | "lessonAttendance" | "lessonDuration" | "financeAccess" | "offer";
             };
             cookie?: never;
         };

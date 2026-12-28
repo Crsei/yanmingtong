@@ -149,8 +149,11 @@ func (r *importRun) employeeRow(v map[string]string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
+	if err := pos.configure(r.ctx, r.tx, binding.BindingID, importReason); err != nil {
+		return "", false, err
+	}
 	r.created[binding.BindingID] = true
-	return summary, false, pos.configure(r.ctx, r.tx, binding.BindingID, importReason)
+	return summary, false, nil
 }
 
 func (r *importRun) employeeID(raw string) (string, error) {

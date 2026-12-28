@@ -51,9 +51,9 @@ type LessonInput struct {
 	Remark           string `json:"remark,omitempty"`
 }
 
-func lessonCategory(day, label string, minutes int) (string, error) {
+func lessonCategory(day, label string, minutes int, allowPending bool) (string, error) {
 	date, err := time.Parse(time.DateOnly, day)
-	if err != nil || date.Year() == 0 || minutes < 1 || minutes > 1440 {
+	if err != nil || date.Year() == 0 || minutes < 0 || minutes > 1440 || (minutes == 0 && !allowPending) {
 		return "", core.Fail(422, "invalid_input", "请选择授课日期，并填写 1 至 1440 的实际分钟数。")
 	}
 	label = strings.TrimSpace(label)
@@ -67,9 +67,9 @@ func lessonCategory(day, label string, minutes int) (string, error) {
 	return pricingCategory(label), nil
 }
 
-func (in *LessonInput) Prepare() (string, error) {
+func (in *LessonInput) Prepare(allowPending bool) (string, error) {
 	in.Category = strings.TrimSpace(in.Category)
-	code, err := lessonCategory(in.OccurredOn, in.Category, in.Minutes)
+	code, err := lessonCategory(in.OccurredOn, in.Category, in.Minutes, allowPending && in.StartedAt == "" && in.EndedAt == "")
 	if err != nil {
 		return "", err
 	}
@@ -107,7 +107,7 @@ func (in *LessonInput) Prepare() (string, error) {
 
 func GetLessonQuote(ctx context.Context, store *domain.Store, a core.Actor, deliveryID, day, label string, minutes int) (finance.LessonQuote, error) {
 	return domain.Run(ctx, store, a, teacher, func(tx pgx.Tx) (finance.LessonQuote, error) {
-		code, err := lessonCategory(day, label, minutes)
+		code, err := lessonCategory(day, label, minutes, false)
 		if err != nil {
 			return finance.LessonQuote{}, err
 		}
@@ -124,7 +124,7 @@ func GetLessonQuote(ctx context.Context, store *domain.Store, a core.Actor, deli
 
 func RecordTeachingLesson(ctx context.Context, store *domain.Store, a core.Actor, deliveryID string, in LessonInput) (Receipt, error) {
 	return domain.Run(ctx, store, a, teacher, func(tx pgx.Tx) (Receipt, error) {
-		code, err := in.Prepare()
+		code, err := in.Prepare(false)
 		if err != nil {
 			return Receipt{}, err
 		}
@@ -214,8 +214,8 @@ func (in LessonInput) Save(ctx context.Context, tx pgx.Tx, s LessonSource) (stri
 		return "", err
 	}
 	var duplicate bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM edu_recorded_lessons l JOIN edu_progress_facts p ON p.id=l.progress_id
-		WHERE l.student_id=$1 AND l.teacher_id=$2 AND l.occurred_on=$3 AND l.minutes=$4 AND l.category=$5 AND p.description=$6
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM edu_admin_lessons l JOIN edu_progress_facts p ON p.id=l.progress_id
+		WHERE l.student_id=$1 AND l.teacher_id=$2 AND l.occurred_on=$3 AND (l.minutes=$4 OR l.minutes IS NULL OR $4=0) AND l.category=$5 AND p.description=$6
 		AND l.started_at IS NOT DISTINCT FROM NULLIF($7,'')::timestamptz AND coalesce(l.entry_category,$8)=$8
 		AND l.id IS DISTINCT FROM nullif($9,'')::uuid)`, s.StudentID, s.TeacherID, in.OccurredOn, in.Minutes, pricingCategory(in.Category), in.Content, in.StartedAt, in.Category, s.Replaces).Scan(&duplicate)
 	if err != nil {
@@ -226,11 +226,11 @@ func (in LessonInput) Save(ctx context.Context, tx pgx.Tx, s LessonSource) (stri
 	}
 	var lesson string
 	err = tx.QueryRow(ctx, `WITH input AS (
-		SELECT NULLIF($5,'')::timestamptz started,$6::int minutes,NULLIF($14,'')::numeric rate,NULLIF($15,'')::numeric fee,$18::jsonb quote
+		SELECT NULLIF($5,'')::timestamptz started,NULLIF($6::int,0) minutes,NULLIF($14,'')::numeric rate,NULLIF($15,'')::numeric fee,$18::jsonb quote
 	), progress AS (
 		INSERT INTO edu_progress_facts(delivery_id,teacher_id,percent,description,service_progress)
 		SELECT $1,$3,coalesce($8::int,(SELECT percent FROM edu_progress_facts WHERE delivery_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1),0),$9,coalesce(nullif($10,''),$9)
-		FROM input WHERE rate IS NULL OR fee IS NULL OR fee=round(rate*minutes/60,2) RETURNING id
+		FROM input WHERE minutes IS NULL OR rate IS NULL OR fee IS NULL OR fee=round(rate*minutes/60,2) RETURNING id
 	)
 	INSERT INTO edu_lesson_facts(delivery_id,student_id,teacher_id,occurred_on,started_at,ended_at,minutes,units,category,progress_id,
 		proof_file_id,proof_url,attendance_file_id,entry_hourly_rate,entry_fee,entry_category,entry_binding_id,recorded_by_teacher,teacher_quote,teacher_note)

@@ -42,7 +42,7 @@ func (s *Service) lessonCorrection(ctx context.Context, tx pgx.Tx, in lessonCorr
 }
 
 func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original string) error {
-	category, err := in.Prepare()
+	category, err := in.Prepare(original == "" && in.Units == "")
 	if err != nil {
 		return err
 	}
@@ -113,7 +113,12 @@ func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original
 		return err
 	}
 	action := "system.lesson"
-	summary := in.Department + " · " + in.OccurredOn + " · " + in.Category + " · " + strconv.Itoa(in.Minutes) + " 分钟"
+	summary := in.Department + " · " + in.OccurredOn + " · " + in.Category + " · "
+	if in.Minutes == 0 {
+		summary += "待补时长"
+	} else {
+		summary += strconv.Itoa(in.Minutes) + " 分钟"
+	}
 	if in.source != nil {
 		if _, err = tx.Exec(ctx, `INSERT INTO edu_lesson_imports(department_id,reference,digest,lesson_id) VALUES($1,$2,$3,$4)`, dept, in.source.reference, in.source.digest[:], lesson); err != nil {
 			return err
@@ -128,7 +133,7 @@ func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original
 		action = "system.lessonCorrection"
 		summary += " · 原课次 " + original
 	}
-	if in.source != nil || original != "" {
+	if in.Minutes > 0 && (in.source != nil || original != "") {
 		if err := finance.QueueImportedLesson(ctx, tx, lesson); err != nil {
 			return err
 		}
@@ -137,6 +142,49 @@ func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original
 		return err
 	}
 	return core.Audit(ctx, tx, core.Actor{}, action, "lesson", lesson, reason, 1)
+}
+
+type lessonDurationInput struct {
+	LessonID string
+	Minutes  int
+	Units    string
+}
+
+// Append once to the original lesson so its evidence, progress and import key
+// stay attached. Competing corrections and claims use the same fact lock.
+func (s *Service) lessonDuration(ctx context.Context, tx pgx.Tx, in lessonDurationInput, reason string) error {
+	if !registrationID(in.LessonID) || in.Minutes < 1 || in.Minutes > 1440 {
+		return rejected("请选择待补课次，并填写 1 至 1440 的整数分钟。")
+	}
+	if in.Units != "" && (!entryUnits.MatchString(in.Units) || strings.Trim(in.Units, "0.") == "") {
+		return rejected("实际课时须为正数，整数部分最多四位，小数最多两位。")
+	}
+	var id string
+	err := tx.QueryRow(ctx, `SELECT id FROM edu_lesson_facts WHERE id=$1 AND minutes IS NULL FOR NO KEY UPDATE`, in.LessonID).Scan(&id)
+	if err != nil {
+		return err
+	}
+	var matches bool
+	err = tx.QueryRow(ctx, `SELECT entry_hourly_rate IS NULL OR entry_fee IS NULL OR entry_fee=round(entry_hourly_rate*$2::int/60,2)
+		FROM edu_admin_lessons WHERE id=$1 AND minutes IS NULL`, id, in.Minutes).Scan(&matches)
+	if err != nil {
+		return err
+	}
+	if !matches {
+		return rejected("补录时长与原时薪、课时费不符，请核对后更正课次。")
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO edu_lesson_durations(lesson_id,minutes,units,binding_id)
+		VALUES($1,$2::int,coalesce(nullif($3,'')::numeric,trunc($2::numeric/60,8)),current_setting('ymt.system_binding')::uuid)`, id, in.Minutes, in.Units)
+	if err != nil {
+		return err
+	}
+	if err = summarize(ctx, tx, "补录授课时长 · "+strconv.Itoa(in.Minutes)+" 分钟"); err != nil {
+		return err
+	}
+	if err = core.Audit(ctx, tx, core.Actor{}, "system.lessonDuration", "lesson", id, reason, 1); err != nil {
+		return err
+	}
+	return finance.QueueImportedLesson(ctx, tx, id)
 }
 
 func lessonRows(ctx context.Context, tx pgx.Tx, q url.Values, department string) ([]json.RawMessage, error) {
@@ -161,7 +209,7 @@ func lessonRows(ctx context.Context, tx pgx.Tx, q url.Values, department string)
 		'proofFileId',CASE WHEN l.entry_binding_id IS NOT NULL THEN l.proof_file_id END,
 		'attendanceFileId',CASE WHEN l.entry_binding_id IS NOT NULL THEN l.attendance_file_id END,
 		'correctedFrom',r.original_id,'claimed',c.id IS NOT NULL))
-		FROM edu_recorded_lessons l JOIN edu_progress_facts p ON p.id=l.progress_id JOIN users t ON t.id=l.teacher_id
+		FROM edu_admin_lessons l JOIN edu_progress_facts p ON p.id=l.progress_id JOIN users t ON t.id=l.teacher_id
 		JOIN acq_students s ON s.id=l.student_id JOIN departments d ON d.id=s.department_id
 		LEFT JOIN edu_delivery_scope v ON v.id=l.delivery_id AND v.teacher_id=l.teacher_id AND v.student_id=s.id
 		LEFT JOIN edu_lesson_corrections r ON r.replacement_id=l.id

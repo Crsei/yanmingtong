@@ -127,12 +127,25 @@ func TestLessonSheetRejectsAmbiguousInput(t *testing.T) {
 		{"merged header", header + row("", "60"), `<mergeCell ref="A1:B1"/>`},
 		{"merged data", header + row("", "60"), `<mergeCell ref="I2:J2"/>`},
 		{"too far", header + workbookRow(502, "2026-10-10", "甲", "答疑", "专利", "", "60"), ""},
-		{"no duration or amount", header + row(), ""},
+		{"invalid amount", header + row("", "45", "", "未知"), ""},
 		{"impossible date", header + workbookRow(2, "2026.2.29", "甲", "答疑", "专利", "", "60"), ""},
 		{"month for lesson", header + workbookRow(2, "2026-02", "甲", "答疑", "专利", "", "60"), ""},
 		{"missing student", header + workbookRow(2, "2026-02-02", "", "答疑", "专利", "", "60"), ""},
 		{"category control", header + workbookRow(2, "2026-02-02", "甲", "答疑", "专\n利", "", "60"), ""},
 		{"category too long", header + workbookRow(2, "2026-02-02", "甲", "答疑", strings.Repeat("新", 33), "", "60"), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, issues := ReadEntries(lessonWorkbook(t, true, tc.rows, tc.tail), "lessons")
+			if len(rows) != 0 || len(issues) == 0 {
+				t.Fatalf("ambiguous workbook accepted: %v %v", rows, issues)
+			}
+		})
+	}
+	pending, issues := ReadEntries(lessonWorkbook(t, true, header+row(), ""), "lessons")
+	if len(issues) != 0 || len(pending) != 1 || pending[0].NonHourly() || pending[0].Fields["实际分钟"] != "" {
+		t.Fatalf("missing duration must remain pending: %+v %+v", pending, issues)
+	}
+	for _, tc := range []struct{ name, rows, tail string }{
 		{"excessive actual minutes", header + row("19:30-20:30", "1441"), ""},
 		{"zero hours", header + row("19:30-20:30", "45", "0"), ""},
 		{"unrepresentable hours", header + row("", "", "0.01"), ""},
@@ -149,8 +162,11 @@ func TestLessonSheetRejectsAmbiguousInput(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rows, issues := ReadEntries(lessonWorkbook(t, true, tc.rows, tc.tail), "lessons")
-			if len(rows) != 0 || len(issues) == 0 {
-				t.Fatalf("ambiguous workbook accepted: %v %v", rows, issues)
+			if len(rows) != 1 || len(issues) == 0 || rows[0].Fields["录屏或网盘链接"] != "" || rows[0].Fields["参会时间截图文件名"] != "" {
+				t.Fatalf("invalid optional data must be omitted with a warning: %v %v", rows, issues)
+			}
+			if tc.name == "excessive actual minutes" && rows[0].Fields["实际分钟"] != "60" {
+				t.Fatal("valid time range was lost")
 			}
 		})
 	}
@@ -176,7 +192,7 @@ func TestLessonSheetDrawingConflicts(t *testing.T) {
 		t.Fatalf("wrong drawing assignment: %v %v", rows, issues)
 	}
 	for _, data := range [][]byte{book(anchor+anchor, ""), book(anchor, "https://example.org/video"), book(strings.Replace(anchor, "<col>8", "<col>15", 1), "")} {
-		if rows, issues := ReadEntries(data, "all"); len(rows) != 0 || len(issues) == 0 || issues[0].Row != 2 {
+		if rows, issues := ReadEntries(data, "all"); len(issues) == 0 || issues[0].Row != 2 || len(rows) != 0 && len(rows[0].Pictures) != 0 {
 			t.Fatalf("conflicting image accepted: %v %v", rows, issues)
 		}
 	}
@@ -212,7 +228,7 @@ func TestLessonSheetPictureOwnership(t *testing.T) {
 		t.Fatalf("image identity changed after sorting: %v %v", moved, issues)
 	}
 	for _, invalid := range []string{strings.Replace(first, `r="J2"`, `r="I2"`, 1), strings.Replace(first, `</row>`, `<c r="Q2" t="str"><v>file.png</v></c></row>`, 1)} {
-		if rows, issues := ReadEntries(book(invalid), "lessons"); len(rows) != 0 || len(issues) == 0 || issues[0].Row != 2 {
+		if rows, issues := ReadEntries(book(invalid), "lessons"); len(issues) == 0 || issues[0].Row != 2 || len(rows) != 0 && len(rows[0].Pictures) != 0 {
 			t.Fatalf("misplaced or conflicting picture accepted: %v %v", rows, issues)
 		}
 	}

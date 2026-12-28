@@ -112,6 +112,19 @@ function ImagePreview({ file, caption, close }: { file: Evidence; caption: strin
   </dialog>;
 }
 
+function ImportIssues({ report }: { report: Report }) {
+  const { issues, digest, batchId } = report;
+  if (!issues.length) return null;
+  return <div className={styles.warning} role="alert">
+    <strong>发现 {issues.length} 个问题。{batchId ? '已按预检结果处理。' : digest ? '仍可确认导入，忽略有误的选填项，跳过无法导入的行。' : '没有可写入的记录，请核对后重新预检。'}</strong>
+    <ul className={styles.scroll} tabIndex={0} aria-label="预检问题">
+      {issues.map(({ sheet, row, field, message }, i) => <li key={i}>
+        <b>{[sheet, row > 0 && `第 ${row} 行`, field].filter(Boolean).join(' · ') || '本批次'}：</b>{message}
+      </li>)}
+    </ul>
+  </div>;
+}
+
 function Preview({ report }: { report: Report }) {
   const [selected, select] = useState<{ file: Evidence; caption: string }>();
   const { rows, issues, created, skipped, pendingAttendance, supplemented } = report;
@@ -124,21 +137,14 @@ function Preview({ report }: { report: Report }) {
     counts.set(row.sheet, count);
   }
   return <>
-    <h2>{issues.length ? '预检未通过' : report.digest ? '预检通过' : '全部跳过'}</h2>
+    <h2>{issues.length ? report.digest ? '预检完成，有提示' : '无可导入记录' : report.digest ? '预检通过' : '全部跳过'}</h2>
     <p>待新增 {created} 条，跳过 {skipped} 条。{!!supplemented && `待补交 ${supplemented} 张参会截图，不新增课次。`}</p>
     <AttendanceNotice count={pendingAttendance} />
     {rows.some(r => r.duplicateName) && <div className={styles.warning} role="alert">
       请核对重名员工。以下行使用独立登录标识，不可仅凭姓名登录或关联：
       <ul>{rows.filter(r => r.duplicateName).map(r => <li key={r.row}>员工 · 第 {r.row} 行：{r.summary}</li>)}</ul>
     </div>}
-    {!!issues.length && <div className={styles.warning} role="alert">
-      <strong>发现 {issues.length} 个问题，未写入任何数据。请修正后重新选择文件并预检。</strong>
-      <ul className={styles.scroll} tabIndex={0} aria-label="预检问题">
-        {issues.map(({ sheet, row, field, message }, i) => <li key={i}>
-          <b>{[sheet, row > 0 && `第 ${row} 行`, field].filter(Boolean).join(' · ') || '本批次'}：</b>{message}
-        </li>)}
-      </ul>
-    </div>}
+    <ImportIssues report={report} />
     {!!rows.length && <>
       <ul className={styles.counts} aria-label="各表统计">
         {Array.from(counts, ([sheet, count]) => <li key={sheet}><b>{sheet}</b>　新增 {count.added} · 跳过 {count.skipped}{!!count.supplemented && ` · 补证 ${count.supplemented}`}</li>)}
@@ -236,7 +242,7 @@ export default function ManagerImport({ request: adminRequest, csrfToken, depart
     try {
       const result = await postImport(body, csrfToken, controller.signal);
       if (controller.signal.aborted) return;
-      if (commit && !result.issues.length) {
+      if (commit && result.batchId) {
         if (scope !== 'lessons') {
           // A roster upload can create the department needed by the next monthly sheet.
           void client.invalidateQueries({ queryKey: ['system', 'importUnits'] });
@@ -260,7 +266,7 @@ export default function ManagerImport({ request: adminRequest, csrfToken, depart
     <header className={styles.line}>
       <div>
         <h2 ref={heading} tabIndex={-1}>批量导入</h2>
-        <p className={styles.note}>每批最多 500 行，可新增 100 名员工。相同记录复用或跳过，有冲突时整批不导入。</p>
+        <p className={styles.note}>每批最多 500 行，可新增 100 名员工。预检有提示也可确认导入；有误的选填项留空，关键数据不明确的行跳过。</p>
         {departmentName && <p className={styles.note}>仅可导入「{departmentName}」的员工、学生和课次。负责人、财务岗位和跨部门关联由超级管理员办理。</p>}
       </div>
       <div className={styles.actions}>
@@ -299,7 +305,7 @@ export default function ManagerImport({ request: adminRequest, csrfToken, depart
             <datalist id={namesId}>{people.data?.map(employee => <option key={employee.id} value={employee.identifier || employee.name}>{employee.name}</option>)}</datalist>
           </div>
           {(units.isError || people.isError) && <p role="alert">{explain(units.error ?? people.error)} <button type="button" className="text-action" onClick={() => void (units.isError ? units : people).refetch()}>重新加载选项</button></p>}
-          <p className={styles.note}>时间段、实际分钟和实际课时可不同。优先用实填分钟，未填时先按课时换算，再按时段计算。录屏、网盘链接及参会截图均选填。无时长时填月份和金额，单独计为非课时记录。</p>
+          <p className={styles.note}>时间段、分钟、课时、录屏和参会截图均选填。按日登记的学生课次可先留空时长，在「授课明细」补录后再结算。工资、报销等非课时记录填月份和金额。</p>
           <p className={styles.note}>新版表 I 列可填链接或贴授课凭证，J 列贴参会截图。每格一张 PNG 或 JPEG，浮动图片按左上角定位。含贴图最多 200 件，单件 ≤ 10 MiB。</p>
       </div>}
       <div className={styles.pickers}>
@@ -323,13 +329,14 @@ export default function ManagerImport({ request: adminRequest, csrfToken, depart
           {outcome.report.rows.some(r => r.sheet === '员工' && !r.skipped) && <p>请到「员工与权限」重置新员工的首次登录密码，并单独告知本人。</p>}
           {outcome.report.rows.some(r => r.sheet === '授课') && <p>到「学生与授课」选择业务部门，打开「学生详情」核对课次和费用。</p>}
           <AttendanceNotice count={outcome.report.pendingAttendance} />
+          <ImportIssues report={outcome.report} />
         </div>}
     </div>}
     <footer className={styles.line}>
       {outcome?.kind === 'success' || skipped ? <button type="button" className={styles.primary} onClick={restart}>继续导入</button> : <>
-        <p className={styles.note} role="status">{pending === 'commit' ? '正在整批导入，请勿离开当前页面。' : pending ? '正在预检，不会写入数据。'
-          : digest ? '请逐行核对，尤其是员工岗位和授权。预检结果 15 分钟内有效，确认后整批写入。'
-          : '预检不会写入数据。请在预检通过后核对明细，再确认导入。'}</p>
+        <p className={styles.note} role="status">{pending === 'commit' ? '正在导入，请勿离开当前页面。' : pending ? '正在预检，不会写入数据。'
+          : digest ? '请核对明细和跳过的行。预检结果 15 分钟内有效，确认后仅写入可导入的记录。'
+          : '预检不会写入数据。请在预检后核对明细，再确认导入。'}</p>
         <div className={styles.actions}>
           <button type="button" className={digest ? 'button outline' : styles.primary} disabled={!!pending || !workbook || !!problem} onClick={() => submit(false)}>开始预检</button>
           <button type="button" className={digest ? styles.primary : 'button outline'} disabled={!!pending || !digest} onClick={() => submit(true)}>确认导入</button>

@@ -9,10 +9,12 @@ import (
 	_ "image/png"
 	"maps"
 	"path"
+	"slices"
 	"strings"
 
 	"golang.org/x/image/draw"
 	"yanmingtong/backend/internal/batch"
+	"yanmingtong/backend/internal/files"
 )
 
 type importPreview struct {
@@ -22,15 +24,12 @@ type importPreview struct {
 	Thumbnail []byte `json:"thumbnail,omitempty"`
 }
 
-func pictureIssue(row batch.EntryRow, field, message string) []batch.Issue {
-	return []batch.Issue{{Sheet: row.Sheet, Row: row.Line, Field: field, Message: message}}
-}
-
 // Use one set of attachment checks, digests and private uploads for all three
 // sources. Do not mutate the caller's files when the same input is replayed.
 func (r *importRun) includePictures(rows []batch.EntryRow) []batch.Issue {
 	remaining := batch.EntryMaxBytes
 	var names map[string]bool
+	var issues []batch.Issue
 	for _, row := range rows {
 		if len(row.Pictures) == 0 {
 			continue
@@ -53,49 +52,91 @@ func (r *importRun) includePictures(rows []batch.EntryRow) []batch.Issue {
 			name := row.Fields[field]
 			key := strings.ToLower(name)
 			if names[key] {
-				return pictureIssue(row, field, "表内图片与其他附件重名，请移除重复的附件或清空图片所在格的文字。")
+				issues = append(issues, batch.Issue{Sheet: row.Sheet, Row: row.Line, Field: field, Message: "表内图片与其他附件重名，已忽略该项。"})
+				delete(row.Fields, field)
+				continue
 			}
 			remaining -= len(data)
 			if len(r.input.Attachments) >= batch.EntryMaxAttachments || remaining < 0 {
-				return pictureIssue(row, field, "表内图片和其他附件合计最多 200 份、64 MiB，请分批导入。")
+				return []batch.Issue{{Sheet: "授课", Field: field, Message: "表内图片和其他附件合计最多 200 份、64 MiB，请分批导入。"}}
 			}
 			names[key] = true
 			r.input.Attachments[name] = data
 		}
 	}
-	return nil
+	return issues
 }
 
-func (r *importRun) previewAttachments(ctx context.Context, rows []batch.EntryRow, changes []importChange) ([]batch.Issue, error) {
-	remaining := 512 << 20 // cumulative decoded pixels; large uniform images can compress to a few KiB
-	for i, row := range rows {
+// Resolve optional evidence before applying any row. The preview and commit
+// must omit exactly the same files, including corrupt images and name clashes.
+func (r *importRun) prepareAttachments(ctx context.Context, rows []batch.EntryRow) (map[int][]importPreview, []batch.Issue, error) {
+	remaining := 512 << 20
+	used := make(map[string]int)
+	previews := make(map[int][]importPreview)
+	var issues []batch.Issue
+	for _, row := range rows {
 		if row.Sheet != "授课" {
 			continue
 		}
 		for _, field := range []string{proofName, attendanceName} {
 			name := row.Fields[field]
-			data := r.input.Attachments[name]
-			if data == nil {
+			if name == "" {
 				continue
 			}
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
+			data := r.input.Attachments[name]
+			ext := strings.ToLower(path.Ext(name))
 			item := importPreview{Kind: "proof", Name: name, Embedded: row.Pictures[field] != nil}
 			if field == attendanceName {
 				item.Kind = "attendance"
 			}
-			if !strings.EqualFold(path.Ext(name), ".pdf") {
+			message := ""
+			switch {
+			case used[name] != 0:
+				message = "同一附件不能重复关联。"
+			case strings.ContainsAny(name, `/\\:`):
+				message = "请只填文件名，不填路径。"
+			case field == attendanceName && ext != ".png" && ext != ".jpeg" && ext != ".jpg":
+				message = "参会截图仅接受 PNG 或 JPEG。"
+			case data == nil && field == attendanceName && !row.NonHourly():
+				// A later pass may supply the named attendance screenshot.
+				used[name] = row.Line
+				continue
+			case data == nil:
+				message = "未选择同名附件。"
+			case files.ValidateImport(name, data) != nil:
+				message = "附件损坏或与扩展名不符。"
+			case field == attendanceName && row.Fields[proofName] != "" && r.checksums[name] == r.checksums[row.Fields[proofName]]:
+				message = "与授课凭证为同一文件。"
+			case ext != ".pdf":
 				var err error
 				item.Thumbnail, err = lessonThumbnail(data, &remaining)
 				if err != nil {
-					return pictureIssue(row, field, err.Error()), nil
+					message = err.Error()
 				}
 			}
-			changes[i].Attachments = append(changes[i].Attachments, item)
+			used[name] = row.Line
+			if message != "" {
+				issues = append(issues, batch.Issue{Sheet: row.Sheet, Row: row.Line, Field: field, Message: "已忽略该项：" + message})
+				delete(row.Fields, field)
+			} else if r.input.Digest == "" {
+				previews[row.Line] = append(previews[row.Line], item)
+			}
 		}
 	}
-	return nil, nil
+	var unused []string
+	for name := range r.input.Attachments {
+		if used[name] == 0 {
+			unused = append(unused, name)
+		}
+	}
+	slices.Sort(unused)
+	for _, name := range unused {
+		issues = append(issues, batch.Issue{Sheet: "授课", Field: "授课附件", Message: "已忽略表中未引用的附件「" + name + "」。"})
+	}
+	return previews, issues, nil
 }
 
 // Decode one bounded image at a time and return only a re-encoded preview;

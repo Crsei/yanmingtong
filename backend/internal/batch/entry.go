@@ -9,6 +9,7 @@ import (
 )
 
 const entryBook = "管理导入"
+const maxEntryIssues = 500 * 17
 
 var entrySheets = func() []sheetSpec {
 	sheets := []sheetSpec{
@@ -102,26 +103,89 @@ func ReadEntries(data []byte, scope string) ([]EntryRow, []Issue) {
 			return invalid(err.Error())
 		}
 	}
-	if len(r.Issues) == 0 && len(parts.pictures) != 0 {
+	if len(parts.pictures) != 0 {
 		w.bindPictures(parts)
 	}
-	if len(r.Issues) == 0 && parts.lesson.header != 0 {
+	if parts.lesson.header != 0 {
 		w.checkPictureNames()
 	}
-	if len(r.Issues) > 0 {
-		return nil, r.Issues
-	}
-	if len(r.Rows) == 0 {
+	if len(r.Rows) == 0 && len(r.Issues) == 0 {
 		if parts.singleLesson {
 			return invalid("授课表没有数据。请在表头下方填写记录。")
 		}
 		return invalid("所选范围没有数据。请从第 5 行开始填写，第 3 行示例不导入。")
 	}
-	rows := make([]EntryRow, len(r.Rows))
-	for i, x := range r.Rows {
+	type position struct {
+		sheet string
+		line  int
+	}
+	byRow := make(map[position][]int)
+	for i, issue := range r.Issues {
+		header := 4
+		if issue.Sheet == "授课" && parts.lesson.header != 0 {
+			header = parts.lesson.header
+		}
+		if issue.Row <= header || len(r.Issues) >= maxEntryIssues {
+			// A damaged header or a truncated validation report cannot locate safe rows.
+			return nil, r.Issues
+		}
+		key := position{issue.Sheet, issue.Row}
+		byRow[key] = append(byRow[key], i)
+	}
+	rows := make([]EntryRow, 0, len(r.Rows))
+	for _, x := range r.Rows {
 		v := x.V
-		rows[i] = EntryRow{Sheet: x.Sheet, Line: x.Line, Fields: v, Pictures: x.Files}
+		row := EntryRow{Sheet: x.Sheet, Line: x.Line, Fields: v, Pictures: x.Files}
+		invalid := false
+		for _, i := range byRow[position{x.Sheet, x.Line}] {
+			issue := &r.Issues[i]
+			if x.Sheet == "授课" {
+				switch issue.Field {
+				case "录屏或网盘链接", "授课凭证文件名", "参会时间截图文件名", "时间段", "开始时间", "结束时间", "实际课时", "实际分钟":
+					delete(v, issue.Field)
+					delete(row.Pictures, issue.Field)
+					issue.Message = "已忽略该项：" + issue.Message
+					continue
+				}
+			}
+			invalid = true
+		}
+		if invalid {
+			continue
+		}
+		before := len(r.Issues)
 		switch x.Sheet {
+		case "授课":
+			// Both template generations use the same fallback order. Discard
+			// only the invalid duration field and retry with the remaining facts.
+			for v["实际分钟"] != "" || v["实际课时"] != "" || v["结束时间"] != "" {
+				field, msg := lessonMinutes(v)
+				if msg == "" {
+					break
+				}
+				if v[field] == "" {
+					field = "实际课时"
+				}
+				delete(v, field)
+				w.issue(x.Sheet, x.Line, field, "已忽略该项："+msg)
+			}
+			if v["开始时间"] != "" && v["实际分钟"] == "" {
+				delete(v, "开始时间")
+				w.issue(x.Sheet, x.Line, "开始时间", "仅有开始时间，已忽略不完整时段。")
+			}
+			before = len(r.Issues)
+			if row.NonHourly() {
+				if v["课时费（元）"] == "" {
+					w.issue(x.Sheet, x.Line, "课时费（元）", "非课时记录须填写金额；授课请填写日期和学生姓名。")
+				}
+			} else {
+				if len(v["日期"]) == 7 {
+					w.issue(x.Sheet, x.Line, "日期", "授课日期须填写到日。")
+				}
+				if v["学生姓名"] == "" {
+					w.issue(x.Sheet, x.Line, "学生姓名", "授课记录须填写学生姓名。")
+				}
+			}
 		case "部门与专业":
 			if (v["专业编码"] == "") != (v["专业名称"] == "") {
 				w.issue(x.Sheet, x.Line, "专业编码", "专业编码和专业名称须一起填写或一起留空。")
@@ -132,7 +196,11 @@ func ReadEntries(data []byte, scope string) ([]EntryRow, []Issue) {
 				w.issue(x.Sheet, x.Line, "系统岗位", "请选择有效的员工岗位，公司职务不能作为系统授权。")
 			}
 			v["role"] = role
-			for field, choices := range map[string]map[string]string{"授课资格": taskKinds, "学管权限": {"学生建档": "register", "新增派师": "assign", "查看课次费用": "feeView"}} {
+			for _, field := range []string{"授课资格", "学管权限"} {
+				choices := taskKinds
+				if field == "学管权限" {
+					choices = map[string]string{"学生建档": "register", "新增派师": "assign", "查看课次费用": "feeView"}
+				}
 				if v[field] == "" {
 					continue
 				}
@@ -146,6 +214,12 @@ func ReadEntries(data []byte, scope string) ([]EntryRow, []Issue) {
 				v[field+"代码"] = strings.Join(values, ";")
 			}
 		}
+		if before == len(r.Issues) {
+			rows = append(rows, row)
+		}
+	}
+	if len(r.Issues) >= maxEntryIssues {
+		return nil, r.Issues
 	}
 	return rows, r.Issues
 }

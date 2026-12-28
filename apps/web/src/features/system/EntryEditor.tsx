@@ -17,7 +17,7 @@ export type Plan = {
 export type Lesson = {
   id: string; studentId: string; studentName: string; studentCode: string; teacherName: string;
   teacherId?: string; planId?: string; deliveryId: string; content: string; category: string; serviceProgress: string;
-  occurredOn: string; startedAt?: string; endedAt?: string; minutes: number; units: string;
+  occurredOn: string; startedAt?: string; endedAt?: string; minutes?: number; units?: string;
   fee?: string; hourlyRate?: string; proofUrl?: string; proofFileId?: string; attendanceFileId?: string;
   quote?: { currency?: string; amount?: string }; claimed: boolean; correctedFrom?: string;
   imported: boolean; legacy: boolean; attendancePending: boolean;
@@ -26,7 +26,8 @@ export type Lesson = {
 type PlanEntry = {
   action: 'assignment' | 'lesson' | 'studentProfile'; studentId: string; name: string; code: string; plan: Plan; label: string;
 };
-export type Entry = { action: 'student' } | PlanEntry | { action: 'lessonCorrection'; original: Lesson } | { action: 'lessonAttendance'; original: Lesson };
+export type Entry = { action: 'student' } | PlanEntry | { action: 'lessonCorrection'; original: Lesson }
+  | { action: 'lessonAttendance'; original: Lesson } | { action: 'lessonDuration'; original: Lesson };
 type Staff = {
   id: string; name: string; identifier: string; department: string; departmentName: string;
   role: 'advisor' | 'sales' | 'blogger' | 'teacher'; major: string; qualifications: string[];
@@ -37,7 +38,7 @@ type FormContext = {
 };
 const titles = {
   student: '添加学生', studentProfile: '更正学生档案', assignment: '指派教师', lesson: '登记授课',
-  lessonCorrection: '更正授课记录', lessonAttendance: '补传参会截图',
+  lessonCorrection: '更正授课记录', lessonAttendance: '补传参会截图', lessonDuration: '补录授课时长',
 };
 const kinds = ['paper', 'portfolio', 'competition', 'patent', 'writing', 'interview', 'other'];
 
@@ -173,10 +174,10 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
 }) {
   const [category, setCategory] = useState(original?.category ?? '');
   const [date, setDate] = useState(original?.occurredOn ?? '');
-  const [units, setUnits] = useState(original && original.units !== (original.minutes / 60).toFixed(2) ? original.units : '');
+  const [units, setUnits] = useState(original?.minutes && original.units !== (original.minutes / 60).toFixed(2) ? original.units ?? '' : '');
   const timing = useLessonTime(date, {
     initialStart: () => clockOf(original, 'startedAt'), initialEnd: () => clockOf(original, 'endedAt'),
-    initialMinutes: original?.minutes.toString(), units,
+    initialMinutes: original?.minutes?.toString(), units,
   });
   const [percent, setPercent] = useState('');
   const [rate, setRate] = useState(original?.hourlyRate ?? '');
@@ -204,12 +205,13 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
   const upload = { purpose: 'lesson_evidence', resourceId: studentId, departmentId: unit.id, disabled: form.busy } as const;
   const waiting = proofPending || attendancePending;
   const invalidUrl = !!url.trim() && !safeUrl(url.trim());
-  const blocked = !categoryKind || !qualified || waiting || !!timing.error || invalidUrl || !!priceError;
+  const pending = !original && !timing.duration && !units && !timing.start && !timing.end;
+  const blocked = !categoryKind || !qualified || waiting || !!timing.error || invalidUrl || !!priceError || (!minutes && !pending);
   return <EntryForm form={form} disabled={blocked} extra={{
     category, minutes, startedAt: timing.startedAt, endedAt: timing.endedAt, percent: percent === '' ? undefined : Number(percent), proofFileId, attendanceFileId,
   }}>
     {original ? <p className={styles.warning}>仅更正这次课，教师和任务不变。原附件和截图保留在原记录中，新课次可按需重新上传。提交后新记录替代原课次参与统计与申报。</p>
-      : <p className={`${styles.note} ${styles.wide}`}>只有月份和金额、没有授课时长的咨询、工资或报销等，请在「非课时记录」登记，不要补造时长。</p>}
+      : <p className={`${styles.note} ${styles.wide}`}>不清楚上课时间和时长时可全部留空，保存后到「授课明细」补录。工资、奖金和报销请在「非课时记录」登记。</p>}
     {picker}
     <LessonCategory label="课时类别" placeholder="请选择课时类别" className="" value={category} onChange={value => { setCategory(value); setDelivery?.(''); }} />
     {nonHourly && <p className={styles.warning} role="alert">「{category}」不计课时，请改用页面的「非课时记录」登记。</p>}
@@ -232,11 +234,11 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
     <p className={`${styles.note} ${styles.wide}`}>时间段选填，结束早于开始按次日计算。实际分钟可另填，留空时先按课时换算，再按时段计算。时薪按实际分钟折算。</p>
     <div className={styles.times}>
       <label>授课日期<input type="date" name="occurredOn" required value={date} onChange={e => setDate(e.target.value)} /></label>
-      <LessonTimeFields timing={timing} label="授课时长（分钟）" />
+      <LessonTimeFields timing={timing} label="授课时长（分钟）" allowPending={!original} />
     </div>
     <label>实际课时（选填）<input name="units" type="number" min="0.01" max="9999.99" step="0.01" value={units} onChange={e => setUnits(e.target.value)} placeholder="留空按每 60 分钟折算" /></label>
     <p className={styles.summary} aria-live="polite">
-      {units || minutes ? <strong>{Number(units || minutes / 60).toFixed(2)} 课时</strong> : '每 60 分钟计 1 课时'}
+      {pending ? <strong>待补时长 · 补录前不计入结算</strong> : minutes ? <strong>{Number(units || minutes / 60).toFixed(2)} 课时</strong> : '请填有效分钟或完整时段；暂不确定可将时间和课时全部留空。'}
       {timing.summary && ` · ${timing.summary}`}
     </p>
     {timing.error && <p role="alert" className={styles.warning}>{timing.error}</p>}
@@ -252,12 +254,26 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
   </EntryForm>;
 }
 
+function DurationFields({ lesson, form }: { lesson: Lesson; form: FormContext }) {
+  const [minutes, setMinutes] = useState('');
+  const [units, setUnits] = useState('');
+  return <EntryForm form={form} extra={{ lessonId: lesson.id, minutes: Number(minutes), units: units || undefined }}>
+    <div className={styles.wide}>
+      <strong>{lesson.occurredOn} · {lesson.teacherName} · {lesson.category}</strong>
+      <p className={styles.content}>{lesson.content}</p>
+      <p className={styles.note}>补录后按实际分钟核价，沿用原课次和凭证。无需填写起止时间。</p>
+    </div>
+    <label>实际分钟<input required type="number" min="1" max="1440" step="1" value={minutes} onChange={e => setMinutes(e.target.value)} /></label>
+    <label>实际课时（选填）<input type="number" min="0.01" max="9999.99" step="0.01" value={units} onChange={e => setUnits(e.target.value)} placeholder="留空按每 60 分钟折算" /></label>
+  </EntryForm>;
+}
+
 function AttendanceFields({ lesson, unit, form }: { lesson: Lesson; unit: Unit; form: FormContext }) {
   const [attendanceFileId, setAttendance] = useState<string>();
   const [uploading, setUploading] = useState(false);
   return <EntryForm form={form} disabled={uploading || !attendanceFileId} extra={{ lessonId: lesson.id, attendanceFileId }}>
     <div className={styles.wide}>
-      <strong>{lesson.occurredOn} · {lesson.category} · {lesson.minutes} 分钟</strong>
+      <strong>{lesson.occurredOn} · {lesson.category} · {lesson.minutes ? `${lesson.minutes} 分钟` : '待补时长'}</strong>
       <p className={styles.content}>{lesson.content}</p>
     </div>
     <div className={styles.wide}>
@@ -291,12 +307,13 @@ export default function EntryEditor({ request, entry, unit, close, saved }: {
     }
     const profile = entry.action === 'studentProfile' || entry.action === 'student';
     const name = profile ? fields.name : 'original' in entry ? entry.original.studentName : entry.name;
-    if (!name || (!profile && entry.action !== 'lessonAttendance' && !fields.content)) { setError('必填内容不能只包含空白。'); return; }
-    const related = entry.action === 'student' || entry.action === 'lessonAttendance' ? {} : entry.action === 'lessonCorrection' ? {
+    const supplement = entry.action === 'lessonAttendance' || entry.action === 'lessonDuration';
+    if (!name || (!profile && !supplement && !fields.content)) { setError('必填内容不能只包含空白。'); return; }
+    const related = entry.action === 'student' || supplement ? {} : entry.action === 'lessonCorrection' ? {
       studentId: entry.original.studentId, planId: entry.original.planId, originalId: entry.original.id,
       deliveryId: entry.original.deliveryId, teacherId: entry.original.teacherId,
     } : { studentId: entry.studentId, planId: entry.plan.id };
-    const data = entry.action === 'lessonAttendance' ? extra
+    const data = supplement ? extra
       : { department: entry.action === 'studentProfile' ? undefined : unit.code, ...related, ...fields, ...extra };
     setError(''); setBusy(true);
     try {
@@ -305,7 +322,7 @@ export default function EntryEditor({ request, entry, unit, close, saved }: {
       setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : '未能确认提交结果，请先核对操作日志，不要重复提交。');
       setBusy(false); return;
     }
-    saved(name, `${name} · ${titles[entry.action]}已完成。`);
+    saved(name, entry.action === 'lesson' && !extra.minutes ? `${name} · 已登记，待补时长，暂不计入结算。` : `${name} · ${titles[entry.action]}已完成。`);
   }
   const form = { busy, error, save, close };
   const title = titles[entry.action];
@@ -317,6 +334,7 @@ export default function EntryEditor({ request, entry, unit, close, saved }: {
     <p className={styles.context}>{unit.name}{'original' in entry ? ` · ${entry.original.studentName}（${entry.original.studentCode}） · ${entry.original.teacherName}` :
       entry.action !== 'student' && ` · ${entry.name}（${entry.code}） · ${entry.label}`}</p>
     {entry.action === 'studentProfile' ? <ProfileFields entry={entry} form={form} />
+      : entry.action === 'lessonDuration' ? <DurationFields lesson={entry.original} form={form} />
       : entry.action === 'lessonAttendance' ? <AttendanceFields lesson={entry.original} unit={unit} form={form} />
       : entry.action === 'lessonCorrection' ? <LessonFields original={entry.original} unit={unit} studentId={entry.original.studentId} form={form} />
       : staff.isError ? <div className="error-panel" role="alert">无法读取员工名单。<button type="button" className="button outline" onClick={() => void staff.refetch()}>重新加载</button></div>

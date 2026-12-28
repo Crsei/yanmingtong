@@ -312,7 +312,7 @@ func (w *workbookReader) sheet(p *workbookParts, s sheetSpec) error {
 		}
 		switch {
 		case lesson && p.lesson.header != 0:
-			if filled && len(w.Issues) < maxReadIssues {
+			if filled && len(w.Issues) < maxEntryIssues {
 				return w.lessonRow(p.lesson, line, cells)
 			}
 		case single:
@@ -342,7 +342,7 @@ func (w *workbookReader) sheet(p *workbookParts, s sheetSpec) error {
 			if line > 5004 {
 				return fmt.Errorf("「%s」第 %d 行超出 5000 行填写范围，请分批提交", s.Name, line)
 			}
-			if len(w.Issues) < maxReadIssues {
+			if s.Book == entryBook || len(w.Issues) < maxReadIssues {
 				return w.data(s, line, cells)
 			}
 		}

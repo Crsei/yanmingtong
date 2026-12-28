@@ -84,13 +84,13 @@ interface LessonClockFields {
   setDuration: (duration: string) => void;
 }
 
-export function LessonTimeFields({ timing, label, className }: {
-  timing: LessonClockFields; label: string; className?: string;
+export function LessonTimeFields({ timing, label, className, allowPending = false }: {
+  timing: LessonClockFields; label: string; className?: string; allowPending?: boolean;
 }) {
   return <>
     <label className={className}>开始时间（选填）<input name="startedAt" type="time" step="60" value={timing.start} onChange={e => timing.setStart(e.target.value)} /></label>
     <label className={className}>结束时间（选填）<input type="time" step="60" value={timing.end} onChange={e => timing.setEnd(e.target.value)} /></label>
-    <label className={className}>{label}<input name="minutes" type="number" required min="1" max="1440" step="1" inputMode="numeric" placeholder="1 至 1440" value={timing.duration} onChange={e => timing.setDuration(e.target.value)} /></label>
+    <label className={className}>{label}{allowPending && '（选填）'}<input name="minutes" type="number" required={!allowPending} min="1" max="1440" step="1" inputMode="numeric" placeholder={allowPending ? '可留空，稍后补录' : '1 至 1440'} value={timing.duration} onChange={e => timing.setDuration(e.target.value)} /></label>
   </>;
 }
 

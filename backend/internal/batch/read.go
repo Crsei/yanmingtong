@@ -274,7 +274,7 @@ func (w *workbookReader) load(x *row, field, name string) string {
 }
 
 func (w *workbookReader) issue(sheet string, line int, field, msg string) {
-	if len(w.Issues) >= maxReadIssues {
+	if w.book == entryBook && len(w.Issues) >= maxEntryIssues || w.book != entryBook && len(w.Issues) >= maxReadIssues {
 		return
 	}
 	// Prefer the concrete cause (e.g. a formula) to a second missing-value
@@ -422,11 +422,6 @@ func (w *workbookReader) data(s sheetSpec, line int, cells []xlsxCell) error {
 		}
 		if msg != "" {
 			w.issue(s.Name, line, col.name, msg)
-		}
-	}
-	if s.Book == entryBook && s.Name == "授课" && (x.get("实际分钟") != "" || x.get("实际课时") != "" || x.get("结束时间") != "") {
-		if field, msg := lessonMinutes(x.V); msg != "" {
-			w.issue(s.Name, line, field, msg)
 		}
 	}
 	x.Key = x.get(s.fields[0].name)

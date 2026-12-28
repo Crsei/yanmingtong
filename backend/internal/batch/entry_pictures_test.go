@@ -75,8 +75,13 @@ func TestEntryPicturePlacement(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rows, issues := ReadEntries(book(tc.drawing, tc.cell, tc.target), "lessons")
-			if len(rows) != 0 || len(issues) == 0 || issues[0].Row != tc.line {
+			if len(issues) == 0 || issues[0].Row != tc.line {
 				t.Fatalf("unsafe association not rejected at correct row: %+v", issues)
+			}
+			for _, row := range rows {
+				if tc.line == 0 || len(row.Pictures) != 0 {
+					t.Fatalf("unsafe attachment retained on line %d", row.Line)
+				}
 			}
 		})
 	}

@@ -79,6 +79,40 @@ func TestB0LessonMonth(t *testing.T) {
 	}
 	assert(`SELECT count(*)=1 FROM edu_recorded_lessons WHERE started_at='2026-10-18 09:00:00+08' AND ended_at='2026-10-18 10:30:00+08'
  AND minutes=47 AND units=1.25 AND entry_fee=156.67 AND proof_url IS NULL AND proof_file_id IS NULL AND attendance_file_id IS NULL`)
+	t.Run("pending duration and partial import", func(t *testing.T) {
+		mixed := managerRoster(t, blank, map[int][][]string{5: {
+			{"2026-10-19", "示例学生甲", "第一次指导", "论文", "", "", "", "", "未录制", "", "", "", "", "PENDING", "200"},
+			{"2026-10-20", "未建档学生", "无法关联", "论文", "", "45"},
+			{"2026-10-21", "示例学生甲", "金额有误", "论文", "", "60", "", "不是金额"},
+			{"2026-10-22", "示例学生甲", "错误价格不能留下任务", "论文", "", "60", "", "50", "", "", "", "", "", "BAD-RATE", "200"},
+			{"2026-10-23", "示例学生甲", "第二次指导", "论文", "暂无", "42", "0.75", "", "无"},
+		}})
+		plan := post(mixed, "lessons", "", defaults, 200)
+		if plan.Digest == "" || plan.Created != 2 || plan.Skipped != 3 || len(plan.Issues) < 5 {
+			t.Fatalf("partial plan: %+v", plan)
+		}
+		assert(`SELECT NOT EXISTS(SELECT FROM edu_lesson_imports WHERE reference='pending')`)
+		post(mixed, "lessons", plan.Digest, map[string]string{"department": "DEMO-D", "teacher": "示例教师乙"}, 409)
+		saved := post(mixed, "lessons", plan.Digest, defaults, 200)
+		if saved.BatchID == "" || saved.Created != 2 || saved.Skipped != 3 || len(saved.Issues) != len(plan.Issues) {
+			t.Fatalf("partial import: %+v", saved)
+		}
+		assert(`SELECT NOT EXISTS(SELECT FROM edu_services WHERE content='错误价格不能留下任务')
+ AND NOT EXISTS(SELECT FROM edu_recorded_lessons WHERE occurred_on='2026-10-19')
+ AND NOT EXISTS(SELECT FROM fin_claims c JOIN edu_lesson_imports i ON i.lesson_id=c.source_id WHERE i.reference='pending')
+ AND (SELECT count(*)=1 FROM edu_admin_lessons WHERE occurred_on='2026-10-19' AND minutes IS NULL AND units IS NULL AND proof_url IS NULL)
+ AND (SELECT count(*)=1 FROM edu_recorded_lessons WHERE occurred_on='2026-10-23' AND minutes=42 AND units=0.75 AND started_at IS NULL AND proof_url IS NULL)`)
+		var id string
+		must(t, db.QueryRow(ctx, `SELECT lesson_id FROM edu_lesson_imports WHERE reference='pending'`).Scan(&id))
+		payload := map[string]any{"data": map[string]any{"lessonId": id, "minutes": 47, "units": "1.25"}}
+		other.call(t, "POST", "/system/admin/lessonDuration", payload, nil, 403)
+		admin.call(t, "POST", "/system/admin/lessonDuration", payload, nil, 204)
+		admin.call(t, "POST", "/system/admin/lessonDuration", payload, nil, 409)
+		assert(`SELECT count(*)=1 FROM edu_recorded_lessons WHERE occurred_on='2026-10-19' AND minutes=47 AND units=1.25 AND entry_fee=156.67 AND started_at IS NULL`)
+		if again := post(mixed, "lessons", "", defaults, 200); again.Created != 0 || again.Digest != "" {
+			t.Fatalf("replay created more lessons: %+v", again)
+		}
+	})
 	// An identical display name must never silently link the wrong student's file.
 	admin.call(t, "POST", "/system/admin/student", map[string]any{"data": map[string]string{"department": "DEMO-D", "name": "示例学生甲", "code": "OTHER-01"}}, nil, 204)
 	ambiguous := post(book, "lessons", "", defaults, 200)

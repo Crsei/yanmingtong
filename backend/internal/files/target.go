@@ -34,7 +34,7 @@ func getTarget(ctx context.Context, tx pgx.Tx, a core.Actor, fileID uuid.UUID) (
 				(requested_department_id=$2 AND $3::text IN ('teacher','academic','advisor','finance'))
 				OR ($3::text='director' AND (
 					EXISTS (SELECT FROM file_upload_keys WHERE id=$1 AND user_id=$4 AND binding_id=$5)
-					OR EXISTS (SELECT FROM edu_recorded_lessons l WHERE l.student_id=workflow_resource_id
+					OR EXISTS (SELECT FROM edu_admin_lessons l WHERE l.student_id=workflow_resource_id
 						AND $1 IN (l.proof_file_id,l.attendance_file_id))
 				))
 			))

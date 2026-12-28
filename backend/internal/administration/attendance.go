@@ -32,7 +32,7 @@ func (s *Service) lessonAttendance(ctx context.Context, tx pgx.Tx, in lessonAtte
 	}
 	// Recheck after acquiring the same lesson lock as correction and claim creation.
 	var open bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM edu_recorded_lessons l WHERE l.id=$1 AND l.attendance_file_id IS NULL
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM edu_admin_lessons l WHERE l.id=$1 AND l.attendance_file_id IS NULL
 	 AND NOT EXISTS (SELECT FROM fin_claims c WHERE c.kind='lesson' AND c.source_id=l.id))`, in.LessonID).Scan(&open)
 	if err != nil {
 		return err

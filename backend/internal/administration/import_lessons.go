@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -23,17 +22,14 @@ const (
 	proofName      = "授课凭证文件名"
 )
 
-func (r *importRun) checkRows(rows []batch.EntryRow) []batch.Issue {
+func (r *importRun) checkRows(rows []batch.EntryRow, blocked map[importPosition]bool) []batch.Issue {
 	var issues []batch.Issue
-	used := make(map[string]int)
 	logins := make(map[identity.ImportLogin]int)
 	names := make(map[string]batch.EntryRow)
 	seen := make(map[[3]string]int)
 	for _, row := range rows {
-		if len(issues) >= 100 {
-			break
-		}
 		issue := func(field, message string) {
+			blocked[importPosition{row.Sheet, row.Line}] = true
 			issues = append(issues, batch.Issue{Sheet: row.Sheet, Row: row.Line, Field: field, Message: message})
 		}
 		v := row.Fields
@@ -41,6 +37,7 @@ func (r *importRun) checkRows(rows []batch.EntryRow) []batch.Issue {
 			key := strings.ToLower(v["姓名"])
 			if prior, exists := names[key]; exists {
 				if v["登录标识"] == "" || prior.Fields["登录标识"] == "" {
+					blocked[importPosition{row.Sheet, prior.Line}] = true
 					issue("姓名", fmt.Sprintf("与第 %d 行重名（%s）。请分别填写不同的工号、手机号或邮箱，并在学生和授课表使用对应标识。", prior.Line, v["姓名"]))
 				}
 			} else {
@@ -53,6 +50,7 @@ func (r *importRun) checkRows(rows []batch.EntryRow) []batch.Issue {
 			if !ok {
 				issue("登录标识", "请填写有效的工号、邮箱或手机号。")
 			} else if line := logins[login]; line != 0 {
+				blocked[importPosition{row.Sheet, line}] = true
 				issue("登录标识", fmt.Sprintf("与第 %d 行是同一登录标识。", line))
 			}
 			logins[login] = row.Line
@@ -64,7 +62,7 @@ func (r *importRun) checkRows(rows []batch.EntryRow) []batch.Issue {
 			keyField = "专业编码"
 		case "授课":
 			keyField = "课次编号"
-			if v[keyField] == "" && v["实际分钟"] != "" {
+			if v[keyField] == "" && !row.NonHourly() {
 				// A missing code must survive reordering and evidence supplements.
 				key := strings.Join([]string{v["日期"], v["老师登录标识"], v["学号"], v["学生姓名"], v["类别"], v["内容"], v["开始时间"]}, "\x00")
 				sum := sha256.Sum256([]byte(key))
@@ -76,6 +74,7 @@ func (r *importRun) checkRows(rows []batch.EntryRow) []batch.Issue {
 		if row.Sheet != "授课" || v[keyField] != "" {
 			key := [3]string{row.Sheet, v["部门编码"], strings.ToLower(v[keyField])}
 			if line := seen[key]; line != 0 {
+				blocked[importPosition{row.Sheet, line}] = true
 				issue(keyField, fmt.Sprintf("同部门编号与第 %d 行重复。", line))
 			}
 			seen[key] = row.Line
@@ -96,45 +95,16 @@ func (r *importRun) checkRows(rows []batch.EntryRow) []batch.Issue {
 			issue("课次编号", "课次编号最多 80 字。")
 		}
 		minutes, _ := strconv.Atoi(v["实际分钟"])
-		if v["实际分钟"] == "" {
-			if v["课时费（元）"] == "" || v["时薪（元）"] != "" || v["实际课时"] != "" || v["开始时间"] != "" || v["结束时间"] != "" {
-				issue("课时费", "无时长按非课时记录登记，请填写原金额并留空时薪、时间段和课时。")
+		if row.NonHourly() {
+			if v["课时费（元）"] == "" || v["时薪（元）"] != "" {
+				issue("课时费", "非课时记录请填写原金额并留空时薪。")
 			}
-		} else if minutes < 1 || minutes > 1440 {
+		} else if v["实际分钟"] != "" && (minutes < 1 || minutes > 1440) {
 			issue("实际分钟", "实际分钟应为 1 至 1440 的整数。")
 		} else if v["学生姓名"] == "" {
 			issue("学生姓名", "请填写本次授课的学生姓名。")
 		} else if v["类别"] == "工资" || v["类别"] == "报销" || v["类别"] == "奖金" {
 			issue("类别", "工资、报销和奖金请留空时间段、分钟和课时，只填原金额。")
-		}
-		for _, field := range []string{attendanceName, proofName} {
-			name := v[field]
-			if name == "" {
-				continue
-			}
-			ext := strings.ToLower(path.Ext(name))
-			switch {
-			case strings.ContainsAny(name, `/\:`):
-				issue(field, "只填写文件名和扩展名，不填路径。")
-			case field == attendanceName && ext != ".jpg" && ext != ".jpeg" && ext != ".png":
-				issue(field, "参会时间截图仅接受 PNG 或 JPEG。")
-			case used[name] != 0:
-				issue(field, fmt.Sprintf("文件已用于第 %d 行，请为每份证明单独选择原件。", used[name]))
-			case (field == proofName || v["实际分钟"] == "") && r.input.Attachments[name] == nil:
-				issue(field, "未选择「"+name+"」。请补选同名附件，不提供时请清空文件名。")
-			}
-			used[name] = row.Line
-		}
-		if proof, ok := r.checksums[v[proofName]]; ok && proof == r.checksums[v[attendanceName]] {
-			issue(proofName, "授课凭证和参会时间截图不能为同一份文件。")
-		}
-	}
-	for name := range r.input.Attachments {
-		if len(issues) >= 100 {
-			break
-		}
-		if used[name] == 0 {
-			issues = append(issues, batch.Issue{Sheet: "授课", Field: "授课附件", Message: "表中没有引用「" + name + "」，请核对文件名或移除附件。"})
 		}
 	}
 	return issues
@@ -238,7 +208,11 @@ func (r *importRun) lessonRow(v map[string]string) (string, bool, error) {
 	v["老师登录标识"] = teacher
 	source := &lessonImport{reference: strings.ToLower(v["课次编号"]), digest: lessonFingerprint(v, [32]byte{}, proof)}
 	v["老师登录标识"] = spelling
-	summary := fmt.Sprintf("%s · %s · %s · %s（%s） · %s · %s · %s 分钟", v["课次编号"], v["部门编码"], v["日期"], e.name, v["学号"], v["老师登录标识"], v["类别"], v["实际分钟"])
+	duration := "待补时长，不计结算"
+	if v["实际分钟"] != "" {
+		duration = v["实际分钟"] + " 分钟"
+	}
+	summary := fmt.Sprintf("%s · %s · %s · %s（%s） · %s · %s · %s", v["课次编号"], v["部门编码"], v["日期"], e.name, v["学号"], v["老师登录标识"], v["类别"], duration)
 	if v["结束时间"] != "" {
 		summary += " · " + v["开始时间"] + "–" + v["结束时间"]
 	}

@@ -185,6 +185,9 @@ func checkDepartmentCommand(ctx context.Context, tx pgx.Tx, session identity.Ses
 		return checkDepartmentTeaching(ctx, tx, session, in.Department, in.StudentID, in.PlanID, in.TeacherID)
 	case *lessonCorrectionInput:
 		return checkDepartmentTeaching(ctx, tx, session, in.Department, in.StudentID, in.PlanID, in.TeacherID)
+	case *lessonDurationInput:
+		return requireDepartmentRow(tx.QueryRow(ctx, `SELECT true FROM edu_lesson_facts l
+ JOIN acq_students s ON s.id=l.student_id WHERE l.id=$1 AND s.department_id=$2 FOR NO KEY UPDATE OF l`, in.LessonID, a.DepartmentID))
 	case *lessonAttendanceInput:
 		return requireDepartmentRow(tx.QueryRow(ctx, `SELECT true FROM edu_lesson_facts l
  JOIN acq_students s ON s.id=l.student_id JOIN edu_lesson_imports i ON i.lesson_id=l.id AND i.department_id=s.department_id

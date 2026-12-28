@@ -174,26 +174,11 @@ func (w *workbookReader) lessonRow(layout lessonLayout, line int, cells []xlsxCe
 			issue(field, "必填项不能为空")
 		}
 	}
-	if start == "" && v["实际分钟"] == "" && v["实际课时"] == "" {
-		if v["课时费（元）"] == "" {
-			issue("课时费（元）", "无时长的非课时记录须填写金额。")
-		}
-	} else {
-		if len(v["日期"]) == 7 {
-			issue("日期", "授课日期须填写到日。")
-		}
-		if v["学生姓名"] == "" {
-			issue("学生姓名", "授课记录须填写学生姓名。")
-		}
-		if start != "" {
-			v["开始时间"] = start
-		}
-		if end != "" {
-			v["结束时间"] = end
-		}
-		if field, msg := lessonMinutes(v); msg != "" {
-			issue(field, msg)
-		}
+	if start != "" {
+		v["开始时间"] = start
+	}
+	if end != "" {
+		v["结束时间"] = end
 	}
 	w.Rows = append(w.Rows, &row{Book: entryBook, Sheet: "授课", Line: line, V: v, Key: v["课次编号"]})
 	return nil
@@ -281,6 +266,25 @@ func lessonMinutes(v map[string]string) (string, string) {
 	}
 	v["实际分钟"] = strconv.Itoa(minutes)
 	return "", ""
+}
+
+// A dated student lesson can await its duration. Month-only items and
+// non-teaching payments must never create a student or teaching assignment.
+func (row EntryRow) NonHourly() bool {
+	v := row.Fields
+	if v["实际分钟"] != "" {
+		return false
+	}
+	if len(v["日期"]) == 7 || v["学生姓名"] == "" {
+		return true
+	}
+	switch v["类别"] {
+	case "工资", "奖金", "报销":
+		return true
+	case "聊单咨询":
+		return v["课时费（元）"] != "" && v["学号"] == ""
+	}
+	return false
 }
 
 func lessonFilename(name string, pdf bool) bool {

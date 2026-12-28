@@ -133,7 +133,8 @@ func queueImport(ctx context.Context, tx pgx.Tx, a core.Actor, lessonID string, 
  JOIN departments d ON d.id=i.department_id JOIN users u ON u.id=l.teacher_id
  JOIN role_bindings b ON b.id=l.entry_binding_id
  LEFT JOIN role_bindings admin ON admin.id=nullif(current_setting('ymt.system_binding',true),'')::uuid
- WHERE l.id=$1 AND l.entry_fee>0 AND (nullif($2,'')::uuid IS NULL OR d.id=nullif($2,'')::uuid)
+ WHERE l.id=$1 AND EXISTS(SELECT FROM edu_recorded_lessons current_lesson WHERE current_lesson.id=l.id AND current_lesson.entry_fee>0)
+ AND (nullif($2,'')::uuid IS NULL OR d.id=nullif($2,'')::uuid)
  AND u.id IS DISTINCT FROM nullif($3,'')::uuid FOR NO KEY UPDATE OF l FOR SHARE OF d,u`, lessonID, a.DepartmentID, a.UserID).Scan(&submitter)
 	if err != nil {
 		return "", err
