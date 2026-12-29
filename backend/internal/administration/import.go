@@ -106,11 +106,26 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	contracts := input.Scope == "contracts"
-	if contracts && (!session.SystemAdmin || session.DepartmentAdmin || session.SystemPreview || session.PreviewAdminID != "") {
+	if session.SystemPreview || session.PreviewAdminID != "" || (!contracts && !session.SystemAdmin && !session.DepartmentAdmin) {
 		return ImportResult{}, outsideDepartment()
+	}
+	delegated := contracts && !session.SystemAdmin
+	// Directors pass the system route guard for their local roster. That
+	// permission alone must not open the company contract import.
+	if delegated && session.DepartmentAdmin {
+		allowed, err := s.CanImportContracts(ctx, session)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		if !allowed {
+			return ImportResult{}, outsideDepartment()
+		}
 	}
 	rows, issues := batch.ReadEntries(input.Workbook, input.Scope)
 	for _, row := range rows {
+		if delegated && row.Sheet != "合同" {
+			return ImportResult{}, core.Fail(403, "receipt_import_forbidden", "当前岗位只能导入合同，请将「收款」表的数据行留空。")
+		}
 		if row.Sheet == "授课" {
 			if row.Fields["部门编码"] == "" {
 				row.Fields["部门编码"] = input.Department
@@ -170,7 +185,12 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 		defer stop()
 		_ = tx.Rollback(cleanup)
 	}()
-	if err := s.auth.AuthorizeSystem(ctx, tx, session); err != nil {
+	if delegated {
+		err = r.authorizeContractEmployee(ctx, tx)
+	} else {
+		err = s.auth.AuthorizeSystem(ctx, tx, session)
+	}
+	if err != nil {
 		return ImportResult{}, err
 	}
 	var available bool
@@ -184,10 +204,13 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 		return ImportResult{}, err
 	}
 	r.tx = tx
-	r.ctx = files.WithSystemAuthorization(core.WithTransaction(ctx, s.pool, tx), func(ctx context.Context, tx pgx.Tx) error {
-		return s.auth.AuthorizeSystem(ctx, tx, session)
-	})
-	if session.DepartmentAdmin {
+	r.ctx = core.WithTransaction(ctx, s.pool, tx)
+	if !delegated {
+		r.ctx = files.WithSystemAuthorization(r.ctx, func(ctx context.Context, tx pgx.Tx) error {
+			return s.auth.AuthorizeSystem(ctx, tx, session)
+		})
+	}
+	if session.DepartmentAdmin && !contracts {
 		// Validate the whole input before creating accounts or processing attachments.
 		var code string
 		if err := tx.QueryRow(ctx, `SELECT code FROM departments WHERE id=$1 FOR SHARE`, session.Actor.DepartmentID).Scan(&code); err != nil {

@@ -8,12 +8,14 @@ import { isSalesId, parseSalesSearch } from './features/sales/model';
 import { Failure, Loading } from './ui/Feedback';
 import { pages } from './features/portal/catalog';
 import { PrivateScreen, PublicScreen } from './features/portal/Screen';
+import { useContractImportAccess } from './features/system/useContractImportAccess';
 import { salesPreview, workspaceAvailable, workspacePreview } from './features/portal/availability';
 
 const LoginScreen = lazy(() => import('./features/login/LoginScreen').then(({ LoginScreen }) => ({ default: LoginScreen })));
 const PasswordScreen = lazy(() => import('./features/password/PasswordScreen'));
 const SetupScreen = lazy(() => import('./features/setup/SetupScreen'));
 const SystemAdmin = lazy(() => import('./features/system/SystemAdmin'));
+const ManagerImport = lazy(() => import('./features/system/ManagerImport'));
 const GlobalWorkspace = lazy(() => import('./features/system/GlobalWorkspace'));
 const SalesAreaView = lazy(() => import('./features/sales/SalesArea').then(m => ({ default: m.SalesArea })));
 const SalesListView = lazy(() => import('./features/sales/SalesLeads').then(m => ({ default: m.SalesLeads })));
@@ -139,6 +141,18 @@ function ProtectedWorkspace({ area = 'business' }: { area?: 'business' | 'passwo
   </>;
 }
 const home = createRoute({ getParentRoute: () => privateLayout, path: 'home', component: Home });
+const contractImport = createRoute({ getParentRoute: () => privateLayout, path: 'contract-import', component: ContractImportRoute });
+function ContractImportRoute() {
+  const { session } = useWorkspace();
+  const access = useContractImportAccess();
+  if (access.isError) return <Failure error={access.error} retry={() => void access.refetch()} />;
+  if (access.isLoading) return <Loading>正在核对合同导入权限…</Loading>;
+  if (!access.data) return <section className="panel"><h1>当前岗位未获批量导入合同权限</h1>
+    <p>请联系超级管理员，在「员工与权限」中为当前岗位开启权限。</p><Link to="/home">返回工作台</Link></section>;
+  return <Suspense fallback={<Loading>正在打开合同导入…</Loading>}>
+    <ManagerImport csrfToken={session.csrfToken} />
+  </Suspense>;
+}
 const preview = createRoute({ getParentRoute: () => privateLayout, path: 'preview', component: () => PreviewConsole
   ? <Suspense fallback={<Loading>正在打开预览台…</Loading>}><PreviewConsole /></Suspense>
   : <Replace to="/home" /> });
@@ -190,7 +204,7 @@ const publicPages = pages.filter(page => page.anonymous).map(page => createRoute
   validateSearch: (raw: Record<string, unknown>) => ({ kind: page.screen === 'publicAdmissions' && raw.kind === 'pre_admission' ? 'pre_admission' : undefined }),
 }));
 export const router = createRouter({
-  routeTree: root.addChildren([index, signIn, setup, password, system, directory, ...publicPages, privateLayout.addChildren([home, preview, inbox, salesLayout.addChildren([salesList, salesDetail]), ...privatePages])]),
+  routeTree: root.addChildren([index, signIn, setup, password, system, directory, ...publicPages, privateLayout.addChildren([home, preview, inbox, contractImport, salesLayout.addChildren([salesList, salesDetail]), ...privatePages])]),
   search: { strict: true },
   defaultPreload: false,
   // Decimal cursors may exceed JS integer precision; do not parse query values as JSON.

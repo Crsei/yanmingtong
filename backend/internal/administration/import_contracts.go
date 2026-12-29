@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"yanmingtong/backend/internal/batch"
 	"yanmingtong/backend/internal/core"
+	"yanmingtong/backend/internal/files"
 	"yanmingtong/backend/internal/finance"
 	"yanmingtong/backend/internal/identity"
 )
@@ -146,7 +147,14 @@ func (r *importRun) contractDigest(v map[string]string, field string) []byte {
 }
 
 func (r *importRun) contractAttachment(dept, purpose, parent, name string) (string, error) {
-	id, file, err := r.objects.PrepareImport(r.ctx, r.tx, r.session.Actor, dept, purpose, parent, name, r.input.Attachments[name])
+	var id string
+	var file files.ImportFile
+	var err error
+	if r.session.SystemAdmin {
+		id, file, err = r.objects.PrepareImport(r.ctx, r.tx, r.session.Actor, dept, purpose, parent, name, r.input.Attachments[name])
+	} else {
+		id, file, err = r.objects.PrepareEmployeeOriginal(r.ctx, r.tx, r.session.Actor, dept, parent, name, r.input.Attachments[name])
+	}
 	if err != nil {
 		return "", err
 	}

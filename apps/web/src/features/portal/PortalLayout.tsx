@@ -9,6 +9,7 @@ import { PageLink } from '../../ui/Business';
 import { Failure } from '../../ui/Feedback';
 import ExportMenu from '../exports/ExportMenu';
 import SystemPreviewBar from '../system/SystemPreviewBar';
+import { useContractImportAccess } from '../system/useContractImportAccess';
 import { menuFor, type Role } from './catalog';
 import './workspace.css';
 
@@ -107,6 +108,7 @@ export default function PortalLayout({ signOut, error, identitySwitcher }: { sig
   const {role, displayName, departmentName} = session;
   const location = useLocation();
   const consoleOpen = location.pathname === '/preview';
+  const contractAccess = useContractImportAccess();
   const access = useQuery({ queryKey: ['portal','dividend-access',session.bindingId], enabled: !consoleOpen && !session.systemPreview,
     queryFn: async ({signal}) => dataOrThrow(await api.GET('/me/dividend-access', {signal})) });
   const brand = <><img src="/brand/symbol.png" alt="" width="34" height="25" />研明通</>;
@@ -118,6 +120,9 @@ export default function PortalLayout({ signOut, error, identitySwitcher }: { sig
     <main className="workspace-main">{error != null && <Failure error={error} />}<Outlet /></main>
   </div>;
   const entries = entriesFor(role, access.isSuccess && access.data);
+  if (contractAccess.isSuccess && contractAccess.data) {
+    entries.push({ path: '/contract-import', title: '批量导入合同', icon: 'Contact' });
+  }
   const learner = role === 'student';
   const path = location.pathname;
   const page = path === '/home' ? landing[role] ?? path : path === '/student' ? '/home' : path;
@@ -135,9 +140,8 @@ export default function PortalLayout({ signOut, error, identitySwitcher }: { sig
   const menu = entries.filter(item => item.path !== '/student' && (item.path !== '/home' || !landing[role]));
   const order = primary[role];
   const main = order ? menu.filter(item => order.includes(item.path)).sort((a,b) => order.indexOf(a.path) - order.indexOf(b.path)) : menu;
-  const more = order ? menu.filter(item => !order.includes(item.path) && item.path !== '/finance/dividends' && (!learner || item.path !== '/inbox')) : [];
-  const granted = order && menu.find(item => item.path === '/finance/dividends');
-  if (granted) main.push(granted);
+  const more = order ? menu.filter(item => !order.includes(item.path) && item.path !== '/finance/dividends' && item.path !== '/contract-import' && (!learner || item.path !== '/inbox')) : [];
+  if (order) main.push(...menu.filter(item => item.path === '/finance/dividends' || item.path === '/contract-import'));
   if (session.systemAdmin || session.departmentAdmin) main.unshift({ path: '/system', title: session.departmentAdmin ? '部门管理' : '系统管理', icon: 'LayoutDashboard' });
   const space = `${spaceLabel[role] ?? userRole}工作空间`;
   const workspaceMenu = more.length ? <MorePages key={path} title={learner ? displayName : more.find(i => i.path === active)?.title ?? space}>

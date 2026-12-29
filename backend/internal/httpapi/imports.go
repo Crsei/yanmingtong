@@ -148,6 +148,14 @@ func readImportForm(reader *multipart.Reader) (administration.ImportInput, error
 	return in, nil
 }
 
+func (s *server) ContractImportAccess(ctx context.Context, _ ContractImportAccessRequestObject) (ContractImportAccessResponseObject, error) {
+	allowed, err := s.admin.CanImportContracts(ctx, state(ctx).session)
+	if err != nil {
+		return nil, err
+	}
+	return ContractImportAccess200JSONResponse(allowed), nil
+}
+
 func (s *server) ImportSystemData(ctx context.Context, req ImportSystemDataRequestObject) (ImportSystemDataResponseObject, error) {
 	in, err := readImportForm(req.Body)
 	if err != nil {

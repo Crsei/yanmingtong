@@ -121,6 +121,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/contract-import-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前登录岗位是否允许批量导入已签合同，不代表有权导入收款 */
+        get: operations["contractImportAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/imports": {
         parameters: {
             query?: never;
@@ -132,7 +149,7 @@ export interface paths {
         put?: never;
         /**
          * 预检及批量导入名单、授课或已签合同与收款
-         * @description 超级管理员可导入历史合同及收款，整批通过才可确认。部门负责人仅可导入本部门名单、授课。预检不保存业务记录或文件。确认须在 15 分钟内提交同一范围、人员、文件、凭证及预检摘要；不覆盖已有数据。
+         * @description 超级管理员可导入历史合同及收款；获授权的员工仅可导入合同，不得提交收款。部门负责人另可导入本部门名单、授课。预检不保存业务记录或文件。确认须在 15 分钟内提交同一范围、人员、文件、凭证及预检摘要；不覆盖已有数据。
          */
         post: operations["importSystemData"];
         delete?: never;
@@ -5808,6 +5825,29 @@ export interface operations {
             default: components["responses"]["Unexpected"];
         };
     };
+    contractImportAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅用于展示入口。预检及确认导入均独立核验权限。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": boolean;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
     importSystemData: {
         parameters: {
             query?: never;
@@ -5903,7 +5943,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection" | "lessonAttendance" | "lessonDuration" | "financeDepartment" | "offer";
+                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "contractAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection" | "lessonAttendance" | "lessonDuration" | "financeDepartment" | "offer";
             };
             cookie?: never;
         };

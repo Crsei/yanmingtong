@@ -10,7 +10,10 @@
 .admin-line { display:flex; gap:8px 12px; flex-wrap:wrap; align-items:center }
 .admin-line > * { min-width:0 }
 .admin-line button,#admin .title button { padding:5px 12px; white-space:normal }
-.admin-line button[aria-pressed=true] { background:#eaf7f1; color:#185c47; border-color:#a3d8c8 }
+.admin-line button[aria-pressed=true], .admin-line [role=switch][aria-checked=true] { background:#eaf7f1; color:#185c47; border-color:#a3d8c8 }
+.admin-line [role=switch] { display:inline-flex; align-items:center; gap:8px; }
+.admin-line [role=switch]::before { content:''; width:30px; height:18px; border-radius:12px; background:radial-gradient(circle at 9px 50%,white 6px,transparent 7px) #708096; }
+.admin-line [role=switch][aria-checked=true]::before { background:radial-gradient(circle at 21px 50%,white 6px,transparent 7px) #167452; }
 .admin-unit p + .admin-line,.admin-person > .admin-line,.admin-binding p + .admin-line { margin-top:10px }
 .admin-dialog { width:min(640px,94vw); max-width:94vw; max-height:92dvh; overflow:auto; color:inherit; border:0; border-radius:14px; padding:26px; box-shadow:0 12px 60px #13274625; overscroll-behavior:contain }
 .admin-dialog label { min-width:0 }

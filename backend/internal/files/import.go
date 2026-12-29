@@ -33,9 +33,19 @@ func ValidateImport(name string, data []byte) error {
 }
 
 func (s *Service) PrepareImport(ctx context.Context, tx pgx.Tx, a core.Actor, department, purpose, parent, name string, data []byte) (string, ImportFile, error) {
+	return s.prepareImport(ctx, tx, a, department, purpose, parent, name, data, false)
+}
+
+// PrepareEmployeeOriginal only stages an original for an authorized historical
+// import. It does not confer access to system uploads or receipt evidence.
+func (s *Service) PrepareEmployeeOriginal(ctx context.Context, tx pgx.Tx, a core.Actor, department, lead, name string, data []byte) (string, ImportFile, error) {
+	return s.prepareImport(ctx, tx, a, department, originalPurpose, lead, name, data, true)
+}
+
+func (s *Service) prepareImport(ctx context.Context, tx pgx.Tx, a core.Actor, department, purpose, parent, name string, data []byte, employeeOriginal bool) (string, ImportFile, error) {
 	var file ImportFile
 	manager := a.Role == "director" && (purpose == originalPurpose || purpose == "finance_evidence" && parent != a.UserID)
-	if department != a.DepartmentID && purpose != lessonEvidencePurpose && !manager {
+	if department != a.DepartmentID && purpose != lessonEvidencePurpose && !manager && !employeeOriginal {
 		return "", file, notFound()
 	}
 	if err := ValidateImport(name, data); err != nil {
@@ -53,7 +63,19 @@ func (s *Service) PrepareImport(ctx context.Context, tx pgx.Tx, a core.Actor, de
 		return "", file, err
 	}
 	t := uploadTarget{purpose: purpose, departmentID: department}
-	if manager {
+	if employeeOriginal {
+		var allowed bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM acq_contract_import_bindings b
+ JOIN acq_leads l ON l.id=$3 AND l.department_id=$4 AND l.status<>'已签单'
+ WHERE b.binding_id=$1 AND b.user_id=$2 AND b.enabled)`, a.BindingID, a.UserID, parent, department).Scan(&allowed)
+		if err != nil {
+			return "", file, err
+		}
+		if !allowed {
+			return "", file, notFound()
+		}
+		t.leadID = parent
+	} else if manager {
 		if err := checkSystem(ctx, tx, a); err != nil {
 			return "", file, err
 		}

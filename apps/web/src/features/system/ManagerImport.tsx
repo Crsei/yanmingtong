@@ -1,6 +1,6 @@
 import type { components } from '@yanmingtong/api-client';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AdminRequest, Unit } from './EntryEditor';
 import { ApiFailure, explain, type Problem } from '../../lib/api';
 import { refreshSession } from '../../lib/session';
@@ -48,11 +48,11 @@ async function postImport(body: FormData, csrfToken: string, signal: AbortSignal
   throw new Error(`HTTP ${response.status}`);
 }
 
-function Picker({ multiple = false, contracts, files, onChange }: {
-  multiple?: boolean; contracts: boolean; files: File[]; onChange: (files: File[]) => void;
+function Picker({ multiple = false, contracts, contractsOnly, files, onChange }: {
+  multiple?: boolean; contracts: boolean; contractsOnly: boolean; files: File[]; onChange: (files: File[]) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const label = !multiple ? 'Excel 工作簿或 ZIP' : contracts ? '合同原件与收款凭证' : '授课附件';
+  const label = !multiple ? 'Excel 工作簿或 ZIP' : contractsOnly ? '合同原件' : contracts ? '合同原件与收款凭证' : '授课附件';
   const hint = multiple ? 'attachment-hint' : 'workbook-hint';
   return <div className={styles.picker}>
     <div className={styles.line}>
@@ -178,8 +178,9 @@ function Preview({ report, contracts }: { report: Report; contracts: boolean }) 
 
 type Employee = { id: string; name: string; identifier: string };
 
-export default function ManagerImport({ request: adminRequest, csrfToken, departmentName }: { request: AdminRequest; csrfToken: string; departmentName?: string }) {
-  const [scope, setScope] = useState<Scope>('all');
+export default function ManagerImport({ request: adminRequest, csrfToken, departmentName }: { request?: AdminRequest; csrfToken: string; departmentName?: string }) {
+  const contractsOnly = !adminRequest;
+  const [scope, setScope] = useState<Scope>(contractsOnly ? 'contracts' : 'all');
   const contracts = scope === 'contracts';
   const readsLessons = scope === 'all' || scope === 'lessons';
   const readsRoster = scope === 'all' || scope === 'roster';
@@ -191,10 +192,10 @@ export default function ManagerImport({ request: adminRequest, csrfToken, depart
   const namesId = useId();
   const client = useQueryClient();
   const units = useQuery({ queryKey: ['system', 'importUnits'], enabled: readsLessons, gcTime: 0,
-    queryFn: async (): Promise<Unit[]> => (await adminRequest('admin/units')).json() });
+    queryFn: adminRequest ? async (): Promise<Unit[]> => (await adminRequest('admin/units')).json() : skipToken });
   const department = departmentName ? units.data?.[0]?.code ?? '' : unit;
   const people = useQuery({ queryKey: ['system', 'recordStaff', department], enabled: readsLessons && !!department, gcTime: 0,
-    queryFn: async (): Promise<Employee[]> => (await adminRequest(`admin/recordStaff?department=${encodeURIComponent(department)}`)).json() });
+    queryFn: adminRequest ? async (): Promise<Employee[]> => (await adminRequest(`admin/recordStaff?department=${encodeURIComponent(department)}`)).json() : skipToken });
   const [pending, setPending] = useState<'check' | 'commit'>();
   const [outcome, setOutcome] = useState<Outcome>();
   const request = useRef<AbortController | null>(null);
@@ -255,11 +256,15 @@ export default function ManagerImport({ request: adminRequest, csrfToken, depart
           void client.invalidateQueries({ queryKey: ['system', 'importUnits'] });
           void client.invalidateQueries({ queryKey: ['system', 'recordStaff'] });
         }
+        if (contracts) void client.invalidateQueries({ queryKey: ['portal'] });
         clearFiles();
         setOutcome({ kind: 'success', report: result, scope });
       } else setOutcome({ kind: 'preview', report: result });
     } catch (error) {
       if (controller.signal.aborted) return;
+      if (contractsOnly && error instanceof ApiFailure && error.status === 403) {
+        void client.invalidateQueries({ queryKey: ['portal', 'contract-import-access'] });
+      }
       const message = commit && !(error instanceof ApiFailure)
         ? '未能确认导入结果，请先核对操作日志，不要重复提交。' : explain(error);
       setOutcome({ kind: 'error', message });
@@ -272,8 +277,10 @@ export default function ManagerImport({ request: adminRequest, csrfToken, depart
   return <section className={`panel ${styles.root}`} aria-label="批量导入">
     <header className={styles.line}>
       <div>
-        <h2 ref={heading} tabIndex={-1}>批量导入</h2>
-        <p className={styles.note}>{contracts
+        <h2 ref={heading} tabIndex={-1}>{contractsOnly ? '批量导入合同' : '批量导入'}</h2>
+        <p className={styles.note}>{contractsOnly
+          ? '仅可补录各业务部门的已签历史合同，不自动生成佣金。请保留「收款」工作表，数据行全部留空。'
+          : contracts
           ? '仅补录已签历史合同和收款，不执行新签约规则，不自动生成新佣金。预检发现问题时，须全部修正后再提交。'
           : '每批最多 500 行，可新增 100 名员工。预检有提示也可确认导入；有误的选填项留空，关键数据不明确的行跳过。'}</p>
         {departmentName && <p className={styles.note}>仅可导入「{departmentName}」的员工、学生和课次。负责人、财务岗位和跨部门关联由超级管理员办理。</p>}
@@ -288,7 +295,7 @@ export default function ManagerImport({ request: adminRequest, csrfToken, depart
         </div>}
     </header>
     {outcome?.kind !== 'success' && <fieldset disabled={!!pending} className={styles.inputs}>
-      <div className={styles.scope} role="radiogroup" aria-label="导入范围">
+      {!contractsOnly && <div className={styles.scope} role="radiogroup" aria-label="导入范围">
         <strong>导入范围</strong>
         {(Object.keys(scopes) as Scope[]).map(value => value === 'contracts' && departmentName !== undefined ? null : <label key={value}>
           <input type="radio" name="importScope" value={value} checked={scope === value} onChange={() => {
@@ -298,8 +305,10 @@ export default function ManagerImport({ request: adminRequest, csrfToken, depart
             setScope(value);
           }} />{scopes[value]}
         </label>)}
-      </div>
-      <p className={styles.note}>{contracts
+      </div>}
+      <p className={styles.note}>{contractsOnly
+        ? '请下载模板，从「合同」第 5 行起填写，每份合同一行。合同编号全公司唯一，问题需整批修正后再提交。'
+        : contracts
         ? '请使用专用模板，从第 5 行填写，两表合计最多 500 行。可只填一张表，另一张保留表头。先导入合同，再按合同编号关联收款。'
         : scope === 'roster'
         ? '只读取部门与专业、员工、学生，不会导入任何课次或费用。'
@@ -310,7 +319,8 @@ export default function ManagerImport({ request: adminRequest, csrfToken, depart
         <dt>学生</dt><dd>业务部门填编码或唯一名称。只匹配该部门已有学生；填学号时不回退到姓名，未填学号时姓名须唯一。</dd>
         <dt>销售与博主</dt><dd>填已有员工的工号或唯一姓名。多个岗位可写「部门编码/登录标识」，岗位部门可与学生部门不同。学生已有其他销售时不能覆盖。</dd>
         <dt>来源</dt><dd>来源渠道、博主、中介和转介绍人均选填，可同时填写。中介和转介绍人按文字记录。</dd>
-        <dt>收款</dt><dd>合同币种默认 CNY，收款沿用合同币种。账户类型选对公或对私，未收齐时填写余款到期日。</dd>
+        {contractsOnly ? <><dt>合同原件</dt><dd>每份合同须有独立原件，表内填完整文件名。合同币种默认 CNY。</dd></>
+          : <><dt>收款</dt><dd>合同币种默认 CNY，收款沿用合同币种。账户类型选对公或对私，未收齐时填写余款到期日。</dd></>}
       </dl>}
       {readsLessons && <div className={styles.guide}>
           <p><b>按老师导入月表</b>　下方只补充表内空缺的部门和员工。学生在本部门同名时请填学号。类别可直接输入新名称。</p>
@@ -331,12 +341,12 @@ export default function ManagerImport({ request: adminRequest, csrfToken, depart
           <p className={styles.note}>新版表 I 列可填链接或贴授课凭证，J 列贴参会截图。每格一张 PNG 或 JPEG，浮动图片按左上角定位。含贴图最多 200 件，单件 ≤ 10 MiB。</p>
       </div>}
       <div className={styles.pickers}>
-        <Picker contracts={contracts} files={workbook ? [workbook] : []} onChange={files => {
+        <Picker contracts={contracts} contractsOnly={contractsOnly} files={workbook ? [workbook] : []} onChange={files => {
           setOutcome(undefined);
           setWorkbook(files[0]);
           if (files[0] && /\.zip$/i.test(files[0].name)) setAttachments([]);
         }} />
-        {scope !== 'roster' && !zipped && <Picker multiple contracts={contracts} files={attachments} onChange={files => { setOutcome(undefined); setAttachments(files); }} />}
+        {scope !== 'roster' && !zipped && <Picker multiple contracts={contracts} contractsOnly={contractsOnly} files={attachments} onChange={files => { setOutcome(undefined); setAttachments(files); }} />}
       </div>
       <p className={styles.note}>{contracts && '原件与凭证合计最多 200 个附件，单件 ≤ 10 MiB。'}上传合计和 ZIP 解包后各 ≤ 64 MiB。{zipped && (scope === 'roster' ? '仅导入名单，不导入包内授课附件。' : '附件从 ZIP 读取，无需另选。')}</p>
       {problem && <p className="error-panel" role="alert">{problem}</p>}

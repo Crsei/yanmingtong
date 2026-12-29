@@ -196,8 +196,18 @@ func (s *server) guard(next http.Handler) http.Handler {
 				}
 				workspace := path == "/system/workspace"
 				if strings.HasPrefix(path, "/system/") && !anonymous && !sess.SystemAdmin && !sess.DepartmentAdmin && !(workspace && sess.SystemPreview) {
-					writeError(w, r, core.Fail(403, "admin_required", "仅超级管理员或部门负责人可访问系统管理。"))
-					return
+					allowed := false
+					if path == "/system/imports" {
+						allowed, err = s.admin.CanImportContracts(r.Context(), sess)
+						if err != nil {
+							writeError(w, r, err)
+							return
+						}
+					}
+					if !allowed {
+						writeError(w, r, core.Fail(403, "admin_required", "当前岗位没有此项管理权限。"))
+						return
+					}
 				}
 				if path == "/sessions/preview" && (!s.local || sess.PreviewAdminID == "" || sess.SystemPreview) {
 					writeError(w, r, core.Fail(403, "preview_forbidden", "此账号未获本机预览授权"))

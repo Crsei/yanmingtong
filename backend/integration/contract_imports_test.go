@@ -155,3 +155,110 @@ func TestB0ContractImports(t *testing.T) {
 		t.Fatal("renewal failed to reuse student")
 	}
 }
+
+func TestB0ContractImportAccess(t *testing.T) {
+	type fields = map[string]any
+	ctx := t.Context()
+	db := pilotDatabase(t)
+	owner, g, admin := importAdmin(t, db)
+	blogger := provision(t, g, "SALES", "blogger")
+	sales := provision(t, g, "SALES", "sales")
+	manager := provision(t, g, "SALES", "director")
+	business := provision(t, g, "DESIGN", "director")
+	fin := provision(t, g, "FIN", "finance")
+	head := provision(t, g, "FIN", "director")
+	const permission = "/me/contract-import-access"
+	const change = "/system/admin/contractAccess"
+	check := func(b *browser, allowed bool) {
+		t.Helper()
+		if decodeB1[bool](t, b.call(t, "GET", permission, nil, nil, 200)) != allowed {
+			t.Fatalf("unexpected contract import permission, expected %t", allowed)
+		}
+	}
+	check(admin, true)
+	check(blogger.browser, false)
+	check(manager.browser, false)
+	check(sales.browser, false)
+	check(fin.browser, true)
+	check(head.browser, true)
+	admin.call(t, "POST", "/system/admin/student", fields{"data": fields{"department": "DESIGN", "code": "X01", "name": "跨部门学员"}}, nil, 204)
+	blank, err := os.ReadFile("../../apps/web/public/templates/manager-contracts.xlsx")
+	must(t, err)
+	contract := []string{"X-001", "DESIGN", "X01", "", sales.Identifier, "2026-03-01", "500", "CNY", "论文", "宣发", blogger.Identifier, "", "", "X.pdf"}
+	book := managerRoster(t, blank, map[int][][]string{2: {contract}})
+	files := map[string][]byte{"X.pdf": []byte(originalText)}
+	upload := func(b *browser, digest string, status int) administration.ImportResult {
+		t.Helper()
+		return uploadImport(t, b, "X.xlsx", book, files, "contracts", digest, status)
+	}
+	for _, who := range []member{blogger, manager, sales} {
+		upload(who.browser, "", 403)
+	}
+	for _, who := range []member{fin, head} {
+		if p := upload(who.browser, "", 200); p.Created != 1 || p.Digest == "" {
+			t.Fatalf("finance cannot preview contract: %+v", p)
+		}
+	}
+	set := func(actor *browser, who member, revision int, enabled bool, status int) {
+		t.Helper()
+		var version int64
+		must(t, db.QueryRow(ctx, `SELECT version FROM users WHERE id=$1`, who.UserID).Scan(&version))
+		actor.call(t, "POST", change, fields{"data": fields{"id": who.UserID, "version": version, "binding": who.grant, "revision": revision, "enabled": enabled}}, nil, status)
+	}
+	set(manager.browser, blogger, 0, true, 403)
+	set(blogger.browser, blogger, 0, true, 403)
+	set(admin, fin, 0, false, 204)
+	check(fin.browser, false)
+	upload(fin.browser, "", 403)
+	fin.call(t, "GET", "/finance/shared-departments", nil, nil, 200)
+	set(admin, blogger, 0, true, 204)
+	set(admin, blogger, 0, false, 409)
+	check(blogger.browser, true)
+	// A department manager must not take over a newly company-authorized login.
+	manager.call(t, "POST", "/system/admin/reset", fields{"data": fields{"id": blogger.UserID, "version": 1, "password": nonce(t)}}, nil, 403)
+	other := blogger.addRole(t, g, "SALES", "editor")
+	check(other.browser, false)
+	upload(other.browser, "", 403)
+	check(blogger.browser, true)
+	for _, path := range []string{"/finance/shared-departments", "/finance/contract-intakes", "/system/overview", "/system/admin/people"} {
+		blogger.call(t, "GET", path, nil, nil, 403)
+	}
+	uploadImport(t, blogger.browser, "表.xlsx", book, nil, "roster", "", 403)
+	receipt := []string{"R1", "X-001", "2026-03-01", "500", "对公", "测试单位", "", "R.pdf"}
+	mixed := managerRoster(t, blank, map[int][][]string{2: {contract}, 3: {receipt}})
+	uploadImport(t, blogger.browser, "表.xlsx", mixed, files, "contracts", "", 403)
+	uploadImport(t, head.browser, "表.xlsx", mixed, files, "contracts", "", 403)
+	manager.call(t, "POST", "/system/workspace", fields{"departmentId": blogger.dept, "role": "blogger", "bindingId": blogger.grant}, nil, 204)
+	manager.csrf = decodeB1[struct{ CSRFToken string }](t, manager.call(t, "GET", "/me", nil, nil, 200)).CSRFToken
+	check(manager.browser, false)
+	upload(manager.browser, "", 403)
+	manager.call(t, "DELETE", "/system/workspace", nil, nil, 204)
+	p := upload(blogger.browser, "", 200)
+	if p.Digest == "" || p.Created != 1 {
+		t.Fatalf("authorized preview failed: %+v", p)
+	}
+	set(admin, blogger, 1, false, 204)
+	check(blogger.browser, false)
+	upload(blogger.browser, p.Digest, 403)
+	set(admin, blogger, 2, true, 204)
+	upload(blogger.browser, p.Digest, 409)
+	var clean bool
+	must(t, db.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM acq_contracts) AND NOT EXISTS(SELECT FROM private_files)`).Scan(&clean))
+	if !clean {
+		t.Fatal("revoked confirmation left an original or a contract")
+	}
+	p = upload(blogger.browser, "", 200)
+	if result := upload(blogger.browser, p.Digest, 200); result.BatchID == "" || result.Created != 1 {
+		t.Fatalf("employee commit: %+v", result)
+	}
+	var original string
+	var credited bool
+	must(t, db.QueryRow(ctx, `SELECT c.original_file_id,c.department_id=$1 AND c.binding_id=$2 AND k.binding_id=$3
+ AND (SELECT count(*)=3 FROM audit_log WHERE action IN ('contract.import.grant','contract.import.revoke') AND object_id=$3::text AND actor_id=$4)
+ AND EXISTS(SELECT FROM audit_log WHERE action='contract.create' AND actor_id=$5 AND binding_id=$3 AND object_id=c.id::text)
+ FROM acq_contracts c JOIN file_upload_keys k ON k.id=c.original_file_id`, business.dept, sales.grant, blogger.grant, owner.UserID, blogger.UserID).Scan(&original, &credited))
+	if !credited {
+		t.Fatal("employee import lost uploader, sales, department or audit attribution")
+	}
+	blogger.call(t, "GET", "/files/"+original+"/access", nil, nil, 404)
+}

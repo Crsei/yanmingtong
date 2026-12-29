@@ -204,11 +204,22 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': *Invalid
         default: *Unexpected
+  /me/contract-import-access:
+    get:
+      operationId: contractImportAccess
+      summary: 当前登录岗位是否允许批量导入已签合同，不代表有权导入收款
+      responses:
+        '200':
+          description: 仅用于展示入口。预检及确认导入均独立核验权限。
+          content: { application/json: { schema: { type: boolean } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        default: *Unexpected
   /system/imports:
     post:
       operationId: importSystemData
       summary: 预检及批量导入名单、授课或已签合同与收款
-      description: 超级管理员可导入历史合同及收款，整批通过才可确认。部门负责人仅可导入本部门名单、授课。预检不保存业务记录或文件。确认须在 15 分钟内提交同一范围、人员、文件、凭证及预检摘要；不覆盖已有数据。
+      description: 超级管理员可导入历史合同及收款；获授权的员工仅可导入合同，不得提交收款。部门负责人另可导入本部门名单、授课。预检不保存业务记录或文件。确认须在 15 分钟内提交同一范围、人员、文件、凭证及预检摘要；不覆盖已有数据。
       security: *writeAuth
       requestBody:
         required: true
@@ -276,7 +287,7 @@ paths:
       description: 经办人取自当前会话。data 按操作严格校验。实际登录的部门负责人只能办理本部门业务；跨部门授权、全局商品和财务岗位授权由超级管理员办理。不会代签合同或自动支付课时费。
       security: *writeAuth
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection, lessonAttendance, lessonDuration, financeDepartment, offer], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, contractAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection, lessonAttendance, lessonDuration, financeDepartment, offer], x-go-type: string } }
       requestBody:
         required: true
         content:

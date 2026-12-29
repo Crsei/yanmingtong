@@ -16,6 +16,7 @@ const events = {
   'non_hourly.create':'登记非课时记录', 'non_hourly.verify':'核验非课时记录', 'non_hourly.reject':'驳回非课时记录',
   'finance.read_access.grant':'授予跨部门只读权限', 'finance.read_access.revoke':'撤销跨部门只读权限',
   'finance.department.enable':'设为财务部门', 'finance.department.disable':'取消财务部门标记',
+  'contract.import.grant':'允许批量导入合同', 'contract.import.revoke':'关闭批量导入合同',
   'edu.advisor_access.grant':'授予学管能力', 'edu.advisor_access.revoke':'撤销学管能力',
   'advising.student.create':'学管本人建档', 'advising.assignment.create':'学管新增派师', 'advising.profile.update':'学管完善档案',
   'system.workspace':'查看全局工作台', 'system.preview':'切换只读岗位', 'system.preview_end':'返回系统管理',
@@ -353,6 +354,20 @@ export function createAdmin({ request, root, actor }) {
           option.setAttribute('aria-pressed',String(yes)); rights.append(option);
         }
         row.append(rights);
+      }
+      if (actor && !scoped && editable && b.contractAccess) {
+        const {enabled,revision}=b.contractAccess;
+        const toggle=button(`允许批量导入合同 · ${enabled?'已开启':'已关闭'}`,()=>{
+          const scope=`${u.name} · ${label}。`;
+          edit(enabled?'关闭批量导入合同':'允许批量导入合同',scope+(enabled
+            ?'关闭后，此岗位不能再预检或确认导入合同，不影响已导入的数据。'
+            :'本人使用此岗位可在工作台批量导入各业务部门的已签合同。仅限合同，不授予收款导入、财务查看或系统管理权限。'),
+            'contractAccess',()=>()=>({id:u.id,version:u.version,binding:b.id,enabled:!enabled,revision}));
+        });
+        toggle.setAttribute('role','switch');
+        toggle.setAttribute('aria-label','允许批量导入合同');
+        toggle.setAttribute('aria-checked',String(enabled));
+        row.append(line(toggle));
       }
       if (b.state==='current' && !u.disabled && (b.role==='finance' || (b.role==='director' && units.some(d=>d.code===b.department && d.financeDepartment)))) {
         row.append(node('p','本人登录可查看全公司财务账目，不含跨部门办理或专项分红权限。','admin-note'));

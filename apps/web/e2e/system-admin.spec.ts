@@ -522,7 +522,7 @@ async function previewImportedRoster(page: Page) {
 test('@portal-admin 空库初始化、分部建号、密码重置、规则发布和普通负责人隔离', async ({ page }) => {
   test.setTimeout(140_000);
   page.setDefaultTimeout(12_000);
-  const advisorPassword = randomUUID(), studentTemporary = randomUUID();
+  const advisorPassword = randomUUID(), studentTemporary = randomUUID(), bloggerPassword = randomUUID();
   const readPassword = randomUUID(), reviewPassword = randomUUID(), financeHeadPassword = randomUUID();
   const code = portalEnv('E2E_BOOTSTRAP_CODE');
   const initial = randomUUID(), personal = randomUUID(), staff = randomUUID(), reset = randomUUID();
@@ -542,7 +542,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     ]);
     expect(response.status()).toBe(200);
     const session: Session = await response.json();
-    expect(session.mustChangePassword).toBe([initial, reset, advisorPassword, readPassword, reviewPassword, financeHeadPassword, studentTemporary].some(p => p === password));
+    expect(session.mustChangePassword).toBe([initial, reset, advisorPassword, readPassword, reviewPassword, financeHeadPassword, studentTemporary, bloggerPassword].some(p => p === password));
     expect(!!session.systemAdmin).toBe(id === 'HQ-ADMIN' && !session.mustChangePassword);
     if (session.mustChangePassword) expect(session.departmentAdmin).toBeFalsy();
   };
@@ -723,6 +723,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
       writeFileSync(file, readFileSync(file, 'utf8').replace('</sheetData>', `<row r="5">${cells}</row></sheetData>`));
     };
     fill(2, ['HT-001', 'DEMO-D', 'DEMO-01', '示例学生甲', 'DEMO-S02', '2026-01-15', '12000', 'CNY', '作品集', '小红书', 'DEMO-S03', '合作机构', '王同学', '合同.pdf']);
+    execFileSync('zip', ['-qr', test.info().outputPath('员工合同.xlsx'), '.'], { cwd });
     fill(3, ['R-001', 'HT-001', '2026-02-01', '5000', '对公', '测试单位', '2026-12-31', '收款.pdf']);
     const book = test.info().outputPath('合同.xlsx');
     execFileSync('zip', ['-qr', book, '.'], { cwd });
@@ -747,8 +748,23 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     await save();
     await expect(financeUnit.getByRole('button', { name: '取消财务部门标记' })).toBeVisible();
     await button('员工与权限').click();
+    const toggle = page.getByRole('switch', { name: '允许批量导入合同' });
+    await summary('DEMO-S03').click();
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(dialog).toContainText('示例博主甲');
+    await save();
+    await summary('DEMO-S03').click();
+    await expect(toggle).toBeChecked();
+    await toggle.scrollIntoViewIfNeeded();
+    await portalPhoto(page, 'contract-import-switch');
+    await button('重置密码').click();
+    await secret(page, '临时密码', bloggerPassword);
+    await secret(page, '再次输入临时密码', bloggerPassword);
+    await save();
     for (const [id, password] of [['DEMO-F01', financeHeadPassword], ['DEMO-F02', readPassword]] as const) {
       await summary(id).click();
+      await expect(toggle).toBeChecked();
       await button('重置密码').click();
       await secret(page, '临时密码', password);
       await secret(page, '再次输入临时密码', password);
@@ -866,6 +882,25 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await button('查询').click();
   await expect(page.getByText('返回系统管理', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: '切换只读岗位' }).first()).toContainText('首位管理员');
+  await test.step('获授权博主只见合同导入，不开放名单、收款或财务账目', async () => {
+    await button('退出登录').click();
+    await signIn('DEMO-S03', bloggerPassword);
+    const pw = randomUUID();
+    await rotate(bloggerPassword, pw);
+    await signIn('DEMO-S03', pw);
+    await link('批量导入合同').click();
+    await expect(heading('批量导入合同')).toBeVisible();
+    await expect(link('系统管理')).toHaveCount(0);
+    await expect(link('学生成本与合同收款')).toHaveCount(0);
+    await expect(page.getByRole('radiogroup', { name: '导入范围' })).toHaveCount(0);
+    await field('Excel 工作簿或 ZIP').setInputFiles(test.info().outputPath('员工合同.xlsx'));
+    await field('合同原件').setInputFiles({ name: '合同.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n合同.pdf\n%%EOF') });
+    await button('开始预检').click();
+    await expect(heading('全部跳过')).toBeVisible();
+    await expect(page.getByLabel('逐行预览')).toContainText('HT-001');
+    await expect(page.getByLabel('逐行预览')).not.toContainText('R-001');
+    await portalPhoto(page, 'blogger-contract-import');
+  });
   await test.step('财务员工与财务负责人均可看全公司账目，业务部门独立办理', async () => {
     for (const [id, temporary] of [['DEMO-F01', financeHeadPassword], ['DEMO-F02', readPassword], ['DEMO-REVIEWER', reviewPassword]] as const) {
       await button('退出登录').click();
@@ -874,6 +909,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
       await rotate(temporary, pw);
       await signIn(id, pw);
       await expect(page).toHaveURL(url => url.pathname === '/home');
+      await expect(link('批量导入合同')).toBeVisible();
       const scope = page.getByRole('combobox', { name: '财务查看范围' });
       await expect(scope.locator('option:checked')).toHaveText('全部部门');
       if (id !== 'DEMO-REVIEWER') {
