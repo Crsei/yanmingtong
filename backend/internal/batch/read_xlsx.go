@@ -261,6 +261,9 @@ func (w *workbookReader) sheet(p *workbookParts, s sheetSpec) error {
 			if s.Book != entryBook {
 				return nil
 			}
+			if s.Name == "合同" || s.Name == "收款" {
+				return fmt.Errorf("「%s」不能贴图。请填写文件名，另选附件或随 ZIP 上传。", s.Name)
+			}
 			if s.Name != "授课" {
 				return fmt.Errorf("「%s」不能放置图片。请放在「授课」表对应行的凭证或参会时间截图列。", s.Name)
 			}
@@ -326,6 +329,10 @@ func (w *workbookReader) sheet(p *workbookParts, s sheetSpec) error {
 			for i, col := range s.fields {
 				title := col.header
 				if s.Book == entryBook {
+					if s.Name == "合同" || s.Name == "收款" {
+						// Required columns use color, not a prefix, in this template.
+						title = col.name
+					}
 					// Keep both generations of the filename-only template usable.
 					if (col.name == "参会时间截图文件名" || col.name == "登录标识") && cells[i].value == "*"+title {
 						continue

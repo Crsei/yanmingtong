@@ -29,7 +29,8 @@ export default function Screen({screen,id}: {screen:string; id?:string}) {
       <PageLink to="/finance/settlements">月度结算</PageLink>
     </nav>)}
     {screen==='teacherStatements' && <><ClaimCollection teacher title={titles[screen]}/><div id="pay-sources"><Sources teacher/></div></>}
-    {lessons && <><NonHourlyRecords/><DepartmentBooks/><ImportReviews/><LessonRates/><ClaimCollection teacher={false} lessonsOnly/><Sources teacher={false}/></>}
+    {(settlement || lessons) && <DepartmentBooks initial={lessons ? 'students' : undefined}/>}
+    {lessons && <><NonHourlyRecords/><ImportReviews/><LessonRates/><ClaimCollection teacher={false} lessonsOnly/><Sources teacher={false}/></>}
     {screen==='categories' && <Categories/>}{screen==='reviews' && <ClaimCollection teacher={false}/>}
     {(screen==='teacherStatement' || screen==='review') && id && <ClaimDetail teacher={teacher} id={id}/>}
     {screen==='settlements' && <Settlements/>}{screen==='settlement' && id && <SettlementDetail id={id}/>}

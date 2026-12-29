@@ -5,6 +5,11 @@
   gap: 8px 16px;
 }
 .filters { align-items: end; margin-bottom: 12px; }
+.sections { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0; }
+.sections button { border: 1px solid var(--line); border-radius: 6px; background: white; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+.sections button:hover, .sections button[aria-pressed=true] { border-color: var(--primary); color: var(--primary); background: #f1f6ff; }
+.reference small { display: block; overflow-wrap: anywhere; white-space: normal; max-width: 18ch; }
+.balance { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .filters label { flex: 1 1 180px; min-width: 0; max-width: 360px; }
 .filters :is(input,select) { display: block; width: 100%; min-width: 0; }
 .account {

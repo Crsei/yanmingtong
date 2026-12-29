@@ -24,7 +24,7 @@ export function SignedLeadPicker() {
   });
   function changeStatus(next?: LeadStatus) { setStatus(next); setCursor(undefined); }
   const toolbar = <form className="biz-toolbar" onSubmit={e => { e.preventDefault(); setQuery(input.trim()); setCursor(undefined); }}>
-      <label className="biz-field"><span className="sr-only">客户姓名或网名</span><input type="search" autoComplete="off" placeholder="搜索客户 / 网名" value={input} maxLength={128} onChange={e => setInput(e.target.value)}/></label>
+      <label className="biz-field"><span className="sr-only">客户姓名或网名</span><input type="search" autoComplete="off" placeholder="客户 / 网名 / 合同编号" value={input} maxLength={128} onChange={e => setInput(e.target.value)}/></label>
       <label className="biz-field"><span className="sr-only">跟进状态</span><select value={status || ''} onChange={e => changeStatus(leadStatuses.find(s => s === e.target.value))}>
         <option value="">全部状态</option>{leadStatuses.map(s => !(choosing && s === '已签单') && <option key={s}>{s}</option>)}</select></label>
       <button className="button outline" type="submit">查询客户</button>
@@ -60,10 +60,12 @@ export function SignedLeadPicker() {
         </div>{toolbar}</>}
       <QueryState query={leads}>{page => <>{page.items.length ? <div className="table-scroll" role="region" tabIndex={0} aria-label="签单客户">
         <table><thead><tr>{['客户', '项目', '合同额', '销售', '签单状态', '操作', '客户详情'].map(t => <th scope="col" key={t}>{t}</th>)}</tr></thead>
-          <tbody>{page.items.map(lead => <tr key={lead.id}><th scope="row">{lead.customerName}</th><td>{lead.project}</td>
+          <tbody>{page.items.map(lead => <tr key={lead.id}><th scope="row">{lead.customerName}
+            {lead.contractNumber && <small>{lead.contractNumber}</small>}</th><td>{lead.project}
+            {lead.businessDepartment && <small>{lead.businessDepartment} · {lead.signedOn}</small>}</td>
             <td>{lead.contractAmount ? money(lead.contractAmount, lead.currency) : lead.quotedAmount ? `报价 ${money(lead.quotedAmount, lead.currency)}` : '—'}</td>
             <td>{lead.salesId === session.userId ? session.displayName : lead.salesId}</td><td><LeadBadge status={lead.status}/></td>
-            <td><PageLink to={`/sales/contracts/${lead.id}${lead.signed ? '' : '#sign'}`}>{lead.signed ? '查看签约回执' : '确认签单 / 修改'}</PageLink></td>
+            <td><PageLink to={`/sales/contracts/${lead.id}${lead.signed ? '' : '#sign'}`}>{lead.businessDepartment ? '查看导入合同' : lead.signed ? '查看签约回执' : '确认签单 / 修改'}</PageLink></td>
             <td><PageLink to={`/sales/leads/${lead.id}`}>查看</PageLink></td>
           </tr>)}</tbody>
         </table></div> : <Empty title="没有匹配的客户">请调整查询条件，或在客户跟进中登记新客户。</Empty>}
@@ -223,7 +225,7 @@ function Fees({ id }: { id?: string }) {
             {detail ? '返回汇总' : '查看全部来源明细'}
           </button>}
         </div>}
-        {!data.currencies.length ? <Empty title="暂无已签合同">当前销售身份下没有可汇总的签单记录。</Empty>
+        {!data.currencies.length ? <Empty title="暂无可汇总的费用">导入历史合同不会自动生成费用来源单。</Empty>
           : !currency || !page.items.length ? <Empty title="没有匹配的费用来源单">请调整筛选条件或返回首页。</Empty>
           : detail ? <SourceTable items={data.sources.items} student={id}/>
           : id ? summary : <PayeeTable data={data} currency={currency} open={payeeId => change({ payeeId })}/>}

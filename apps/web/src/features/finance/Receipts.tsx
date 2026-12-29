@@ -9,6 +9,7 @@ import { minor, MoneyDialog, Status, subtotal } from './Presentation';
 import { PrivateUpload } from '../../ui/PrivateUpload';
 import { amountText } from '../payroll/display';
 import './accounts.css';
+import { DepartmentBooks } from './DepartmentBooks';
 import { Facts, Grid, kindLabel, limit, moneyPattern, nextKey, None, size, useIntakes, useListCursor, useMoneyQuery, useRefresh, type Schema } from './shared';
 
 const statuses={pending:'待收款',partial:'部分收款',received:'已收齐'};
@@ -94,9 +95,10 @@ export function Intakes({receipts=false}:{receipts?:boolean}) {
   const [selected,setSelected] = useState<string>();
   const [detail,setDetail] = useState<string>();
   return <div className="account-list"><PageTitle title={receipts?'学生成本与合同收款':'合同收款交接'}>销售签单自动同步档案，按合同核对收款状态、到账凭证与学生成本。</PageTitle>
+    <DepartmentBooks initial="contracts"/>
     <QueryState query={query}>{d=>{
       const rows=d.items.filter(i=>(!source || source===i.source) && (!status || i.receiptStatus===status) && i.signedOn.startsWith(month)
-        && [i.customerName,i.nickname,i.project,i.schoolMajor].some(v=>v?.includes(keyword.trim())));
+        && [i.customerName,i.nickname,i.project,i.schoolMajor,i.contractNumber].some(v=>v?.includes(keyword.trim())));
       const totals=new Map<string,bigint>();
       if(!receipts)for(const row of rows)totals.set(row.currency,(totals.get(row.currency)??0n)+minor(row.amount));
       const current = rows.find(r=>r.id===selected)??rows[0];
@@ -107,8 +109,8 @@ export function Intakes({receipts=false}:{receipts?:boolean}) {
           {label:'本页未收齐',value:`${rows.filter(i=>i.receiptStatus!=='received').length} 份`,note:'待收款及部分收款',tone:'amber'},
         ]}/>}
         <div className="biz-toolbar account-filters" role="search" aria-label="筛选本页合同">
-          <label className="biz-field">来源<select value={source} onChange={e=>setSource(e.target.value)}><option value="">全部来源</option>{Array.from(new Set(d.items.map(i=>i.source)),v=><option key={v} value={v}>{v}</option>)}</select></label>
-          <label className="biz-field money-wide">学生姓名 / 项目<input type="search" placeholder="姓名、网名、院校专业或项目" value={keyword} onChange={e=>setKeyword(e.target.value)}/></label>
+          <label className="biz-field">来源<select value={source} onChange={e=>setSource(e.target.value)}><option value="">全部来源</option>{Array.from(new Set(d.items.map(i=>i.source).filter(Boolean)),v=><option key={v} value={v}>{v}</option>)}</select></label>
+          <label className="biz-field money-wide">学生姓名 / 项目<input type="search" placeholder="合同编号、姓名、网名、院校专业或项目" value={keyword} onChange={e=>setKeyword(e.target.value)}/></label>
           <label className="biz-field">签约月份<input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>
           <label className="biz-field">收款状态<select value={status} onChange={e=>setStatus(e.target.value)}><option value="">全部状态</option>{Object.entries(statuses).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
           <button type="button" className="text-action" onClick={()=>{setSource('');setStatus('');setMonth('');setKeyword('');}}>重置筛选</button>
@@ -119,7 +121,7 @@ export function Intakes({receipts=false}:{receipts?:boolean}) {
         </>}>
           {rows.length?<Grid heads={['签约学员','来源','项目','合同应收 / 签约日','收款状态','合同文件','学员成本','操作']}>{rows.map(i=><tr key={i.id} data-selected={receipts&&current?.id===i.id}>
             <th scope="row" className="money-copy">{receipts?<button type="button" className="text-action" onClick={()=>setSelected(i.id)} aria-pressed={current?.id===i.id}>{i.customerName}</button>:<PageLink to={'/finance/contract-intakes/'+i.id}>{i.customerName}</PageLink>}<small className="money-note">{i.schoolMajor}</small></th>
-            <td className="money-copy">{i.source}</td><td className="money-copy">{i.project}</td>
+            <td className="money-copy">{i.source || '—'}</td><td className="money-copy">{i.project}<small className="money-note">{i.contractNumber}</small></td>
             <td className="money-value">{amountText(i.currency,i.amount)}<small className="money-note"><time dateTime={i.signedOn}>{i.signedOn}</time></small></td>
             <td><Status state={i.receiptStatus}>{statuses[i.receiptStatus]}</Status></td>
             <td><DownloadFile id={i.originalFileRef}>下载合同原件</DownloadFile></td>
@@ -135,7 +137,7 @@ export function Intakes({receipts=false}:{receipts?:boolean}) {
 export function Intake({id}:{id:string}) {
   const q=useMoneyQuery(['intake',id],async(api,signal)=>dataOrThrow(await api.GET('/finance/contract-intakes/{id}',{signal,params:{path:{id}}})));
   return <><PageTitle eyebrow="合同交接" title="收款交接详情"><PageLink to="/finance/contract-intakes">返回交接列表</PageLink></PageTitle><QueryState query={q}>{i=><Panel title={i.customerName+' · '+i.project} actions={<PageLink to={'/finance/receipts/'+i.contractId}>查看合同收款</PageLink>}><Facts rows={[
-    ['合同编号',i.contractId],['签约日',i.signedOn],['合同应收',`${i.currency} ${i.amount}`],['收款状态',<Status state={i.receiptStatus}>{statuses[i.receiptStatus]}</Status>],['合同原件',<DownloadFile id={i.originalFileRef}>下载合同原件</DownloadFile>],['学员档案',<PageLink to={'/students/'+i.studentId+'/360'}>{i.customerName}的学生档案</PageLink>],['学员成本',<PageLink to={'/finance/ledgers?scope=student&resource='+i.studentId}>查看学生个人账本</PageLink>],['网名',i.nickname],['来源',i.source],['院校与专业',i.schoolMajor],['销售标识',i.salesId],['老师标识',i.teacherId]
+    ['合同编号',i.contractNumber ?? i.contractId],['签约日',i.signedOn],['合同应收',`${i.currency} ${i.amount}`],['收款状态',<Status state={i.receiptStatus}>{statuses[i.receiptStatus]}</Status>],['合同原件',<DownloadFile id={i.originalFileRef}>下载合同原件</DownloadFile>],['学员档案',<PageLink to={'/students/'+i.studentId+'/360'}>{i.customerName}的学生档案</PageLink>],['学员成本',<PageLink to={'/finance/ledgers?scope=student&resource='+i.studentId}>查看学生个人账本</PageLink>],['网名',i.nickname],['来源',i.source],['院校与专业',i.schoolMajor],['销售标识',i.salesId],['老师标识',i.teacherId]
   ]}/></Panel>}</QueryState></>;
 }
 function ReceiptForm({contractId,balance,reload}:{contractId:string;balance?:Schema['B4ReceiptList'];reload:()=>Promise<boolean>}) {

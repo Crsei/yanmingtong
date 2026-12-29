@@ -82,8 +82,7 @@ const manageableAccount = `p.id<>scope.actor_id
   (r.department_id<>scope.department_id OR r.role IN ('guest','student')
    OR (r.role IN ('finance','director') AND (r.valid_until IS NULL OR r.valid_until>statement_timestamp()))
    OR EXISTS(SELECT FROM system_administrators a WHERE a.binding_id=r.id)
-   OR EXISTS(SELECT FROM preview_grants g WHERE r.id IN (g.admin_binding_id,g.target_binding_id))
-   OR EXISTS(SELECT FROM fin_read_access f WHERE f.binding_id=r.id AND f.enabled)))
+   OR EXISTS(SELECT FROM preview_grants g WHERE r.id IN (g.admin_binding_id,g.target_binding_id))))
  AND NOT EXISTS(SELECT FROM edu_student_accounts e WHERE e.user_id=p.id)
  AND NOT EXISTS(SELECT FROM fin_dividend_grants g WHERE g.user_id=p.id AND g.department_id IS DISTINCT FROM scope.department_id)`
 

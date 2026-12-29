@@ -41,17 +41,36 @@ const students = `SELECT s.id::text,s.customer_name,coalesce(e.school,''),coales
  coalesce(string_agg(DISTINCT nullif(p.cohort,''),'、' ORDER BY nullif(p.cohort,'')),'')
  FROM acq_students s LEFT JOIN stu_education e ON e.student_id=s.id
  LEFT JOIN edu_plans p ON p.student_id=s.id AND p.department_id=@dept AND (@role<>'advisor' OR p.advisor_binding_id=@binding)
+ AND (@role<>'sales' OR NOT EXISTS (SELECT FROM acq_contracts c JOIN acq_contract_imports i ON i.contract_id=c.id
+   WHERE c.lead_id=p.lead_id AND c.binding_id<>@binding))
  WHERE s.department_id=@dept AND (@student::uuid IS NULL OR s.id=@student)
  AND (@role<>'sales' OR (s.sales_id=@actor AND (s.sales_binding_id IS NULL OR s.sales_binding_id=@binding)))
  AND (@role<>'advisor' OR edu_can_advise(@binding,s.id,true))
  GROUP BY s.id,e.school,e.grade,e.major ORDER BY s.customer_name,s.id`
 
-const balances = `SELECT s.id::text,s.customer_name,b.contract_id::text,b.currency,b.receivable::text,b.received::text,
+const balanceColumns = `,b.contract_id::text,b.currency,b.receivable::text,b.received::text,
  b.outstanding::text,coalesce(to_char(b.due_on,'YYYY-MM-DD'),'')`
+const balances = `SELECT s.id::text,s.customer_name` + balanceColumns
 const contractScope = ` FROM fin_contract_balances b JOIN acq_students s ON s.id=b.student_id AND s.department_id=b.department_id
  JOIN acq_contracts c ON c.id=b.contract_id AND c.department_id=b.department_id
- WHERE b.department_id=@dept AND (@student::uuid IS NULL OR s.id=@student)
- AND (@role<>'sales' OR (s.sales_id=@actor AND c.sales_id=@actor AND (s.sales_binding_id IS NULL OR s.sales_binding_id=@binding)))`
+ WHERE b.department_id=@dept AND (@student::uuid IS NULL OR s.id=@student)`
+const signingPeriod = ` AND (@since::date IS NULL OR (c.signed_on>=@since AND c.signed_on<@until)) ORDER BY c.signed_on,c.id`
+
+// Imported sales follow the contract, not the student's current owner. Keep
+// the student identifier and its filter limited to independently owned files.
+const salesContracts = `SELECT coalesce(s.id::text,''),coalesce(s.customer_name,l.customer_name)` + balanceColumns + `,
+ to_char(c.signed_on,'YYYY-MM-DD'),coalesce(i.contract_number,''),d.name,l.source,
+ coalesce(u.display_name,''),coalesce(i.intermediary,''),coalesce(i.referrer,'')
+ FROM acq_contracts c JOIN fin_contract_balances b ON b.contract_id=c.id
+ JOIN acq_leads l ON l.id=c.lead_id JOIN departments d ON d.id=c.department_id
+ LEFT JOIN acq_students s ON s.id=c.student_id AND s.department_id=@dept AND s.sales_id=@actor
+   AND (s.sales_binding_id IS NULL OR s.sales_binding_id=@binding)
+ LEFT JOIN acq_contract_imports i ON i.contract_id=c.id
+ LEFT JOIN role_bindings blogger ON blogger.id=i.blogger_binding_id
+ LEFT JOIN users u ON u.id=blogger.user_id
+ WHERE c.sales_id=@actor AND (@student::uuid IS NULL OR s.id=@student)
+ AND ((i.contract_id IS NULL AND c.department_id=@dept AND s.id IS NOT NULL)
+   OR (i.contract_id IS NOT NULL AND c.binding_id=@binding))` + signingPeriod
 
 const receipts = `SELECT s.id::text,s.customer_name,c.id::text,r.id::text,to_char(r.received_on,'YYYY-MM-DD'),c.currency,r.amount::text,
  CASE r.account_type WHEN 'public' THEN '对公' ELSE '对私' END,r.company,coalesce(to_char(r.due_on,'YYYY-MM-DD'),'')
@@ -86,8 +105,14 @@ func projection(kind, role string) (report, error) {
 		if role == "director" {
 			return report{"合同", "当前合同余额", []string{"director"}, cols, balances + contractScope + ` ORDER BY b.contract_id`}, nil
 		}
-		return report{"合同", "按签约日筛选，已收与待收为当前余额", []string{"sales", "finance"}, append(cols, text("签约日")),
-			balances + `,to_char(c.signed_on,'YYYY-MM-DD')` + contractScope + ` AND (@since::date IS NULL OR (c.signed_on>=@since AND c.signed_on<@until)) ORDER BY c.signed_on,c.id`}, nil
+		cols = append(cols, text("签约日"))
+		const scope = "按签约日筛选，已收与待收为当前余额"
+		if role == "sales" {
+			cols[2] = text("合同 ID")
+			cols = append(cols, text("合同编号"), text("业务部门"), text("渠道"), text("博主"), text("中介"), text("转介绍人"))
+			return report{"合同", scope, []string{"sales"}, cols, salesContracts}, nil
+		}
+		return report{"合同", scope, []string{"finance"}, cols, balances + `,to_char(c.signed_on,'YYYY-MM-DD')` + contractScope + signingPeriod}, nil
 	case "receipts":
 		return report{"收款", "按到账日筛选，每笔收款一行", []string{"finance"},
 			[]column{text("学生编号"), text("学生姓名"), text("合同编号"), text("收款编号"), text("到账日"), text("币种"), number("收款金额"), text("账户类型"), text("收款公司"), text("本次约定到期日")}, receipts}, nil
@@ -160,6 +185,9 @@ func Generate(ctx context.Context, store *domain.Store, a core.Actor, in Input) 
 		switch a.Role {
 		case "sales":
 			scope = "本部门本人签约"
+			if in.Kind == "contracts" {
+				scope = "本部门本人签约及归属当前岗位的导入合同"
+			}
 		case "advisor":
 			scope = "本部门本人当前负责"
 		case "teacher":

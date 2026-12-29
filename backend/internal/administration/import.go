@@ -105,6 +105,10 @@ func (r *importRun) receipt(session identity.Session, expires int64, plan string
 func (s *Service) Import(ctx context.Context, session identity.Session, objects *files.Service, input ImportInput) (ImportResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	contracts := input.Scope == "contracts"
+	if contracts && (!session.SystemAdmin || session.DepartmentAdmin || session.SystemPreview || session.PreviewAdminID != "") {
+		return ImportResult{}, outsideDepartment()
+	}
 	rows, issues := batch.ReadEntries(input.Workbook, input.Scope)
 	for _, row := range rows {
 		if row.Sheet == "授课" {
@@ -143,12 +147,19 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 		return ImportResult{Rows: []importChange{}, Issues: issues}, nil
 	}
 	blocked := make(map[importPosition]bool)
-	issues = append(issues, r.checkRows(rows, blocked)...)
-	previews, warnings, err := r.prepareAttachments(ctx, rows)
-	if err != nil {
-		return ImportResult{}, err
+	var previews map[int][]importPreview
+	if contracts {
+		issues = append(issues, r.checkContractFiles(rows, blocked)...)
+	} else {
+		issues = append(issues, r.checkRows(rows, blocked)...)
+		var warnings []batch.Issue
+		var err error
+		previews, warnings, err = r.prepareAttachments(ctx, rows)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		issues = append(issues, warnings...)
 	}
-	issues = append(issues, warnings...)
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -253,6 +264,13 @@ func (s *Service) Import(ctx context.Context, session identity.Session, objects 
 			result.Created++
 		}
 	}
+	// A rejected payment must never leave its parent contract looking unpaid.
+	if contracts && len(result.Issues) != 0 {
+		if input.Digest != "" {
+			return ImportResult{}, stalePreview
+		}
+		return result, nil
+	}
 	if _, err := tx.Exec(ctx, `SET CONSTRAINTS ALL IMMEDIATE`); err != nil {
 		return ImportResult{}, problem(err)
 	}
@@ -303,6 +321,10 @@ func (result *ImportResult) skip(key importPosition, message string) {
 func (r *importRun) apply(row batch.EntryRow) (string, bool, error) {
 	v := row.Fields
 	switch row.Sheet {
+	case "合同":
+		return r.contractRow(v)
+	case "收款":
+		return r.receiptRow(v)
 	case "部门与专业":
 		return r.unitRow(v)
 	case "员工":

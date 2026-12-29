@@ -55,7 +55,7 @@ func salesPlan(ctx context.Context, tx pgx.Tx, a core.Actor, id string) (PlanVie
 	if !validID(id) {
 		return PlanView{}, invalid("id")
 	}
-	_, p, err := scanPlan(tx.QueryRow(ctx, planProjection+` WHERE p.lead_id=$1 AND l.department_id=$2 AND l.sales_id=$3`, id, a.DepartmentID, a.UserID))
+	_, p, err := scanPlan(tx.QueryRow(ctx, planProjection+` WHERE `+localSalesLead, id, a.DepartmentID, a.UserID, a.BindingID))
 	return p, leadScopedError(err)
 }
 

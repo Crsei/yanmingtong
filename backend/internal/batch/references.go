@@ -46,6 +46,18 @@ func (r *run) index(rows []*row) error {
 			}
 			x.Key = x.Book + ":" + x.Key
 		}
+		if x.Sheet == "签约合同" || x.Sheet == "合同收款" {
+			var used bool
+			err := r.tx.QueryRow(r.ctx, `SELECT CASE WHEN $1='签约合同'
+ THEN EXISTS(SELECT FROM acq_contract_imports WHERE lower(contract_number)=lower($2))
+ ELSE EXISTS(SELECT FROM fin_receipt_imports WHERE lower(receipt_number)=lower($2)) END`, x.Sheet, x.Key).Scan(&used)
+			if err != nil {
+				return err
+			}
+			if used {
+				return x.fail("首列编号", "该编号已通过管理台导入，不能重复入账")
+			}
+		}
 		k := recordKey{x.Sheet, x.Key}
 		if r.keys[k] != nil {
 			return x.fail("首列编号", "同一工作表的业务编号重复，请检查其他文件")

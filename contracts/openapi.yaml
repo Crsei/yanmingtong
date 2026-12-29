@@ -207,8 +207,8 @@ paths:
   /system/imports:
     post:
       operationId: importSystemData
-      summary: 超级管理员或部门负责人预检、确认导入名单、学生归属与授课记录
-      description: 接受管理模板或单张授课表。部门负责人仅可导入本部门。预检不保存业务记录或文件。确认须在 15 分钟内提交同一范围、人员、文件、凭证及预检摘要；不覆盖已有数据。
+      summary: 预检及批量导入名单、授课或已签合同与收款
+      description: 超级管理员可导入历史合同及收款，整批通过才可确认。部门负责人仅可导入本部门名单、授课。预检不保存业务记录或文件。确认须在 15 分钟内提交同一范围、人员、文件、凭证及预检摘要；不覆盖已有数据。
       security: *writeAuth
       requestBody:
         required: true
@@ -219,7 +219,7 @@ paths:
               additionalProperties: false
               required: [workbook, scope]
               properties:
-                scope: { type: string, enum: [all, roster, lessons], description: roster 仅处理名单，lessons 仅处理授课表（含非课时记录）。时间段、录屏和参会截图均可选。 }
+                scope: { type: string, enum: [all, roster, lessons, contracts], description: all 处理管理名单及授课，roster 仅处理名单，lessons 仅处理授课表，contracts 仅处理独立合同与收款模板。 }
                 department: { type: string, maxLength: 48, description: 补充授课表未填写的部门编码 }
                 teacher: { type: string, maxLength: 254, description: 补充授课表未填写的任课老师或非课时员工，填唯一姓名或登录标识 }
                 workbook: { type: string, format: binary, description: 单份 XLSX 或含一份 XLSX 和附件的 ZIP，上传和解包各不超过 64 MiB。授课表凭证、参会截图列可直接贴图，每格一张 PNG 或 JPEG。 }
@@ -247,7 +247,7 @@ paths:
       operationId: readAdministration
       summary: 管理人员查看授权范围内的部门、员工、重名提示、学生、授课、规则或审计日志
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [units, people, nameCheck, rules, audit, entryStaff, recordStaff, students, lessons, offers, offerResources, financeAccess], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [units, people, nameCheck, rules, audit, entryStaff, recordStaff, students, lessons, offers, offerResources], x-go-type: string } }
         - { in: query, name: studentId, description: 仅限学生档案和授课明细，精确匹配学生编号, schema: { type: string, minLength: 36, maxLength: 36 } }
         - { in: query, name: q, schema: { type: string, maxLength: 512 } }
         - { in: query, name: department, schema: { type: string, maxLength: 48 } }
@@ -276,7 +276,7 @@ paths:
       description: 经办人取自当前会话。data 按操作严格校验。实际登录的部门负责人只能办理本部门业务；跨部门授权、全局商品和财务岗位授权由超级管理员办理。不会代签合同或自动支付课时费。
       security: *writeAuth
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection, lessonAttendance, lessonDuration, financeAccess, offer], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection, lessonAttendance, lessonDuration, financeDepartment, offer], x-go-type: string } }
       requestBody:
         required: true
         content:
@@ -1963,16 +1963,42 @@ paths:
   /finance/shared-departments:
     get:
       operationId: b4SharedDepartments
-      summary: 当前财务岗位明确获准只读的业务部门，不含预览身份
+      summary: 财务岗位和财务部门负责人本人可查全部部门及分币种财务汇总
+      parameters:
+        - {in: query, name: departmentId, schema: { $ref: '#/components/schemas/Id' }}
       responses:
         '200':
-          description: 仅当前有效绑定获授权的部门；默认空列表。
+          description: 默认汇总全部部门，普通负责人无可选部门及汇总数据。
           content: { application/json: { schema: { $ref: '#/components/schemas/B4SharedDepartments' } } }
+        '422': *Invalid
         '401': *Unauthenticated
         '403': *Forbidden
         default: *Unexpected
+  /finance/company-entries:
+    get:
+      operationId: b4CompanyEntries
+      summary: 全公司财务明细，只读，不含凭证、分红和草稿
+      parameters:
+        - {in: query, name: departmentId, schema: { $ref: '#/components/schemas/Id' }}
+        - {in: query, name: section, required: true, schema: {type: string, enum: [contracts, receipts, claims, settlements, payments, nonHourly, forecasts, budgets], x-go-type: string}}
+        - {in: query, name: cursor, schema: { $ref: '#/components/schemas/Id' }}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200':
+          description: 按明细编号分页；金额使用十进制字符串。
+          content: { application/json: { schema: { $ref: '#/components/schemas/B4CompanyEntries' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '422': *Invalid
+        default: *Unexpected
   /finance/shared-departments/{id}/students:
-    parameters: [ { $ref: '#/components/parameters/ResourceId' } ]
+    parameters:
+      - in: path
+        name: id
+        required: true
+        description: 部门 UUID 或 all（全部部门）
+        schema: {type: string, pattern: '^(all|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$'}
     get:
       operationId: b4SharedStudents
       summary: 授权部门学生和分币种账目（只读）
@@ -4744,8 +4770,28 @@ components:
       additionalProperties: false
       x-go-type: finance.SharedDepartments
       x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
-      required: [items]
+      required: [items, students, lessons, totals]
       properties:
+        students: {type: integer}
+        lessons: {type: integer}
+        totals:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [currency, receivable, received, outstanding, lessonCost, unverified, accrued, paid, unpaid, nonHourly]
+            properties:
+              currency: {type: string}
+              receivable: {type: string}
+              received: {type: string}
+              outstanding: {type: string}
+              lessonCost: {type: string}
+              unverified: {type: string}
+              accrued: {type: string}
+              paid: {type: string}
+              unpaid: {type: string}
+              nonHourly: {type: string}
+              estimatedProfit: {type: string}
         items:
           type: array
           items:
@@ -4756,6 +4802,31 @@ components:
               id: { $ref: '#/components/schemas/Id' }
               code: {type: string}
               name: {type: string}
+    B4CompanyEntries:
+      type: object
+      additionalProperties: false
+      x-go-type: finance.CompanyEntries
+      x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, departmentId, party, detail, currency, amount]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              departmentId: { $ref: '#/components/schemas/Id' }
+              period: {type: string}
+              party: {type: string}
+              detail: {type: string}
+              currency: {type: string}
+              amount: {type: string}
+              applied: {type: string}
+              remaining: {type: string}
+              state: {type: string}
+              reference: {type: string}
     B4SharedStudents:
       type: object
       additionalProperties: false
@@ -4768,9 +4839,10 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, code, name, lessonCount, minutes, missingProofCount, balances]
+            required: [id, departmentId, code, name, lessonCount, minutes, missingProofCount, balances]
             properties:
               id: { $ref: '#/components/schemas/Id' }
+              departmentId: { $ref: '#/components/schemas/Id' }
               code: {type: string}
               name: {type: string}
               lessonCount: {type: integer}
@@ -6658,12 +6730,17 @@ components:
       x-go-type-import: *acquisitionPackage
       required: [customerName, date, source, project, schoolMajor, currency, id, salesId, departmentId, origin, status, signed, version]
       properties:
+        contractNumber: {type: string}
+        businessDepartment: {type: string}
+        bloggerName: {type: string}
+        intermediary: {type: string}
+        referrer: {type: string}
         customerName: { $ref: '#/components/schemas/ShortText' }
         nickname: { $ref: '#/components/schemas/ShortText' }
         date: { $ref: '#/components/schemas/CivilDate' }
-        source: { $ref: '#/components/schemas/ShortText' }
+        source: {type: string, maxLength: 128}
         project: { $ref: '#/components/schemas/ShortText' }
-        schoolMajor: { $ref: '#/components/schemas/ShortText' }
+        schoolMajor: {type: string, maxLength: 128}
         teacherId: { $ref: '#/components/schemas/Id' }
         quotedAmount: { $ref: '#/components/schemas/Money' }
         currency: { $ref: '#/components/schemas/Currency' }
@@ -6849,14 +6926,15 @@ components:
       description: Finance handoff. originalFileRef is a file ID, not a storage URL.
       required: [id, contractId, studentId, customerName, source, project, schoolMajor, salesId, amount, currency, originalFileRef, signedOn, receiptStatus]
       properties:
+        contractNumber: {type: string}
         id: { $ref: '#/components/schemas/Id' }
         contractId: { $ref: '#/components/schemas/Id' }
         studentId: { $ref: '#/components/schemas/Id' }
         customerName: { $ref: '#/components/schemas/ShortText' }
         nickname: { $ref: '#/components/schemas/ShortText' }
-        source: { $ref: '#/components/schemas/ShortText' }
+        source: {type: string, maxLength: 128}
         project: { $ref: '#/components/schemas/ShortText' }
-        schoolMajor: { $ref: '#/components/schemas/ShortText' }
+        schoolMajor: {type: string, maxLength: 128}
         salesId: { $ref: '#/components/schemas/Id' }
         teacherId: { $ref: '#/components/schemas/Id' }
         amount: { $ref: '#/components/schemas/Money' }

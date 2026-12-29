@@ -1,9 +1,31 @@
 import type { components } from '@yanmingtong/api-client';
 import type { Dispatch, SetStateAction } from 'react';
+import { useWorkspace } from '../../lib/workspace';
+import { DownloadFile } from '../../ui/Business';
 import { Empty } from '../../ui/Feedback';
 import type { Lead } from './model';
-import { LeadBadge } from './Presentation';
+import { LeadBadge, money } from './Presentation';
 import styles from './SalesLeadDetail.module.css';
+
+export function ImportedContractFacts({ lead, className }: { lead: Lead; className: string }) {
+  const { session } = useWorkspace();
+  return <dl className={className}>
+    <div><dt>合同编号</dt><dd>{lead.contractNumber || lead.contractId}</dd></div>
+    <div><dt>业务部门</dt><dd>{lead.businessDepartment}</dd></div>
+    <div><dt>签署日期</dt><dd>{lead.signedOn}</dd></div>
+    <div><dt>合同金额</dt><dd>{lead.contractAmount && money(lead.contractAmount, lead.currency)}</dd></div>
+    <div><dt>客户姓名</dt><dd>{lead.customerName}</dd></div>
+    <div><dt>销售负责人</dt><dd>{lead.salesId === session.userId ? session.displayName : lead.salesId}</dd></div>
+    <div><dt>项目</dt><dd>{lead.project}</dd></div>
+    <div><dt>院校 / 专业</dt><dd>{lead.schoolMajor || '—'}</dd></div>
+    <div><dt>来源渠道</dt><dd>{lead.source || '—'}</dd></div>
+    <div><dt>博主</dt><dd>{lead.bloggerName || '—'}</dd></div>
+    <div><dt>中介</dt><dd>{lead.intermediary || '—'}</dd></div>
+    <div><dt>转介绍人</dt><dd>{lead.referrer || '—'}</dd></div>
+    {lead.originalFileId && lead.departmentId === session.departmentId &&
+      <div><dt>合同原件</dt><dd><DownloadFile id={lead.originalFileId}>下载合同原件</DownloadFile></dd></div>}
+  </dl>;
+}
 
 export function LeadFacts({ lead, owner }: { lead: Lead; owner: string }) {
   const facts = [

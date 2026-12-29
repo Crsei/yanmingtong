@@ -81,6 +81,12 @@ type Lead struct {
 	ContractID     string `json:"contractId,omitempty"`
 	OriginalFileID string `json:"originalFileId,omitempty"`
 	SignedOn       string `json:"signedOn,omitempty"`
+
+	ContractNumber     string `json:"contractNumber,omitempty"`
+	BusinessDepartment string `json:"businessDepartment,omitempty"`
+	BloggerName        string `json:"bloggerName,omitempty"`
+	Intermediary       string `json:"intermediary,omitempty"`
+	Referrer           string `json:"referrer,omitempty"`
 }
 type FollowInput struct {
 	ExpectedVersion int64  `json:"expectedVersion"`
@@ -167,6 +173,7 @@ type AcademicIntake struct {
 	AssignedStaff  Staff          `json:"assignedStaff"`
 }
 type FinanceIntake struct {
+	ContractNumber  string `json:"contractNumber,omitempty"`
 	ID              string `json:"id"`
 	ContractID      string `json:"contractId"`
 	StudentID       string `json:"studentId"`

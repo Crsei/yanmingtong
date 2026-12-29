@@ -11,7 +11,7 @@ import { salesKeys, useSalesTerms, type SalesSearch } from './model';
 import { CustomerBackdrop } from './SalesLeads';
 import { LeadBadge } from './Presentation';
 import { candidateRead, followRead, inaccessible, leadRead } from './detailReads';
-import { CandidateRecords, DetailPager, FollowRecords, LeadFacts } from './DetailRecords';
+import { CandidateRecords, DetailPager, FollowRecords, ImportedContractFacts, LeadFacts } from './DetailRecords';
 import { LeadCommandForm, type DetailDraft, type Review } from './LeadCommandForm';
 import styles from './SalesLeadDetail.module.css';
 
@@ -48,8 +48,10 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
   const [candidateCursors, setCandidateCursors] = useState<string[]>([]);
   const [showCandidates, setShowCandidates] = useState(false);
   const [denied, setDenied] = useState<ApiFailure | null>(null);
-  const history = useQuery({ ...followRead(api, id, historyCursors.at(-1)), enabled: !!lead && !denied });
-  const candidates = useQuery({ ...candidateRead(api, id, candidateCursors.at(-1)), enabled: !!lead && showCandidates && !denied });
+  const imported = !!lead?.businessDepartment;
+  const localReads = !!lead && !imported && !denied;
+  const history = useQuery({ ...followRead(api, id, historyCursors.at(-1)), enabled: localReads });
+  const candidates = useQuery({ ...candidateRead(api, id, candidateCursors.at(-1)), enabled: localReads && showCandidates });
   const [draft, setDraft] = useState<DetailDraft | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState('');
@@ -208,15 +210,19 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
             <LeadBadge status={lead.status}/>
             <Dialog.Close asChild><button type="button" disabled={busy} className="sales-close" aria-label="关闭客户详情">×</button></Dialog.Close>
           </div>
-          <nav aria-label="客户详情分组" className="biz-tabs">
+          {!imported && <nav aria-label="客户详情分组" className="biz-tabs">
             <button type="button" disabled={!!draft} aria-pressed={section === 'facts'} onClick={() => jump('facts')}>基本信息</button>
             {fullWorkspace && signed && <button type="button" disabled={!!draft} aria-pressed={section === 'contract'} onClick={() => jump('contract')}>合同收款</button>}
             {fullWorkspace && signed && lead.studentId && <button type="button" disabled={!!draft} aria-pressed={section === 'fees'} onClick={() => jump('fees')}>支出</button>}
             {fullWorkspace && <button type="button" disabled={!!draft} aria-pressed={section === 'plan'} onClick={() => jump('plan')}>学生服务初始信息</button>}
             <button type="button" disabled={!!draft} aria-pressed={section === 'history'} onClick={() => jump('history')}>跟进记录</button>
-          </nav>
+          </nav>}
         </header>
         <div className={styles.body} ref={body}>
+    {imported ? <section className="sales-panel">
+      <div className="panel-heading"><h2>导入合同</h2><span className="sales-note">仅供查看</span></div>
+      <ImportedContractFacts lead={lead} className="sales-facts"/>
+    </section> : <>
     {section === 'facts' && <>
     <LeadFacts lead={lead} owner={lead.salesId === session.userId ? session.displayName : lead.salesId}/>
     {fullWorkspace && signed && lead.studentId && <Suspense fallback={<Loading/>}><LeadPanels lead={lead} section="facts"/></Suspense>}
@@ -248,11 +254,12 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
       </>}
       {draft?.kind === 'follow' && form}
     </section>}
+    </>}
         </div>
         {notice && <p className={styles.receipt} role="status">{notice}</p>}
         <footer className={styles.footer}>
           {back}
-          {fullWorkspace && !draft && <PageLink className="button outline" to={`/sales/contracts/${id}`}>签单与初始服务</PageLink>}
+          {fullWorkspace && !draft && <PageLink className="button outline" to={`/sales/contracts/${id}`}>{imported ? '查看导入合同' : '签单与初始服务'}</PageLink>}
           {section !== 'history' && newFollow}
         </footer>
       </Dialog.Content>

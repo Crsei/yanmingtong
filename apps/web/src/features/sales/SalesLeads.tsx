@@ -38,7 +38,7 @@ function CustomerMetrics({ items }: { items: Lead[] }) {
     { label: '进行中', value: active, note: '本页未暂缓或放弃' },
     { label: '已签单', value: signed, note: items.length ? `本页签单率 ${(signed * 100 / items.length).toFixed(1)}%` : '本页暂无客户' },
     { label: '合同总额', value: totals.size ? Array.from(totals, ([code, value]) => <div key={code}>{money(value, code)}</div>) : '—', note: `本页 ${priced} 份已登记金额` },
-    { label: '博主获客', value: referred, note: `本页销售自建 ${items.length - referred} 人` },
+    { label: '博主获客', value: referred, note: `本页其他来源 ${items.length - referred} 人` },
   ]}/>;
 }
 
@@ -95,7 +95,9 @@ function CustomerResults({ items, search, board = false, order = '' }: { items: 
     const rows = ordered.filter(lead => lead.status === status);
     return rows.length > 0 && <section key={status}><h3><LeadBadge status={status}/> {rows.length}</h3>
       {rows.map(lead => <article key={lead.id}>{customer(lead)}<p>{lead.project} · {lead.schoolMajor}</p>
-        <p className="sales-note">{lead.date} · {lead.source}</p>{actions(lead)}</article>)}</section>;
+        <p className="sales-note">{lead.date} · {lead.source || '—'}</p>
+        {lead.businessDepartment && <p className="sales-note">{lead.businessDepartment} · {lead.contractNumber || lead.contractId}</p>}
+        {actions(lead)}</article>)}</section>;
   })}</div>;
   return <>
     <div className="sales-selection">
@@ -113,11 +115,11 @@ function CustomerResults({ items, search, board = false, order = '' }: { items: 
         <th scope="row"><div className="sales-customer-cell"><input type="checkbox" aria-label={`选择客户 ${lead.customerName}`} checked={selection.includes(lead.id)}
           onChange={e => { if (!e.target.checked && selected.length === 1) showSelected(false); select(e.target.checked ? [...selection, lead.id] : selection.filter(id => id !== lead.id)); }}/>{customer(lead)}</div></th>
         <td><time dateTime={lead.date}>{lead.date}</time></td>
-        <td>{lead.origin === 'blogger' ? '博主转介' : lead.salesId === session.userId ? `${session.displayName} · 销售` : '销售自建'}</td>
-        <td>{lead.nickname || '—'}</td><td>{lead.source}</td><td>{lead.project}</td><td>{lead.schoolMajor}</td>
+        <td>{lead.businessDepartment ? `导入合同 · ${lead.businessDepartment}` : lead.origin === 'blogger' ? '博主转介' : lead.salesId === session.userId ? `${session.displayName} · 销售` : '销售自建'}</td>
+        <td>{lead.nickname || '—'}</td><td>{lead.source || '—'}</td><td>{lead.project}</td><td>{lead.schoolMajor || '—'}</td>
         <td>{lead.signed ? (lead.contractAmount ? money(lead.contractAmount, lead.currency) : '未登记')
           : lead.quotedAmount ? <span title="报价金额">{lead.quotedAmount} {lead.currency}</span> : '—'}</td>
-        <td>{lead.signed ? '是' : '否'}</td>
+        <td>{lead.signed ? '是' : '否'}{lead.contractNumber && <div className="sales-note">{lead.contractNumber}</div>}</td>
         <td><LeadBadge status={lead.status}/></td><td>{actions(lead)}</td>
       </tr>)}</tbody>
     </table>
@@ -188,7 +190,7 @@ function CustomerList({ search, home }: { search: SalesSearch; home?: boolean })
       <CustomerSwitches items={rows ?? []} search={scope} board={board} setBoard={setBoard} apply={apply}/>
       <form className="sales-toolbar" aria-label="筛选客户" onSubmit={event => { event.preventDefault(); void apply({ status, origin }, draft.trim()); }}>
         <label className="sales-field sales-search"><span className="sr-only">客户姓名或网名</span><input autoComplete="off" type="search" value={draft} maxLength={128}
-          onChange={e => setDraft(e.target.value)} placeholder="搜索客户 / 网名" /></label>
+          onChange={e => setDraft(e.target.value)} placeholder="客户 / 网名 / 合同编号" /></label>
         <label className="sales-field"><span className="sr-only">获客来源</span><select value={origin ?? ''} onChange={e => {
           const next = e.target.value;
           void apply({ status, origin: next === 'blogger' || next === 'sales' ? next : undefined });

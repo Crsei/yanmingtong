@@ -80,7 +80,7 @@ func ReadEntryBundle(data []byte, keepAttachments bool) ([]byte, map[string][]by
 				return nil, nil, ErrEntrySize
 			}
 			if len(attachments) >= EntryMaxAttachments {
-				return nil, nil, errors.New("ZIP 内的授课附件不能超过 200 个。")
+				return nil, nil, errors.New("ZIP 内的附件不能超过 200 个。")
 			}
 			for other := range attachments {
 				if strings.EqualFold(other, name) {

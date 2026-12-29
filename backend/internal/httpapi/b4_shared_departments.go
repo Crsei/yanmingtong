@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"yanmingtong/backend/internal/core"
 	"yanmingtong/backend/internal/finance"
 )
@@ -16,16 +17,29 @@ func sharedFinanceActor(ctx context.Context) (core.Actor, error) {
 	return session.Actor, nil
 }
 
-func (s *server) B4SharedDepartments(ctx context.Context, _ B4SharedDepartmentsRequestObject) (B4SharedDepartmentsResponseObject, error) {
+func (s *server) B4SharedDepartments(ctx context.Context, req B4SharedDepartmentsRequestObject) (B4SharedDepartmentsResponseObject, error) {
 	a, err := sharedFinanceActor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	v, err := finance.ListSharedDepartments(ctx, s.workflow, a)
+	v, err := finance.ListSharedDepartments(ctx, s.workflow, a, optionalString(req.Params.DepartmentId))
 	if err != nil {
 		return nil, err
 	}
 	return B4SharedDepartments200JSONResponse(v), nil
+}
+
+func (s *server) B4CompanyEntries(ctx context.Context, req B4CompanyEntriesRequestObject) (B4CompanyEntriesResponseObject, error) {
+	a, err := sharedFinanceActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	q := finance.Filter{DepartmentID: optionalString(req.Params.DepartmentId), Cursor: optionalString(req.Params.Cursor), Limit: req.Params.Limit}
+	v, err := finance.ListCompanyEntries(ctx, s.workflow, a, q, req.Params.Section)
+	if err != nil {
+		return nil, err
+	}
+	return B4CompanyEntries200JSONResponse(v), nil
 }
 
 func (s *server) B4SharedStudents(ctx context.Context, req B4SharedStudentsRequestObject) (B4SharedStudentsResponseObject, error) {
@@ -34,6 +48,11 @@ func (s *server) B4SharedStudents(ctx context.Context, req B4SharedStudentsReque
 		return nil, err
 	}
 	q := finance.Filter{DepartmentID: req.Id, Cursor: optionalString(req.Params.Cursor), Limit: req.Params.Limit}
+	if q.DepartmentID == "all" {
+		q.DepartmentID = ""
+	} else if uuid.Validate(q.DepartmentID) != nil {
+		return nil, invalidInput()
+	}
 	v, err := finance.ListSharedStudents(ctx, s.workflow, a, q, optionalString(req.Params.Q))
 	if err != nil {
 		return nil, err

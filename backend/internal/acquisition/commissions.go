@@ -86,7 +86,8 @@ const commissionReport = `WITH students AS NOT MATERIALIZED (
 ), owned AS (
 	SELECT c.id, c.student_id, c.lead_id, c.currency, c.signed_on, s.customer_name, s.nickname
 	FROM acq_contracts c JOIN students s ON s.id=c.student_id
-	WHERE c.department_id=@dept AND c.sales_id=@sales
+	LEFT JOIN acq_contract_imports i ON i.contract_id=c.id
+	WHERE c.department_id=@dept AND c.sales_id=@sales AND (i.contract_id IS NULL OR c.binding_id=@binding)
 ), currencies AS (
 	SELECT ARRAY(SELECT DISTINCT currency FROM owned ORDER BY currency) AS codes
 ), selected AS (

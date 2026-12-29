@@ -148,7 +148,7 @@ func (w *workbookReader) lessonRow(layout lessonLayout, line int, cells []xlsxCe
 		case "时间段":
 			start, end, msg = lessonClocks(value, c.kind == "n" || c.kind == "")
 		case "录屏或网盘链接":
-			if lessonFilename(value, false) {
+			if entryFilename(value, false) {
 				field = "授课凭证文件名"
 			} else {
 				value, msg = recordingURL(value)
@@ -156,7 +156,7 @@ func (w *workbookReader) lessonRow(layout lessonLayout, line int, cells []xlsxCe
 		case "授课凭证文件名", "参会时间截图文件名":
 			if field == "授课凭证文件名" && v[field] != "" {
 				msg = "已在录屏链接列填写授课凭证文件名，请只提供一份授课凭证。"
-			} else if !lessonFilename(value, field == "授课凭证文件名") {
+			} else if !entryFilename(value, field == "授课凭证文件名") {
 				msg = "请填写 PNG、JPEG 图片文件名，不填路径。独立授课凭证也可为 PDF。"
 			}
 		}
@@ -287,7 +287,7 @@ func (row EntryRow) NonHourly() bool {
 	return false
 }
 
-func lessonFilename(name string, pdf bool) bool {
+func entryFilename(name string, pdf bool) bool {
 	if len(name) > 255 || !safeMember(name) || name != path.Base(name) {
 		return false
 	}

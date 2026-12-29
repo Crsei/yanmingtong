@@ -62,7 +62,7 @@ func readImportForm(reader *multipart.Reader) (administration.ImportInput, error
 		var limit int
 		switch {
 		case field == "scope" && name == "" && in.Scope == "":
-			limit = len("lessons")
+			limit = len("contracts")
 		case field == "digest" && name == "" && in.Digest == "":
 			limit = 200
 		case field == "department" && name == "" && in.Department == "":
@@ -78,7 +78,7 @@ func readImportForm(reader *multipart.Reader) (administration.ImportInput, error
 			limit = remaining
 		case field == "attachment" && name != "" && in.Attachments[name] == nil:
 			if len(in.Attachments) >= batch.EntryMaxAttachments {
-				return in, core.Fail(422, "invalid_input", "授课附件不能超过 200 个。")
+				return in, core.Fail(422, "invalid_input", "附件不能超过 200 个。")
 			}
 			limit = min(batch.EntryMaxAttachmentBytes, remaining)
 		default:
@@ -123,7 +123,10 @@ func readImportForm(reader *multipart.Reader) (administration.ImportInput, error
 			remaining -= len(value)
 		}
 	}
-	if in.Workbook == nil || (in.Scope != "all" && in.Scope != "roster" && in.Scope != "lessons") {
+	if in.Scope == "contracts" && (in.Department != "" || in.Teacher != "") {
+		return in, bad
+	}
+	if in.Workbook == nil || (in.Scope != "all" && in.Scope != "roster" && in.Scope != "lessons" && in.Scope != "contracts") {
 		return in, bad
 	}
 	if in.Scope == "roster" && len(in.Attachments) != 0 {

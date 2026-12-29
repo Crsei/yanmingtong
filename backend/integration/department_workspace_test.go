@@ -190,11 +190,9 @@ func TestB0DepartmentWorkspace(t *testing.T) {
 	b.call(t, "POST", "/sessions/switch", fields{"bindingId": alternate.grant}, nil, 403)
 	b.call(t, "POST", "/uploads", fields{}, nil, 403)
 
-	_, err = db.Exec(ctx, `INSERT INTO fin_read_access(binding_id,department_id,enabled,revision) VALUES($1,$2,true,1)`, finance.grant, other.dept)
-	must(t, err)
 	const shared = "/finance/shared-departments"
 	if !bytes.Contains(finance.call(t, "GET", shared, nil, nil, 200).data, []byte(other.dept)) {
-		t.Fatal("missing explicit finance grant")
+		t.Fatal("missing company finance access")
 	}
 	personal, scoped := uuid.NewString(), uuid.NewString()
 	_, err = db.Exec(ctx, `INSERT INTO inbox_notifications(recipient_id,binding_id,event_key,kind,resource_id)

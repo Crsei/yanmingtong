@@ -38,13 +38,13 @@ func TestB0DepartmentAdmin(t *testing.T) {
 	for _, section := range []string{"units", "people", "audit", "rules", "students", "lessons", "entryStaff"} {
 		head.call(t, "GET", admin+section+"?department=EAST", nil, nil, 403)
 	}
-	for _, section := range []string{"financeAccess?q=" + finance.grant, "offers", "offerResources"} {
+	for _, section := range []string{"offers", "offerResources"} {
 		head.call(t, "GET", admin+section, nil, nil, 403)
 	}
 	head.call(t, "GET", "/system/overview?department=EAST", nil, nil, 403)
 	finance.call(t, "GET", admin+"nameCheck?q=example", nil, nil, 403)
 	write(head, "offer", fields{}, 403)
-	write(head, "financeAccess", fields{"id": finance.UserID, "binding": finance.grant, "department": "EAST", "enabled": true, "version": 1}, 403)
+	write(head, "financeDepartment", fields{"department": "WEST", "enabled": true}, 403)
 	units := decodeB1[[]struct{ Code, Name string }](t, get("units"))
 	if len(units) != 1 || units[0].Code != "WEST" {
 		t.Fatalf("department directory escaped scope: %+v", units)
@@ -223,7 +223,7 @@ func TestB0DepartmentAdmin(t *testing.T) {
 	must(t, db.QueryRow(ctx, `SELECT (SELECT customer_name='外部学生' FROM acq_students WHERE id=$1)
  AND (SELECT count(*)=1 FROM role_bindings WHERE user_id=$2)
  AND (SELECT count(*)=1 FROM edu_lesson_facts WHERE entry_binding_id=$3 AND entry_fee=200)
- AND NOT EXISTS(SELECT FROM fin_claims) AND NOT EXISTS(SELECT FROM fin_read_access)
+ AND NOT EXISTS(SELECT FROM fin_claims) AND NOT EXISTS(SELECT FROM departments WHERE finance_department)
  AND NOT EXISTS(SELECT FROM departments WHERE code='NEW')
  AND (SELECT count(*)=1 FROM majors WHERE code='ART' AND name='设计艺术' AND department_id=$4)`, external.ID, head.UserID, head.grant, head.dept).Scan(&intact))
 	if !intact {

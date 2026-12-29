@@ -27,15 +27,19 @@ const studentWhere = ` FROM acq_students s WHERE s.department_id=$2 AND (($1::te
    (SELECT a.student_id FROM edu_student_accounts a WHERE a.department_id=$2 AND a.user_id=$4))
  ELSE $3 IN ('academic','director','finance') END`
 const scoped = `WITH student AS (SELECT s.id,s.customer_name` + studentWhere + `), tasks AS (
- SELECT d.* FROM edu_delivery_scope d JOIN student s ON s.id=d.student_id WHERE $3<>'advisor' OR
+ SELECT d.* FROM edu_delivery_scope d JOIN student s ON s.id=d.student_id
+ WHERE ($3<>'sales' OR NOT EXISTS(SELECT FROM acq_contracts c JOIN acq_contract_imports i ON i.contract_id=c.id WHERE c.lead_id=d.lead_id AND c.binding_id<>$5))
+ AND ($3<>'advisor' OR
  (d.advisor_binding_id=$5 AND EXISTS(SELECT FROM edu_active_bindings b WHERE b.id=$5 AND b.role='advisor'
- AND b.department_id=d.department_id AND (b.major_id IS NULL OR b.major_id=d.major_id))))
+ AND b.department_id=d.department_id AND (b.major_id IS NULL OR b.major_id=d.major_id)))))
  SELECT `
 const profile = `jsonb_build_object('id',s.id,'name',s.customer_name,'school',(SELECT school FROM stu_education WHERE student_id=s.id),
  'grade',(SELECT grade FROM stu_education WHERE student_id=s.id),'major',(SELECT major FROM stu_education WHERE student_id=s.id),'programs',COALESCE((SELECT jsonb_agg(jsonb_build_object('leadId',p.lead_id,'schoolMajor',coalesce(l.school_major,m.name,''),'source',coalesce(l.source,''),'classType',p.class_type,'cohort',p.cohort,
  'targetSchool',CASE WHEN $3='director' THEN p.target_school END,'serviceStatus',CASE WHEN $3='director' THEN p.service_status END) ORDER BY p.lead_id)
  FROM edu_plans p LEFT JOIN acq_leads l ON l.id=p.lead_id AND l.department_id=p.department_id LEFT JOIN majors m ON m.id=p.major_id
- WHERE p.student_id=s.id AND p.department_id=$2 AND ($3<>'advisor' OR (p.advisor_binding_id=$5
+ WHERE p.student_id=s.id AND p.department_id=$2
+ AND ($3<>'sales' OR NOT EXISTS(SELECT FROM acq_contracts c JOIN acq_contract_imports i ON i.contract_id=c.id WHERE c.lead_id=p.lead_id AND c.binding_id<>$5))
+ AND ($3<>'advisor' OR (p.advisor_binding_id=$5
  AND EXISTS(SELECT FROM edu_active_bindings b WHERE b.id=$5 AND b.role='advisor' AND b.department_id=p.department_id
  AND (b.major_id IS NULL OR b.major_id=p.major_id))))),'[]'))`
 const taskList = `COALESCE((SELECT jsonb_agg(jsonb_build_object('id',d.id,'kind',d.kind,'content',d.content,'target',d.target,'status',d.status,'completed',d.completed,'deadline',d.deadline,'teacherId',d.teacher_id,'advisorId',d.advisor_id,'version',d.version) ORDER BY d.deadline NULLS LAST,d.id) FROM tasks d),'[]')`
@@ -43,7 +47,8 @@ const progressList = `COALESCE((SELECT jsonb_agg(jsonb_build_object('id',p.id,'d
 const caseList = `COALESCE((SELECT jsonb_agg(jsonb_build_object('deliveryId',c.delivery_id,'kind',c.kind,'detail',jsonb_build_object('status',c.detail->'status','percent',c.detail->'percent','resultUrl',c.detail->'resultUrl','attribution',c.detail->'attribution')) ORDER BY c.delivery_id) FROM edu_student_outcomes c JOIN tasks d ON d.id=c.delivery_id WHERE c.student_id=s.id),'[]')`
 const material = `jsonb_build_object('id',m.id,'fileId',m.file_id,'title',m.title,'category',m.category,'deliveryId',m.delivery_id,'createdAt',m.created_at)`
 const materialList = `COALESCE((SELECT jsonb_agg(` + material + ` ORDER BY m.created_at,m.id) FROM stu_materials m WHERE m.student_id=s.id AND ($3='student' OR EXISTS(SELECT 1 FROM tasks d WHERE d.id=m.delivery_id AND d.kind=m.category))),'[]')`
-const contractList = `COALESCE((SELECT jsonb_agg(jsonb_build_object('id',c.contract_id,'currency',c.currency,'receivable',c.receivable::text,'received',c.received::text,'outstanding',c.outstanding::text,'dueOn',c.due_on) ORDER BY c.contract_id) FROM fin_contract_balances c WHERE c.student_id=s.id AND c.department_id=$2),'[]')`
+const contractList = `COALESCE((SELECT jsonb_agg(jsonb_build_object('id',c.contract_id,'currency',c.currency,'receivable',c.receivable::text,'received',c.received::text,'outstanding',c.outstanding::text,'dueOn',c.due_on) ORDER BY c.contract_id) FROM fin_contract_balances c WHERE c.student_id=s.id AND c.department_id=$2
+ AND ($3<>'sales' OR NOT EXISTS(SELECT FROM acq_contract_imports i JOIN acq_contracts k ON k.id=i.contract_id WHERE i.contract_id=c.contract_id AND k.binding_id<>$5))),'[]')`
 const dashboard = `jsonb_build_object('profile',` + profile + `,'tasks',` + taskList + `,'progress',` + progressList + `,'outcomes',` + caseList + `,'materials',` + materialList + `,'messages',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',m.id,'senderId',m.sender_id,'senderRole',m.sender_role,'body',m.body,'dispatchId',m.dispatch_id,'fileId',CASE WHEN m.file_id IS NOT NULL AND edu_library_listed(m.file_id,$5,nullif($6::text,'')::uuid) THEN m.file_id END,'createdAt',m.created_at) ORDER BY m.created_at,m.id) FROM edu_student_messages m WHERE m.student_id=s.id),'[]'))`
 const learningView = `jsonb_build_object('tasks',` + taskList + `,'progress',` + progressList + `,'outcomes',` + caseList + `,'materials',` + materialList + `,
  'weekly',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',w.id,'occurredOn',w.occurred_on,'contactResult',w.contact_result,'output',w.output,'feedback',w.feedback,'teacherProgress',w.teacher_progress,'issue',w.issue,'riskLevel',w.risk_level,'risk',w.risk) ORDER BY w.occurred_on,w.created_at,w.id) FROM edu_weekly_facts w WHERE w.student_id=s.id),'[]'),

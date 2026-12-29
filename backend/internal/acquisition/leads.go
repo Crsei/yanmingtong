@@ -8,16 +8,32 @@ import (
 	"yanmingtong/backend/internal/core"
 )
 
+// Only an imported contract follows its exact signing grant across departments.
+// Its student link requires separate dossier access, and originals stay local.
 const salesLeadProjection = `SELECT l.id::text,l.sales_id::text,l.department_id::text,l.customer_name,l.nickname,l.business_date::text,
  l.source,l.project,l.school_major,coalesce(l.teacher_id::text,''),coalesce(trim_scale(l.quoted_amount)::text,''),l.currency,
- coalesce(l.referral_id::text,''),l.match_reason,CASE WHEN l.referral_id IS NULL THEN 'sales' ELSE 'blogger' END,
+ coalesce(l.referral_id::text,''),l.match_reason,CASE WHEN l.referral_id IS NULL AND i.blogger_binding_id IS NULL THEN 'sales' ELSE 'blogger' END,
  l.status,l.version,c.id IS NOT NULL,coalesce(trim_scale(c.amount)::text,''),
- coalesce(c.student_id::text,''),coalesce(c.id::text,''),coalesce(c.original_file_id::text,''),coalesce(c.signed_on::text,'')
- FROM acq_leads l LEFT JOIN acq_contracts c ON c.lead_id=l.id`
+ coalesce((CASE WHEN i.contract_id IS NULL THEN c.student_id ELSE s.id END)::text,''),coalesce(c.id::text,''),
+ coalesce((CASE WHEN l.department_id=a.department_id THEN c.original_file_id END)::text,''),coalesce(c.signed_on::text,''),
+ coalesce(i.contract_number,''),coalesce(d.name,''),coalesce(u.display_name,''),coalesce(i.intermediary,''),coalesce(i.referrer,'')
+ FROM role_bindings a JOIN acq_leads l ON l.sales_id=a.user_id
+ LEFT JOIN acq_contracts c ON c.lead_id=l.id
+ LEFT JOIN acq_contract_imports i ON i.contract_id=c.id
+ LEFT JOIN departments d ON i.contract_id IS NOT NULL AND d.id=c.department_id
+ LEFT JOIN role_bindings b ON b.id=i.blogger_binding_id
+ LEFT JOIN users u ON u.id=b.user_id
+ LEFT JOIN acq_students s ON i.contract_id IS NOT NULL AND s.id=c.student_id AND s.department_id=a.department_id
+   AND s.sales_id=a.user_id AND (s.sales_binding_id IS NULL OR s.sales_binding_id=a.id)
+ WHERE ((i.contract_id IS NULL AND l.department_id=a.department_id)
+   OR (i.contract_id IS NOT NULL AND c.sales_id=a.user_id AND c.binding_id=a.id))`
 
 func scanSalesLead(row pgx.Row) (Lead, error) {
 	var l Lead
-	err := row.Scan(&l.ID, &l.SalesID, &l.DepartmentID, &l.CustomerName, &l.Nickname, &l.Date, &l.Source, &l.Project, &l.SchoolMajor, &l.TeacherID, &l.QuotedAmount, &l.Currency, &l.ReferralID, &l.MatchReason, &l.Origin, &l.Status, &l.Version, &l.Signed, &l.ContractAmount, &l.StudentID, &l.ContractID, &l.OriginalFileID, &l.SignedOn)
+	err := row.Scan(&l.ID, &l.SalesID, &l.DepartmentID, &l.CustomerName, &l.Nickname, &l.Date, &l.Source, &l.Project,
+		&l.SchoolMajor, &l.TeacherID, &l.QuotedAmount, &l.Currency, &l.ReferralID, &l.MatchReason, &l.Origin,
+		&l.Status, &l.Version, &l.Signed, &l.ContractAmount, &l.StudentID, &l.ContractID, &l.OriginalFileID, &l.SignedOn,
+		&l.ContractNumber, &l.BusinessDepartment, &l.BloggerName, &l.Intermediary, &l.Referrer)
 	return l, err
 }
 
@@ -25,7 +41,7 @@ func ownedLead(ctx context.Context, tx pgx.Tx, a core.Actor, id string) (Lead, e
 	if !validID(id) {
 		return Lead{}, invalid("id")
 	}
-	l, err := scanSalesLead(tx.QueryRow(ctx, salesLeadProjection+` WHERE l.department_id=$1 AND l.sales_id=$2 AND l.id=$3`, a.DepartmentID, a.UserID, id))
+	l, err := scanSalesLead(tx.QueryRow(ctx, salesLeadProjection+` AND a.id=$1 AND l.id=$2`, a.BindingID, id))
 	return l, leadScopedError(err)
 }
 
@@ -52,12 +68,17 @@ func lockOpenLead(ctx context.Context, tx pgx.Tx, a core.Actor, id string, expec
 	return nil
 }
 
+// Follow-ups, candidate lookups and service plans remain department-scoped.
+const localSalesLead = `l.id=$1 AND l.department_id=$2 AND l.sales_id=$3
+ AND NOT EXISTS (SELECT FROM acq_contracts c JOIN acq_contract_imports i ON i.contract_id=c.id
+   WHERE c.lead_id=l.id AND c.binding_id<>$4)`
+
 func requireOwnedLead(ctx context.Context, tx pgx.Tx, a core.Actor, id string) error {
 	if !validID(id) {
 		return invalid("id")
 	}
 	var n int
-	return leadScopedError(tx.QueryRow(ctx, `SELECT 1 FROM acq_leads WHERE id=$1 AND department_id=$2 AND sales_id=$3`, id, a.DepartmentID, a.UserID).Scan(&n))
+	return leadScopedError(tx.QueryRow(ctx, `SELECT 1 FROM acq_leads l WHERE `+localSalesLead, id, a.DepartmentID, a.UserID, a.BindingID).Scan(&n))
 }
 
 func (s *Service) CreateLead(ctx context.Context, a core.Actor, in LeadInput) (Lead, error) {
@@ -114,10 +135,11 @@ func (s *Service) Leads(ctx context.Context, a core.Actor, q LeadQuery) (Page[Le
 			return Page[Lead]{}, invalid("origin")
 		}
 		return readLeadPage(ctx, tx, q.PageQuery, salesLeadProjection+`
-   WHERE l.department_id=$3 AND l.sales_id=$4 AND l.id>$1
-   AND ($5='' OR strpos(lower(l.customer_name),lower($5))>0 OR strpos(lower(l.nickname),lower($5))>0)
-   AND ($6='' OR l.status=$6) AND ($7='' OR (l.referral_id IS NULL)=($7='sales'))
-   ORDER BY l.id LIMIT $2`, func(row pgx.CollectableRow) (Lead, error) { return scanSalesLead(row) }, func(l Lead) string { return l.ID }, a.DepartmentID, a.UserID, search, q.Status, q.Origin)
+   AND a.id=$3 AND l.id>$1
+   AND ($4='' OR strpos(lower(l.customer_name),lower($4))>0 OR strpos(lower(l.nickname),lower($4))>0
+     OR strpos(lower(i.contract_number),lower($4))>0)
+   AND ($5='' OR l.status=$5) AND ($6='' OR (l.referral_id IS NULL AND i.blogger_binding_id IS NULL)=($6='sales'))
+   ORDER BY l.id LIMIT $2`, func(row pgx.CollectableRow) (Lead, error) { return scanSalesLead(row) }, func(l Lead) string { return l.ID }, a.BindingID, search, q.Status, q.Origin)
 	})
 }
 

@@ -18,6 +18,7 @@ import (
 // Only project the fields the desk needs. In particular, never serialize a
 // user, session or import row wholesale. Audit cursors remain decimal strings.
 const unitsQuery = `SELECT json_build_object('id',d.id,'code',d.code,'name',d.name,
+ 'financeDepartment',d.finance_department,
  'members',(SELECT count(DISTINCT user_id) FROM edu_active_bindings WHERE department_id=d.id),
  'directors',(SELECT string_agg(u.display_name,'、' ORDER BY u.display_name) FROM edu_active_bindings b JOIN users u ON u.id=b.user_id WHERE b.department_id=d.id AND b.role='director'),
  'majors',ARRAY(SELECT json_build_object('code',m.code,'name',m.name) FROM majors m WHERE m.department_id=d.id ORDER BY m.code))
@@ -97,15 +98,11 @@ func (s *Service) Read(ctx context.Context, session identity.Session, view strin
 			return err
 		}
 		switch view {
-		case "financeAccess", "offers", "offerResources":
+		case "offers", "offerResources":
 			if !session.SystemAdmin {
 				return outsideDepartment()
 			}
-			if view == "financeAccess" {
-				items, err = financeAccessRows(ctx, tx, q)
-			} else {
-				items, err = offerRows(ctx, tx, view, q)
-			}
+			items, err = offerRows(ctx, tx, view, q)
 		case "recordStaff":
 			if !unitCode.MatchString(scope.code) {
 				return rejected("请选择业务部门。")

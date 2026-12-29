@@ -131,8 +131,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 超级管理员或部门负责人预检、确认导入名单、学生归属与授课记录
-         * @description 接受管理模板或单张授课表。部门负责人仅可导入本部门。预检不保存业务记录或文件。确认须在 15 分钟内提交同一范围、人员、文件、凭证及预检摘要；不覆盖已有数据。
+         * 预检及批量导入名单、授课或已签合同与收款
+         * @description 超级管理员可导入历史合同及收款，整批通过才可确认。部门负责人仅可导入本部门名单、授课。预检不保存业务记录或文件。确认须在 15 分钟内提交同一范围、人员、文件、凭证及预检摘要；不覆盖已有数据。
          */
         post: operations["importSystemData"];
         delete?: never;
@@ -1598,8 +1598,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 当前财务岗位明确获准只读的业务部门，不含预览身份 */
+        /** 财务岗位和财务部门负责人本人可查全部部门及分币种财务汇总 */
         get: operations["b4SharedDepartments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/finance/company-entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 全公司财务明细，只读，不含凭证、分红和草稿 */
+        get: operations["b4CompanyEntries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1613,7 +1630,8 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                id: components["parameters"]["ResourceId"];
+                /** @description 部门 UUID 或 all（全部部门） */
+                id: string;
             };
             cookie?: never;
         };
@@ -3762,15 +3780,46 @@ export interface components {
             evidenceId?: components["schemas"]["Id"];
         };
         B4SharedDepartments: {
+            students: number;
+            lessons: number;
+            totals: {
+                currency: string;
+                receivable: string;
+                received: string;
+                outstanding: string;
+                lessonCost: string;
+                unverified: string;
+                accrued: string;
+                paid: string;
+                unpaid: string;
+                nonHourly: string;
+                estimatedProfit?: string;
+            }[];
             items: {
                 id: components["schemas"]["Id"];
                 code: string;
                 name: string;
             }[];
         };
+        B4CompanyEntries: {
+            items: {
+                id: components["schemas"]["Id"];
+                departmentId: components["schemas"]["Id"];
+                period?: string;
+                party: string;
+                detail: string;
+                currency: string;
+                amount: string;
+                applied?: string;
+                remaining?: string;
+                state?: string;
+                reference?: string;
+            }[];
+        };
         B4SharedStudents: {
             items: {
                 id: components["schemas"]["Id"];
+                departmentId: components["schemas"]["Id"];
                 code: string;
                 name: string;
                 lessonCount: number;
@@ -5081,12 +5130,17 @@ export interface components {
             matchReason?: components["schemas"]["LongText"];
         };
         Lead: {
+            contractNumber?: string;
+            businessDepartment?: string;
+            bloggerName?: string;
+            intermediary?: string;
+            referrer?: string;
             customerName: components["schemas"]["ShortText"];
             nickname?: components["schemas"]["ShortText"];
             date: components["schemas"]["CivilDate"];
-            source: components["schemas"]["ShortText"];
+            source: string;
             project: components["schemas"]["ShortText"];
-            schoolMajor: components["schemas"]["ShortText"];
+            schoolMajor: string;
             teacherId?: components["schemas"]["Id"];
             quotedAmount?: components["schemas"]["Money"];
             currency: components["schemas"]["Currency"];
@@ -5208,14 +5262,15 @@ export interface components {
         };
         /** @description Finance handoff. originalFileRef is a file ID, not a storage URL. */
         FinanceIntake: {
+            contractNumber?: string;
             id: components["schemas"]["Id"];
             contractId: components["schemas"]["Id"];
             studentId: components["schemas"]["Id"];
             customerName: components["schemas"]["ShortText"];
             nickname?: components["schemas"]["ShortText"];
-            source: components["schemas"]["ShortText"];
+            source: string;
             project: components["schemas"]["ShortText"];
-            schoolMajor: components["schemas"]["ShortText"];
+            schoolMajor: string;
             salesId: components["schemas"]["Id"];
             teacherId?: components["schemas"]["Id"];
             amount: components["schemas"]["Money"];
@@ -5764,10 +5819,10 @@ export interface operations {
             content: {
                 "multipart/form-data": {
                     /**
-                     * @description roster 仅处理名单，lessons 仅处理授课表（含非课时记录）。时间段、录屏和参会截图均可选。
+                     * @description all 处理管理名单及授课，roster 仅处理名单，lessons 仅处理授课表，contracts 仅处理独立合同与收款模板。
                      * @enum {string}
                      */
-                    scope: "all" | "roster" | "lessons";
+                    scope: "all" | "roster" | "lessons" | "contracts";
                     /** @description 补充授课表未填写的部门编码 */
                     department?: string;
                     /** @description 补充授课表未填写的任课老师或非课时员工，填唯一姓名或登录标识 */
@@ -5819,7 +5874,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                section: "units" | "people" | "nameCheck" | "rules" | "audit" | "entryStaff" | "recordStaff" | "students" | "lessons" | "offers" | "offerResources" | "financeAccess";
+                section: "units" | "people" | "nameCheck" | "rules" | "audit" | "entryStaff" | "recordStaff" | "students" | "lessons" | "offers" | "offerResources";
             };
             cookie?: never;
         };
@@ -5848,7 +5903,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection" | "lessonAttendance" | "lessonDuration" | "financeAccess" | "offer";
+                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection" | "lessonAttendance" | "lessonDuration" | "financeDepartment" | "offer";
             };
             cookie?: never;
         };
@@ -8740,14 +8795,16 @@ export interface operations {
     };
     b4SharedDepartments: {
         parameters: {
-            query?: never;
+            query?: {
+                departmentId?: components["schemas"]["Id"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 仅当前有效绑定获授权的部门；默认空列表。 */
+            /** @description 默认汇总全部部门，普通负责人无可选部门及汇总数据。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8758,6 +8815,37 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    b4CompanyEntries: {
+        parameters: {
+            query: {
+                departmentId?: components["schemas"]["Id"];
+                section: "contracts" | "receipts" | "claims" | "settlements" | "payments" | "nonHourly" | "forecasts" | "budgets";
+                cursor?: components["schemas"]["Id"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按明细编号分页；金额使用十进制字符串。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["B4CompanyEntries"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
             default: components["responses"]["Unexpected"];
         };
     };
@@ -8770,7 +8858,8 @@ export interface operations {
             };
             header?: never;
             path: {
-                id: components["parameters"]["ResourceId"];
+                /** @description 部门 UUID 或 all（全部部门） */
+                id: string;
             };
             cookie?: never;
         };

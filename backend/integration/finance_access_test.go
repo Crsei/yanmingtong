@@ -37,8 +37,9 @@ func TestB4FinanceReadAccess(t *testing.T) {
 		admin.call(t, "POST", "/system/admin/"+action, fields{"data": data}, nil, status)
 	}
 	fin := provision(t, g, "FIN", "finance")
-	alternate := fin.addRole(t, g, "ADMIN", "finance")
-	peer := provision(t, g, "FIN", "finance")
+	alternate := fin.addRole(t, g, "ADMIN", "director")
+	head := provision(t, g, "FIN", "director")
+	peer := provision(t, g, "BRANCH", "finance")
 	seller := provision(t, g, "DESIGN", "sales")
 	teacher := provision(t, g, "DESIGN", "teacher")
 	seedPilot(t, db, seller, teacher, 1, 1)
@@ -61,41 +62,50 @@ func TestB4FinanceReadAccess(t *testing.T) {
 	must(t, err)
 
 	const grants = "/finance/shared-departments"
-	const access = "/system/admin/financeAccess"
 	students := grants + "/" + seller.dept + "/students"
 	lessons := grants + "/" + seller.dept + "/lessons?studentId=" + student
-	var version int64
-	must(t, db.QueryRow(ctx, `SELECT version FROM users WHERE id=$1`, fin.UserID).Scan(&version))
-	grant := fields{"id": fin.UserID, "version": version, "binding": fin.grant, "department": "DESIGN", "enabled": true, "revision": 0}
-	if list := decodeB1[finance.SharedDepartments](t, fin.call(t, "GET", grants, nil, nil, 200)); len(list.Items) != 0 {
-		t.Fatal("unexpected implicit finance grants")
-	}
-	fin.call(t, "GET", students, nil, nil, 404)
-	fin.call(t, "GET", access+"?q="+fin.grant, nil, nil, 403)
-	fin.call(t, "POST", access, fields{"data": grant}, nil, 403)
+	const entries = "/finance/company-entries?section="
 	seller.call(t, "GET", grants, nil, nil, 403)
-	grant["binding"] = peer.grant
-	command("financeAccess", grant, 409)
-	grant["binding"] = fin.grant
-	command("financeAccess", grant, 204)
-	command("financeAccess", grant, 409)
-	options := decodeB1[[]struct {
-		Code     string
-		Enabled  bool
-		Revision int64
-	}](t, admin.call(t, "GET", access+"?q="+fin.grant, nil, nil, 200))
-	if len(options) == 0 || options[0].Code != "DESIGN" || !options[0].Enabled || options[0].Revision != 1 {
-		t.Fatal("administrator cannot see current grant")
+	seller.call(t, "GET", entries+"contracts", nil, nil, 403)
+	for _, who := range []member{fin, peer, head} {
+		list := decodeB1[finance.SharedDepartments](t, who.call(t, "GET", grants, nil, nil, 200))
+		if len(list.Items) != 4 || list.Students != 2 || list.Lessons != 3 || len(list.Totals) != 1 {
+			t.Fatalf("incomplete company scope: %+v", list)
+		}
+		b4Amount(t, list.Totals[0].Receivable, "1000.25")
+		b4Amount(t, list.Totals[0].Unverified, "300.50")
+		if list.Totals[0].EstimatedProfit != "" {
+			t.Fatal("unpriced lesson should prevent estimated profit")
+		}
+		empty := decodeB1[finance.SharedDepartments](t, who.call(t, "GET", grants+"?departmentId="+fin.dept, nil, nil, 200))
+		if empty.Students != 0 || len(empty.Totals) != 0 {
+			t.Fatal("wrong scope for empty department")
+		}
+		page := decodeB1[finance.SharedStudents](t, who.call(t, "GET", grants+"/all/students?q=D-01", nil, nil, 200))
+		if len(page.Items) != 1 || page.Items[0].ID != student || page.Items[0].DepartmentID != seller.dept {
+			t.Fatal("company search lost unsigned student or department")
+		}
+		who.call(t, "GET", lessons, nil, nil, 200)
+		who.call(t, "GET", grants+"/"+fin.dept+"/lessons?studentId="+student, nil, nil, 404)
+		contracts := decodeB1[finance.CompanyEntries](t, who.call(t, "GET", entries+"contracts", nil, nil, 200))
+		if len(contracts.Items) != 1 || contracts.Items[0].ID != contract || contracts.Items[0].DepartmentID != seller.dept {
+			t.Fatal("missing cross-department contract")
+		}
+		b4Amount(t, contracts.Items[0].Remaining, "1000.25")
+		if len(decodeB1[finance.CompanyEntries](t, who.call(t, "GET", entries+"contracts&departmentId="+fin.dept, nil, nil, 200)).Items) != 0 {
+			t.Fatal("contract escaped department filter")
+		}
+		who.call(t, "GET", "/files/"+file+"/access", nil, nil, 404)
 	}
-	if list := decodeB1[finance.SharedDepartments](t, fin.call(t, "GET", grants, nil, nil, 200)); len(list.Items) != 1 || list.Items[0].ID != seller.dept {
-		t.Fatal("wrong department scope")
+	for _, section := range []string{"receipts", "claims", "payments", "settlements", "budgets", "forecasts", "nonHourly"} {
+		if len(decodeB1[finance.CompanyEntries](t, head.call(t, "GET", entries+section, nil, nil, 200)).Items) != 0 {
+			t.Fatalf("invented entry in %s", section)
+		}
 	}
-	for _, other := range []member{peer, alternate} {
-		other.call(t, "GET", students, nil, nil, 404)
-	}
-	fin.call(t, "GET", grants+"/"+alternate.dept+"/students", nil, nil, 404)
+	alternate.call(t, "GET", students, nil, nil, 403)
+	alternate.call(t, "GET", entries+"contracts", nil, nil, 403)
 	fin.call(t, "GET", students+"?bindingId="+peer.grant, nil, nil, 422)
-	fin.call(t, "GET", "/files/"+file+"/access", nil, nil, 404)
+	fin.call(t, "GET", grants+"/invalid/students", nil, nil, 422)
 	fin.call(t, "GET", "/finance/ledgers/students/"+student, nil, nil, 404)
 	if decodeB1[bool](t, fin.call(t, "GET", "/me/dividend-access", nil, nil, 200)) {
 		t.Fatal("grant exposed dividend rights")
@@ -143,16 +153,20 @@ func TestB4FinanceReadAccess(t *testing.T) {
 	preview.call(t, "POST", "/system/workspace", fields{"departmentId": fin.dept, "role": "finance", "bindingId": fin.grant}, nil, 204)
 	preview.call(t, "GET", grants, nil, nil, 403)
 	preview.call(t, "GET", lessons, nil, nil, 403)
-	grant["enabled"] = false
-	command("financeAccess", grant, 409)
-	grant["revision"] = 1
-	command("financeAccess", grant, 204)
-	fin.call(t, "GET", students, nil, nil, 404)
-	fin.call(t, "GET", lessons, nil, nil, 404)
+	preview.call(t, "GET", entries+"contracts", nil, nil, 403)
+	head.call(t, "POST", "/system/admin/financeDepartment", fields{"data": fields{"department": "ADMIN", "enabled": true}}, nil, 403)
+	// A local rename cannot turn an ordinary director into a company reader.
+	alternate.call(t, "POST", "/system/admin/unit", fields{"data": fields{"code": "ADMIN", "oldName": "总部", "name": "财务部"}}, nil, 204)
+	alternate.call(t, "GET", students, nil, nil, 403)
+	command("financeDepartment", fields{"department": "ADMIN", "enabled": true}, 204)
+	alternate.call(t, "GET", students, nil, nil, 200)
+	command("financeDepartment", fields{"department": "ADMIN", "enabled": false}, 204)
+	alternate.call(t, "GET", students, nil, nil, 403)
+	fin.call(t, "GET", students, nil, nil, 200)
 	var audited bool
 	must(t, db.QueryRow(ctx, `SELECT count(*)=2 AND count(DISTINCT action)=2 FROM audit_log
- WHERE action IN ('finance.read_access.grant','finance.read_access.revoke') AND actor_id=$1 AND binding_id=$2 AND object_id=$3 AND change_summary LIKE '%DESIGN%'`, owner.UserID, ownerBinding, fin.grant).Scan(&audited))
+ WHERE action IN ('finance.department.enable','finance.department.disable') AND actor_id=$1 AND binding_id=$2 AND object_id=$3 AND change_summary LIKE '%ADMIN%'`, owner.UserID, ownerBinding, alternate.dept).Scan(&audited))
 	if !audited {
-		t.Fatal("missing attributed authorization history")
+		t.Fatal("missing attributed department classification history")
 	}
 }

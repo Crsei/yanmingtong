@@ -11,19 +11,25 @@ import (
 const entryBook = "管理导入"
 const maxEntryIssues = 500 * 17
 
-var entrySheets = func() []sheetSpec {
-	sheets := []sheetSpec{
-		{Name: "部门与专业", Columns: "*部门编码|*部门名称|专业编码|专业名称"},
-		{Name: "员工", Columns: "登录标识|*姓名|*部门编码|公司职务|*系统岗位|专业编码|授课资格|学管权限"},
-		{Name: "学生", Columns: "*学号|*学生姓名|*部门编码|专业编码|学管登录标识|销售登录标识|博主登录标识|班型|目标院校|服务状态"},
-		{Name: "授课", Columns: "*课次编号|*日期:entryDate|*部门编码|*学号|*学生姓名|*老师登录标识|*内容|*类别|开始时间:clock|结束时间:clock|*实际分钟:posint|实际课时:units|时薪（元）:yuan|课时费（元）:yuan|录屏或网盘链接:url|授课凭证文件名|参会时间截图文件名"},
-	}
+var entrySheets = managementSheets([]sheetSpec{
+	{Name: "部门与专业", Columns: "*部门编码|*部门名称|专业编码|专业名称"},
+	{Name: "员工", Columns: "登录标识|*姓名|*部门编码|公司职务|*系统岗位|专业编码|授课资格|学管权限"},
+	{Name: "学生", Columns: "*学号|*学生姓名|*部门编码|专业编码|学管登录标识|销售登录标识|博主登录标识|班型|目标院校|服务状态"},
+	{Name: "授课", Columns: "*课次编号|*日期:entryDate|*部门编码|*学号|*学生姓名|*老师登录标识|*内容|*类别|开始时间:clock|结束时间:clock|*实际分钟:posint|实际课时:units|时薪（元）:yuan|课时费（元）:yuan|录屏或网盘链接:url|授课凭证文件名|参会时间截图文件名"},
+})
+
+var contractSheets = managementSheets([]sheetSpec{
+	{Name: "合同", Columns: "*合同编号|*业务部门|学号|学生姓名|*销售|*签署日期:date|*实签金额:positive|币种:cur|*服务项目|来源渠道|博主|中介|转介绍人|*合同原件文件名", Unique: []int{0}},
+	{Name: "收款", Columns: "*收款编号|*合同编号|*到账日期:date|*到账金额:positive|*账户类型:acct|*收款单位|余款到期日:date|*收款凭证文件名", Unique: []int{0}},
+})
+
+func managementSheets(sheets []sheetSpec) []sheetSpec {
 	for i := range sheets {
 		sheets[i].Book = entryBook
 		sheets[i].parseColumns()
 	}
 	return sheets
-}()
+}
 
 // Excel stores a time without its date as a fraction of a day, not an instant.
 func entryClock(v string, native bool) (string, string) {
@@ -51,8 +57,8 @@ type EntryRow struct {
 	Pictures map[string][]byte // keyed by the same field as the resulting filename
 }
 
-// The direct-entry template reuses the offline desk's OOXML reader, not its
-// authority to import contracts, accounting history or policy approvals.
+// ReadEntries keeps the historical contract template separate from roster
+// and lesson imports, even for the latter's "all" scope.
 func ReadEntries(data []byte, scope string) ([]EntryRow, []Issue) {
 	invalid := func(message string) ([]EntryRow, []Issue) {
 		return nil, []Issue{{Field: "Excel 工作簿", Message: message}}
@@ -76,8 +82,14 @@ func ReadEntries(data []byte, scope string) ([]EntryRow, []Issue) {
 	if err != nil {
 		return invalid(err.Error())
 	}
+	sheets := entrySheets
 	parts.singleLesson = len(parts.sheets) == 1
-	if parts.singleLesson {
+	if scope == "contracts" {
+		sheets = contractSheets
+		if parts.sheets[coverSheet] == nil || len(parts.sheets) != len(sheets)+1 {
+			return invalid("请使用合同与收款模板，保留「填写说明」「合同」「收款」三张工作表。")
+		}
+	} else if parts.singleLesson {
 		if scope != "all" && scope != "lessons" {
 			return invalid("单张授课表只可选择全部导入或仅导入授课。")
 		}
@@ -89,7 +101,7 @@ func ReadEntries(data []byte, scope string) ([]EntryRow, []Issue) {
 	} else if parts.sheets[coverSheet] == nil || len(parts.sheets) != len(entrySheets)+1 {
 		return invalid("请保留填写说明及四张数据表，或仅上传一张含完整授课表头的工作表。")
 	}
-	for _, sheet := range entrySheets {
+	for _, sheet := range sheets {
 		if parts.singleLesson && sheet.Name != "授课" {
 			continue
 		}
@@ -155,6 +167,20 @@ func ReadEntries(data []byte, scope string) ([]EntryRow, []Issue) {
 		}
 		before := len(r.Issues)
 		switch x.Sheet {
+		case "合同", "收款":
+			field := "收款凭证文件名"
+			if x.Sheet == "合同" {
+				field = "合同原件文件名"
+				if v["学号"] == "" && v["学生姓名"] == "" {
+					w.issue(x.Sheet, x.Line, "学号", "学号和学生姓名至少填写一项。")
+				}
+				if v["币种"] == "" {
+					v["币种"] = "CNY"
+				}
+			}
+			if !entryFilename(v[field], true) {
+				w.issue(x.Sheet, x.Line, field, "请填写 PDF、PNG 或 JPEG 文件名，含后缀，不填路径。")
+			}
 		case "授课":
 			// Both template generations use the same fallback order. Discard
 			// only the invalid duration field and retry with the remaining facts.

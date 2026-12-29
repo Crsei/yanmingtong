@@ -33,7 +33,9 @@ func (s *Service) StudentFees(ctx context.Context, a core.Actor, id, currency st
 		// deliberately applied only to the page, never to a financial total.
 		err = tx.QueryRow(ctx, `WITH scoped AS NOT MATERIALIZED (
 			SELECT b.* FROM acq_fee_balances b JOIN acq_contracts c ON c.id=b.contract_id
+			LEFT JOIN acq_contract_imports i ON i.contract_id=c.id
 			WHERE b.student_id=$1 AND b.department_id=$2 AND b.currency=$3 AND c.sales_id=$4 AND c.department_id=$2 AND c.student_id=$1
+			AND (i.contract_id IS NULL OR c.binding_id=$7)
 		), totals AS (
 			SELECT coalesce(report_group,'') AS "group",trim_scale(coalesce(sum(amount),0))::text AS total,
 			trim_scale(coalesce(sum(paid),0))::text AS paid,trim_scale(coalesce(sum(unpaid),0))::text AS unpaid

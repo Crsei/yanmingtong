@@ -6,6 +6,7 @@ import { useWorkspace } from '../../lib/workspace';
 import { DownloadFile, PageLink, PageTitle, Panel, QueryState } from '../../ui/Business';
 import { Failure, Loading } from '../../ui/Feedback';
 import { Metrics, Notice } from '../../ui/Design';
+import { ImportedContractFacts } from '../sales/DetailRecords';
 import { LeadBadge, money } from '../sales/Presentation';
 import { salesKeys } from '../sales/model';
 import { contractRead, leadRead, planRead, type Schema } from './data';
@@ -62,7 +63,8 @@ function Contract({ id }: { id: string }) {
   const modal = useLocation({ select: location => location.hash === 'sign' });
   const cache = useQueryClient();
   const detail = useQuery(leadRead(api, id));
-  const plan = useQuery(planRead(api, id));
+  const lead = detail.isFetchedAfterMount && !detail.isError ? detail.data : undefined;
+  const plan = useQuery({ ...planRead(api, id), enabled: !!lead && !lead.businessDepartment });
   const [dirty, setDirty] = useState(false);
   const [locked, lockPlanner] = useState(false);
   const [receipt, setReceipt] = useState<Schema['SignResult']>();
@@ -73,9 +75,18 @@ function Contract({ id }: { id: string }) {
     void Promise.all([cache.invalidateQueries({ queryKey: ['portal'] }), cache.invalidateQueries({ queryKey: ['inbox'] }),
       cache.invalidateQueries({ queryKey: salesKeys.lists }), cache.invalidateQueries({ queryKey: salesKeys.detail(id) }), cache.invalidateQueries({ queryKey: salesKeys.history(id) })]);
   }
-  if (detail.isError || plan.isError) return <Failure error={detail.error || plan.error} retry={reload}/>;
-  if (!detail.isFetchedAfterMount || !plan.isFetchedAfterMount || !detail.data || !plan.data) return <Loading>正在读取客户与服务规划…</Loading>;
-  const lead = detail.data, planning = plan.data;
+  if (detail.isError) return <Failure error={detail.error} retry={() => { void detail.refetch(); }}/>;
+  if (!lead) return <Loading>正在读取客户…</Loading>;
+  if (lead.businessDepartment) return <>
+    <div className="page-heading"><PageTitle title="导入合同详情">历史签单记录仅供查看，收款以财务实际登记为准。</PageTitle>
+      <PageLink className="button outline" to="/sales/contracts">返回签单管理</PageLink></div>
+    <Panel title={lead.customerName} actions={<LeadBadge status={lead.status}/>}>
+      <ImportedContractFacts lead={lead} className="biz-facts contract-profile"/>
+    </Panel>
+  </>;
+  if (plan.isError) return <Failure error={plan.error} retry={reload}/>;
+  if (!plan.isFetchedAfterMount || !plan.data) return <Loading>正在读取服务规划…</Loading>;
+  const planning = plan.data;
   const isSigned = !!receipt || lead.signed || lead.status === '已签单';
   const mismatch = planning.version !== lead.version;
   const conflict = mismatch && <div className="error-panel" role="alert">线索与规划的读取版本不一致，请先同步再继续。<button type="button" className="button outline" onClick={() => void reload()}>重新核对版本</button></div>;

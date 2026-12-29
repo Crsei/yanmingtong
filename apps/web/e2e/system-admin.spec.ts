@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { Session } from '@yanmingtong/api-client';
@@ -521,7 +523,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   test.setTimeout(140_000);
   page.setDefaultTimeout(12_000);
   const advisorPassword = randomUUID(), studentTemporary = randomUUID();
-  const readPassword = randomUUID(), reviewPassword = randomUUID();
+  const readPassword = randomUUID(), reviewPassword = randomUUID(), financeHeadPassword = randomUUID();
   const code = portalEnv('E2E_BOOTSTRAP_CODE');
   const initial = randomUUID(), personal = randomUUID(), staff = randomUUID(), reset = randomUUID();
   const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -540,7 +542,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     ]);
     expect(response.status()).toBe(200);
     const session: Session = await response.json();
-    expect(session.mustChangePassword).toBe([initial, reset, advisorPassword, readPassword, reviewPassword, studentTemporary].some(p => p === password));
+    expect(session.mustChangePassword).toBe([initial, reset, advisorPassword, readPassword, reviewPassword, financeHeadPassword, studentTemporary].some(p => p === password));
     expect(!!session.systemAdmin).toBe(id === 'HQ-ADMIN' && !session.mustChangePassword);
     if (session.mustChangePassword) expect(session.departmentAdmin).toBeFalsy();
   };
@@ -708,17 +710,50 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     await page.setViewportSize({ width: 1440, height: 900 });
   });
   await test.step('不开户、不改密码，逐个预览导入学生和员工的实际任务', () => previewImportedRoster(page));
-  await test.step('为财务岗位授权跨部门只读，不转移支付和审核权限', async () => {
+  await test.step('按合同编号一次导入跨部门销售的历史合同和收款', async () => {
+    await button('批量导入').click();
+    await page.getByRole('radio', { name: '合同与收款' }).check();
+    const downloading = page.waitForEvent('download');
+    await link('下载合同与收款模板').click();
+    const cwd = test.info().outputPath('contracts');
+    execFileSync('unzip', ['-q', await (await downloading).path(), '-d', cwd]);
+    const fill = (sheet: number, values: string[]) => {
+      const file = resolve(cwd, `xl/worksheets/sheet${sheet}.xml`);
+      const cells = values.map((value, i) => `<c r="${String.fromCharCode(65+i)}5" t="inlineStr"><is><t>${value}</t></is></c>`).join('');
+      writeFileSync(file, readFileSync(file, 'utf8').replace('</sheetData>', `<row r="5">${cells}</row></sheetData>`));
+    };
+    fill(2, ['HT-001', 'DEMO-D', 'DEMO-01', '示例学生甲', 'DEMO-S02', '2026-01-15', '12000', 'CNY', '作品集', '小红书', 'DEMO-S03', '合作机构', '王同学', '合同.pdf']);
+    fill(3, ['R-001', 'HT-001', '2026-02-01', '5000', '对公', '测试单位', '2026-12-31', '收款.pdf']);
+    const book = test.info().outputPath('合同.xlsx');
+    execFileSync('zip', ['-qr', book, '.'], { cwd });
+    await field('Excel 工作簿或 ZIP').setInputFiles(book);
+    await field('合同原件与收款凭证').setInputFiles(['合同.pdf', '收款.pdf'].map(name => ({
+      name, mimeType: 'application/pdf', buffer: Buffer.from(`%PDF-1.4\n${name}\n%%EOF`),
+    })));
+    await button('开始预检').click();
+    await expect(heading('预检通过')).toBeVisible();
+    const preview = page.getByLabel('逐行预览');
+    for (const text of ['HT-001', '示例设计部', '示例销售', '示例学生甲', '小红书', '示例博主甲', '合作机构', '王同学', 'R-001']) {
+      await expect(preview).toContainText(text);
+    }
+    await portalPhoto(page, 'contract-preview');
+    await button('确认导入').click();
+    await expect(page.getByRole('status')).toContainText('新增 2 条');
+  });
+  await test.step('标记自定义财务部门，财务员工无需逐个授权', async () => {
+    await button('部门与专业').click();
+    const financeUnit = page.locator('.admin-unit').filter({ hasText: 'DEMO-F' });
+    await financeUnit.getByRole('button', { name: '设为财务部门' }).click();
+    await save();
+    await expect(financeUnit.getByRole('button', { name: '取消财务部门标记' })).toBeVisible();
     await button('员工与权限').click();
-    await summary('DEMO-F02').click();
-    await button('跨部门只读授权').click();
-    await button('示例设计部 · DEMO-D · 未授权').click();
-    await save();
-    await summary('DEMO-F02').click();
-    await button('重置密码').click();
-    await secret(page, '临时密码', readPassword);
-    await secret(page, '再次输入临时密码', readPassword);
-    await save();
+    for (const [id, password] of [['DEMO-F01', financeHeadPassword], ['DEMO-F02', readPassword]] as const) {
+      await summary(id).click();
+      await button('重置密码').click();
+      await secret(page, '临时密码', password);
+      await secret(page, '再次输入临时密码', password);
+      await save();
+    }
     await button('新增员工').click();
     await dialog.getByLabel('姓名', { exact: true }).fill('示例设计部财务');
     await dialog.getByLabel('登录标识').fill('DEMO-REVIEWER');
@@ -831,16 +866,31 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await button('查询').click();
   await expect(page.getByText('返回系统管理', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: '切换只读岗位' }).first()).toContainText('首位管理员');
-  await test.step('财务按授权只读跨部门课次，业务部门自动收到课时待办', async () => {
-    for (const [id, temporary] of [['DEMO-F02', readPassword], ['DEMO-REVIEWER', reviewPassword]] as const) {
+  await test.step('财务员工与财务负责人均可看全公司账目，业务部门独立办理', async () => {
+    for (const [id, temporary] of [['DEMO-F01', financeHeadPassword], ['DEMO-F02', readPassword], ['DEMO-REVIEWER', reviewPassword]] as const) {
       await button('退出登录').click();
       await signIn(id, temporary);
       const pw = randomUUID();
       await rotate(temporary, pw);
       await signIn(id, pw);
       await expect(page).toHaveURL(url => url.pathname === '/home');
-      await page.goto('/finance/lessons');
-      if (id === 'DEMO-F02') {
+      const scope = page.getByRole('combobox', { name: '财务查看范围' });
+      await expect(scope.locator('option:checked')).toHaveText('全部部门');
+      if (id !== 'DEMO-REVIEWER') {
+        await scope.selectOption({ label: '示例设计部 · DEMO-D' });
+        await expect(scope.locator('option:checked')).toHaveText('示例设计部 · DEMO-D');
+        await expect(page.getByText('2 名学生 · 4 课次')).toBeVisible();
+        await button('签约合同').click();
+        const contract = page.getByRole('row').filter({ hasText: 'HT-001' });
+        await expect(contract).toContainText('示例销售');
+        await expect(contract).toContainText('小红书');
+        await expect(contract).toContainText('7,000.00');
+        await portalPhoto(page, 'company-finance-' + id);
+        if (id === 'DEMO-F01') {
+          await button('学生与课时').click();
+        } else {
+          await page.goto('/finance/lessons');
+        }
         const bill = page.getByRole('article').filter({ hasText: '示例学生甲 · DEMO-01' });
         await expect(bill).toContainText('293.34');
         await bill.getByRole('button', { name: '查看课次' }).click();
@@ -848,8 +898,12 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
         await expect(bill).toContainText('参会截图未提供');
         await expect(bill.getByRole('link')).toHaveCount(0);
         await bill.scrollIntoViewIfNeeded();
-        await portalPhoto(page, 'finance-shared-lessons');
+        await portalPhoto(page, 'finance-shared-lessons-' + id);
+        await scope.selectOption({ label: '示例销售部 · DEMO-S' });
+        await expect(page.getByText('0 名学生 · 0 课次')).toBeVisible();
+        await expect(bill).toHaveCount(0);
       } else {
+        await page.goto('/finance/lessons');
         await expect(page.getByText(/本页 4 节 · 209 分钟/)).toContainText('696.68');
         await expect(page.getByRole('row').filter({ hasText: '示例学生甲 / 示例教师甲' })).toContainText('参会截图未提供');
         await expect(button('送交独立核验')).toHaveCount(0);

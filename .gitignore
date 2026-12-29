@@ -23,5 +23,6 @@ figma-export/
 *.xlsx
 *.xls
 !/apps/web/public/templates/manager-import.xlsx
+!/apps/web/public/templates/manager-contracts.xlsx
 !/apps/web/public/templates/manager-example.xlsx
 !/apps/web/public/templates/manager-month.xlsx

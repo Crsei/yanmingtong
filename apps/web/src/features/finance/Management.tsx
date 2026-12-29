@@ -7,6 +7,7 @@ import { Metrics, Notice } from '../../ui/Design';
 import { MoneyDialog, Status } from './Presentation';
 import { ClaimEvidence, Facts, Grid, kindLabel, limit, nextKey, None, PeriodFields, personPage, size, stateLabel, useListCursor, useMoneyQuery, uuidPattern, type Period, type Schema } from './shared';
 import { claimCategory } from '../payroll/data';
+import { DepartmentBooks } from './DepartmentBooks';
 
 const titles = {operations: '部门经营', quality: '服务质量', personnel: '劳务人员'};
 type Report = keyof typeof titles;
@@ -435,6 +436,7 @@ export function Management({report}:{report:Report}) {
       <ReportTitle report={report} filter={filter}/>
       <Personnel filter={filter}/>
     </>:<>
+      {report==='operations' && <DepartmentBooks/>}
       <Filters key={search} report={report} filter={filter}/>
       {report==='operations'?<Operations filter={filter}/>:<Quality filter={filter}/>}
     </>}

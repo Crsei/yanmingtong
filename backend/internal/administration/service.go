@@ -83,15 +83,15 @@ var commands = map[string]operation{
 // Direct entry requires an authenticated administrator, never the local
 // import desk with its operator-supplied display name.
 var systemOnly = map[string]operation{
-	"offer":            typed("登记游客报价", (*Service).registerOffer),
-	"student":          typed("管理员建立学生档案", (*Service).student),
-	"studentProfile":   typed("管理员更正学生档案", (*Service).studentProfile),
-	"assignment":       typed("管理员指派教师", (*Service).assignment),
-	"lesson":           typed("管理员登记授课", (*Service).lesson),
-	"lessonCorrection": typed("管理员更正授课记录", (*Service).lessonCorrection),
-	"lessonAttendance": typed("管理员补交参会时间截图", (*Service).lessonAttendance),
-	"lessonDuration":   typed("管理员补录授课时长", (*Service).lessonDuration),
-	"financeAccess":    typed("调整财务跨部门只读权限", (*Service).financeAccess),
+	"offer":             typed("登记游客报价", (*Service).registerOffer),
+	"student":           typed("管理员建立学生档案", (*Service).student),
+	"studentProfile":    typed("管理员更正学生档案", (*Service).studentProfile),
+	"assignment":        typed("管理员指派教师", (*Service).assignment),
+	"lesson":            typed("管理员登记授课", (*Service).lesson),
+	"lessonCorrection":  typed("管理员更正授课记录", (*Service).lessonCorrection),
+	"lessonAttendance":  typed("管理员补交参会时间截图", (*Service).lessonAttendance),
+	"lessonDuration":    typed("管理员补录授课时长", (*Service).lessonDuration),
+	"financeDepartment": typed("调整财务部门负责人全公司只读权限", (*Service).financeDepartment),
 }
 
 func decode(r io.Reader, dst any) bool {

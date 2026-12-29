@@ -93,7 +93,9 @@ func lockSalesLead(ctx context.Context, tx pgx.Tx, a core.Actor, leadID string) 
 	}
 	var signed bool
 	err := tx.QueryRow(ctx, `SELECT status='已签单' FROM acq_leads
-		WHERE id=$1 AND department_id=$2 AND sales_id=$3 FOR SHARE`, leadID, a.DepartmentID, a.UserID).Scan(&signed)
+		WHERE id=$1 AND department_id=$2 AND sales_id=$3
+		AND NOT EXISTS(SELECT FROM acq_contracts c JOIN acq_contract_imports i ON i.contract_id=c.id
+		 WHERE c.lead_id=$1 AND c.binding_id<>$4) FOR SHARE`, leadID, a.DepartmentID, a.UserID, a.BindingID).Scan(&signed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, notFound()
 	}

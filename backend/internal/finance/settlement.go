@@ -133,24 +133,52 @@ func RecordReceipt(ctx context.Context, s *domain.Store, a core.Actor, id string
 			if e = file(ctx, tx, a, in.EvidenceID); e != nil {
 				return z, e
 			}
-			e = tx.QueryRow(ctx, `INSERT INTO fin_receipts(contract_id,posted_by,request_key,amount,received_on,due_on,account_type,company,evidence_id) SELECT $1,$2,$3,$4::numeric,$5::date,nullif($6,'')::date,$7,$8,$9 FROM fin_contract_balances v JOIN acq_contracts c ON c.id=v.contract_id WHERE c.id=$1 AND $4::numeric>0 AND $4::numeric<=v.outstanding AND $5::date>=c.signed_on AND ($4::numeric=v.outstanding OR nullif($6,'')::date >=$5::date) RETURNING id`, id, a.UserID, in.Key, in.Amount, in.ReceivedOn, in.DueOn, in.AccountType, in.Company, in.EvidenceID).Scan(&rid)
-			if errors.Is(e, pgx.ErrNoRows) {
-				return z, domain.Conflict("receipt_not_due", "Check contract balance, date and remaining due date")
-			}
+			rid, e = insertReceipt(ctx, tx, a, id, in)
 			if e != nil {
-				return z, check(e)
-			}
-			_, e = tx.Exec(ctx, `UPDATE acq_finance_intakes i SET receipt_status=CASE WHEN c.outstanding=0 THEN 'received' ELSE 'partial' END FROM fin_contract_balances c WHERE i.contract_id=c.contract_id AND c.contract_id=$1`, id)
-			if e != nil {
-				return z, e
-			}
-			if e = domain.Audit(ctx, tx, a, "finance.receipt", "receipt", rid, "", 1); e != nil {
 				return z, e
 			}
 		}
 		return domain.ScanJSON[Receipt](tx.QueryRow(ctx, `SELECT `+receiptJSON+` FROM fin_receipts r JOIN fin_contract_balances c ON c.contract_id=r.contract_id WHERE r.id=$1`, rid))
 	})
 }
+
+// Imported evidence is attached to the selected historical contract by the
+// authenticated administrator, not to an impersonated finance employee.
+func ImportReceipt(ctx context.Context, tx pgx.Tx, a core.Actor, id string, in ReceiptInput) (string, error) {
+	var allowed bool
+	err := tx.QueryRow(ctx, `SELECT true FROM acq_contracts c JOIN acq_contract_imports i ON i.contract_id=c.id
+ JOIN private_files f ON f.workflow_resource_id=c.id AND f.verified_department_id=c.department_id AND f.purpose='finance_evidence'
+ JOIN file_upload_keys k ON k.id=f.id JOIN system_workspace_owners o ON o.binding_id=k.binding_id AND o.user_id=k.user_id
+ WHERE o.system_admin AND o.binding_id=current_setting('ymt.system_binding')::uuid AND o.binding_id=$1 AND o.user_id=$2
+ AND c.id=$3 AND f.id=$4 FOR UPDATE OF c`, a.BindingID, a.UserID, id, in.EvidenceID).Scan(&allowed)
+	if err != nil {
+		return "", check(err)
+	}
+	return insertReceipt(ctx, tx, a, id, in)
+}
+
+// Both callers lock the contract before evaluating its outstanding balance.
+func insertReceipt(ctx context.Context, tx pgx.Tx, a core.Actor, id string, in ReceiptInput) (string, error) {
+	var rid string
+	err := tx.QueryRow(ctx, `INSERT INTO fin_receipts(contract_id,posted_by,request_key,amount,received_on,due_on,account_type,company,evidence_id)
+ SELECT $1,$2,$3,$4::numeric,$5::date,nullif($6,'')::date,$7,$8,$9 FROM fin_contract_balances v JOIN acq_contracts c ON c.id=v.contract_id
+ WHERE c.id=$1 AND $4::numeric>0 AND $4::numeric<=v.outstanding AND $5::date>=c.signed_on
+ AND ($4::numeric=v.outstanding OR nullif($6,'')::date >=$5::date) RETURNING id`,
+		id, a.UserID, in.Key, in.Amount, in.ReceivedOn, in.DueOn, in.AccountType, in.Company, in.EvidenceID).Scan(&rid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", domain.Conflict("receipt_not_due", "Check contract balance, date and remaining due date")
+	}
+	if err != nil {
+		return "", check(err)
+	}
+	_, err = tx.Exec(ctx, `UPDATE acq_finance_intakes i SET receipt_status=CASE WHEN c.outstanding=0 THEN 'received' ELSE 'partial' END
+ FROM fin_contract_balances c WHERE i.contract_id=c.contract_id AND c.contract_id=$1`, id)
+	if err != nil {
+		return "", err
+	}
+	return rid, domain.Audit(ctx, tx, a, "finance.receipt", "receipt", rid, "", 1)
+}
+
 func Receipts(ctx context.Context, s *domain.Store, a core.Actor, id string, q Filter) (ReceiptList, error) {
 	return domain.Run(ctx, s, a, financeRoles, func(tx pgx.Tx) (ReceiptList, error) {
 		if e := q.valid(); e != nil {

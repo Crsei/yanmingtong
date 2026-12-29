@@ -34,7 +34,8 @@ func ValidateImport(name string, data []byte) error {
 
 func (s *Service) PrepareImport(ctx context.Context, tx pgx.Tx, a core.Actor, department, purpose, parent, name string, data []byte) (string, ImportFile, error) {
 	var file ImportFile
-	if department != a.DepartmentID && purpose != lessonEvidencePurpose {
+	manager := a.Role == "director" && (purpose == originalPurpose || purpose == "finance_evidence" && parent != a.UserID)
+	if department != a.DepartmentID && purpose != lessonEvidencePurpose && !manager {
 		return "", file, notFound()
 	}
 	if err := ValidateImport(name, data); err != nil {
@@ -52,7 +53,28 @@ func (s *Service) PrepareImport(ctx context.Context, tx pgx.Tx, a core.Actor, de
 		return "", file, err
 	}
 	t := uploadTarget{purpose: purpose, departmentID: department}
-	if purpose == originalPurpose {
+	if manager {
+		if err := checkSystem(ctx, tx, a); err != nil {
+			return "", file, err
+		}
+		var allowed bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM system_workspace_owners o
+ WHERE o.system_admin AND o.user_id=$1 AND o.binding_id=$2 AND o.binding_id=current_setting('ymt.system_binding')::uuid
+ AND (($3='contract_original' AND EXISTS(SELECT FROM acq_leads WHERE id=$4 AND department_id=$5 AND status<>'已签单'))
+ OR ($3='finance_evidence' AND EXISTS(SELECT FROM acq_contract_imports i JOIN acq_contracts c ON c.id=i.contract_id
+ WHERE c.id=$4 AND c.department_id=$5))))`, a.UserID, a.BindingID, purpose, parent, department).Scan(&allowed)
+		if err != nil {
+			return "", file, err
+		}
+		if !allowed {
+			return "", file, notFound()
+		}
+		if purpose == originalPurpose {
+			t.leadID = parent
+		} else {
+			t.resourceID = parent
+		}
+	} else if purpose == originalPurpose {
 		if err = requireSales(a); err != nil {
 			return "", file, err
 		}
