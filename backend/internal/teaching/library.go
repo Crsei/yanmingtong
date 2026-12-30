@@ -58,7 +58,7 @@ func ReplaceMaterialAudience(ctx context.Context, s *domain.Store, a core.Actor,
 		if _, err = tx.Exec(ctx, `DELETE FROM edu_library_staff WHERE material_id=$1`, id); err != nil {
 			return v, err
 		}
-		if _, err = tx.Exec(ctx, `DELETE FROM edu_library_students WHERE material_id=$1`, id); err != nil {
+		if _, err = tx.Exec(ctx, `DELETE FROM edu_library_students WHERE material_id=$1 AND student_id IN (SELECT id FROM edu_visible_students)`, id); err != nil {
 			return v, err
 		}
 		for _, g := range []struct {
@@ -73,7 +73,7 @@ func ReplaceMaterialAudience(ctx context.Context, s *domain.Store, a core.Actor,
 				return v, domain.NotFound()
 			}
 		}
-		tag, e := tx.Exec(ctx, `INSERT INTO edu_library_students(material_id,student_id) SELECT $1,s.id FROM acq_students s WHERE s.department_id=$2 AND s.id=ANY($3::uuid[])`, id, a.DepartmentID, in.Students)
+		tag, e := tx.Exec(ctx, `INSERT INTO edu_library_students(material_id,student_id) SELECT $1,s.id FROM edu_visible_students s WHERE s.department_id=$2 AND s.id=ANY($3::uuid[])`, id, a.DepartmentID, in.Students)
 		if e != nil {
 			return v, e
 		}

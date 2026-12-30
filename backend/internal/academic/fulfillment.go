@@ -39,7 +39,7 @@ func validKind(s string) bool {
 }
 
 const planJSON = `jsonb_strip_nulls(jsonb_build_object('leadId',p.lead_id,'studentId',p.student_id,'version',p.version,'level',p.level,'targetSchool',p.target_school,'destination',p.destination,'entryDate',p.entry_date,'cohort',p.cohort,'classType',p.class_type,'majorId',p.major_id,'advisorBindingId',p.advisor_binding_id,'serviceStatus',p.service_status))`
-const deliveryJSON = `jsonb_strip_nulls(jsonb_build_object('id',d.id,'leadId',d.lead_id,'studentId',d.student_id,'kind',d.kind,'content',d.content,'target',d.target,'deadline',d.deadline,'status',d.status,'notes',d.notes,'teacherId',d.teacher_id,'teacherBindingId',d.teacher_binding_id,'advisorId',d.advisor_id,'completed',d.completed,'version',d.version))`
+const deliveryJSON = `jsonb_strip_nulls(jsonb_build_object('id',d.id,'leadId',d.lead_id,'studentId',d.student_id,'kind',d.kind,'category',CASE WHEN d.kind='other' THEN (SELECT nullif(o.category,'') FROM acq_deliveries o WHERE o.id=d.id) END,'content',d.content,'target',d.target,'deadline',d.deadline,'status',d.status,'notes',d.notes,'teacherId',d.teacher_id,'teacherBindingId',d.teacher_binding_id,'advisorId',d.advisor_id,'completed',d.completed,'version',d.version))`
 
 func getPlan(ctx context.Context, tx pgx.Tx, lead string) (Plan, error) {
 	return domain.ScanJSON[Plan](tx.QueryRow(ctx, `SELECT `+planJSON+` FROM edu_plan_scope p WHERE p.lead_id=$1`, lead))
@@ -62,7 +62,7 @@ func lockPlan(ctx context.Context, tx pgx.Tx, dept, student, lead string) (int64
 	if !validID(student) || !validID(lead) {
 		return 0, domain.Invalid("id")
 	}
-	err := tx.QueryRow(ctx, `SELECT version FROM edu_plans WHERE lead_id=$1 AND student_id=$2 AND department_id=$3 FOR UPDATE`, lead, student, dept).Scan(&v)
+	err := tx.QueryRow(ctx, `SELECT version FROM edu_visible_plans WHERE lead_id=$1 AND student_id=$2 AND department_id=$3 FOR UPDATE`, lead, student, dept).Scan(&v)
 	return v, scopedErr(err)
 }
 func Plans(ctx context.Context, s *domain.Store, a core.Actor, student string) (PlanList, error) {
@@ -72,7 +72,7 @@ func Plans(ctx context.Context, s *domain.Store, a core.Actor, student string) (
 }
 func PlanHistory(ctx context.Context, s *domain.Store, a core.Actor, lead string) (PlanList, error) {
 	return domain.Run(ctx, s, a, academicOnly, func(tx pgx.Tx) (PlanList, error) {
-		return domain.ScanJSON[PlanList](tx.QueryRow(ctx, `SELECT jsonb_build_object('items',jsonb_agg(`+planJSON+` ORDER BY p.version)) FROM edu_revisions r CROSS JOIN LATERAL jsonb_populate_record(NULL::edu_plans,r.snapshot) p WHERE r.resource='plan' AND r.id=$1 AND p.department_id=$2 GROUP BY r.id`, lead, a.DepartmentID))
+		return domain.ScanJSON[PlanList](tx.QueryRow(ctx, `SELECT jsonb_build_object('items',jsonb_agg(`+planJSON+` ORDER BY p.version)) FROM edu_revisions r CROSS JOIN LATERAL jsonb_populate_record(NULL::edu_plans,r.snapshot) p WHERE r.resource='plan' AND r.id=$1 AND p.department_id=$2 AND EXISTS(SELECT FROM edu_visible_plans now_plan WHERE now_plan.lead_id=r.id) GROUP BY r.id`, lead, a.DepartmentID))
 	})
 }
 func PatchPlan(ctx context.Context, s *domain.Store, a core.Actor, student string, in PlanPatch) (Plan, error) {
@@ -112,6 +112,15 @@ func PatchPlan(ctx context.Context, s *domain.Store, a core.Actor, student strin
 		} else if clear(in.ClearAdvisor) {
 			binding = nil
 		}
+		if in.MajorID != nil || clear(in.ClearMajor) {
+			var configured bool
+			if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM edu_major_heads WHERE department_id=$1)`, a.DepartmentID).Scan(&configured); e != nil {
+				return Plan{}, e
+			}
+			if configured && (major == nil || p.MajorID == nil || *major != *p.MajorID) {
+				return Plan{}, domain.Invalid("majorId")
+			}
+		}
 		if major != nil {
 			var ok int
 			e = tx.QueryRow(ctx, `SELECT 1 FROM majors WHERE id=$1 AND department_id=$2 FOR SHARE`, major, a.DepartmentID).Scan(&ok)
@@ -146,7 +155,7 @@ func lockDelivery(ctx context.Context, tx pgx.Tx, dept, id string) (Delivery, er
 		return Delivery{}, domain.Invalid("id")
 	}
 	var lead string
-	e := tx.QueryRow(ctx, `SELECT p.lead_id::text FROM edu_plans p JOIN edu_services d USING(lead_id) WHERE d.id=$1 AND p.department_id=$2 FOR SHARE OF p`, id, dept).Scan(&lead)
+	e := tx.QueryRow(ctx, `SELECT p.lead_id::text FROM edu_visible_plans p JOIN edu_services d USING(lead_id) WHERE d.id=$1 AND p.department_id=$2 FOR SHARE OF p`, id, dept).Scan(&lead)
 	if e != nil {
 		return Delivery{}, scopedErr(e)
 	}
@@ -188,7 +197,7 @@ func eligibleTeacher(ctx context.Context, tx pgx.Tx, lead, kind string, binding 
 		return domain.Invalid("teacherBindingId")
 	}
 	var ok int
-	e := tx.QueryRow(ctx, `SELECT 1 FROM edu_plans p`+qualifiedTeacher+`
+	e := tx.QueryRow(ctx, `SELECT 1 FROM edu_visible_plans p`+qualifiedTeacher+`
  WHERE p.lead_id=$1 AND b.id=$2 AND e.kind=$3 FOR SHARE OF b,u,e`, lead, *binding, kind).Scan(&ok)
 	return scopedErr(e)
 }

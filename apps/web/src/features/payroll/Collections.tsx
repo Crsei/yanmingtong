@@ -27,7 +27,7 @@ function Draft({ source: s, teacher, accepted, close }: {source: Source; teacher
   }
   return <form className="biz-fields pay-rate-form" onSubmit={submit}><h3>从此来源申报 · {kindName(s.kind)}</h3><p>人员、类别及费用由来源和已批准政策确定，不在此处手填单价或项目金额。</p>
     <Field label="工作内容"><textarea required maxLength={2048} value={description} onChange={e=>setDescription(e.target.value)} disabled={busy}/></Field>
-    {s.lesson?.quote && <p>{s.lesson.quote.amount ? `按实际 ${s.lesson.minutes} 分钟和核准单价，预计 ${s.lesson.quote.amount} ${s.lesson.quote.currency}。生成草稿后请核对服务端精确金额，再确认提交。` : s.lesson.quote.message}</p>}
+    {s.lesson?.quote && <p>{s.lesson.quote.amount ? `按${s.lesson.manualHours ? `手填 ${s.lesson.recordedUnits} 小时` : `实际 ${s.lesson.minutes} 分钟`}和核准单价，预计 ${s.lesson.quote.amount} ${s.lesson.quote.currency}。生成草稿后请核对服务端精确金额，再确认提交。` : s.lesson.quote.message}</p>}
     {s.kind === 'lesson' && <small className="money-note">首次课时申报的凭证可选，不影响送交独立核验。</small>}
     <Evidence label="申报凭证" set={setFile} disabled={busy} onPendingChange={setPending}/><div className="biz-actions"><button className="biz-primary" disabled={blocked}>生成申报草稿</button><button type="button" className="button outline" disabled={action.busy} onClick={close}>取消填写</button></div><PostingResult action={action}/></form>;
 }

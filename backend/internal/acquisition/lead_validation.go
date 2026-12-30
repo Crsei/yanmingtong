@@ -86,7 +86,10 @@ func validateLead(l LeadInput) error {
 	if !textOK(l.Project, leadShort) {
 		return invalid("project")
 	}
-	if !textOK(l.SchoolMajor, leadShort) {
+	if !optionalLeadText(l.Phone, 32) || !optionalLeadText(l.Note, leadLong) || l.ResponsibleID != "" && !validID(l.ResponsibleID) || l.InitialStatus != "" && !validFollowStatus(l.InitialStatus) {
+		return invalid("profile")
+	}
+	if !optionalLeadText(l.SchoolMajor, leadShort) {
 		return invalid("schoolMajor")
 	}
 	if l.TeacherID != "" && !validID(l.TeacherID) {
@@ -155,6 +158,9 @@ func validatePlan(p PlanInput) error {
 				return invalid("deliveryItems.id")
 			}
 			seen[id] = true
+		}
+		if !optionalLeadText(item.Category, 40) || item.TeacherName != "" {
+			return invalid("deliveryItems.category")
 		}
 		if !textOK(item.Content, leadLong) {
 			return invalid("deliveryItems.content")

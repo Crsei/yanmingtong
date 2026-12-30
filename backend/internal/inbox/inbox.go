@@ -40,7 +40,16 @@ func bindingOnly(ctx context.Context) bool {
 
 // A delivered hint does not outlive its assignment. Keep this predicate inside
 // pagination and both MarkRead paths so stale IDs do not disclose existence.
-const visibleReminder = ` AND (kind <> 'edu.delivery.reminder' OR EXISTS (
+const visibleReminder = ` AND NOT EXISTS (
+ SELECT FROM role_bindings b JOIN edu_major_heads h ON h.department_id=b.department_id
+ WHERE b.id=inbox_notifications.binding_id AND b.role='academic' AND (
+ (kind='academic.intake' AND NOT EXISTS(
+  SELECT FROM acq_academic_intakes i LEFT JOIN acq_contracts c ON c.id=i.contract_id
+  JOIN acq_plans p ON p.lead_id=c.lead_id OR p.direct_student_id=i.direct_student_id
+  JOIN edu_plans e ON e.lead_id=p.lead_id WHERE i.id=inbox_notifications.resource_id AND edu_major_access(b.id,e.department_id,e.major_id)))
+ OR (kind IN ('edu.ddl.near','edu.ddl.overdue') AND NOT EXISTS(
+  SELECT FROM edu_services d JOIN edu_plans e USING(lead_id) WHERE d.id=inbox_notifications.resource_id AND edu_major_access(b.id,e.department_id,e.major_id)))))
+ AND (kind <> 'edu.delivery.reminder' OR EXISTS (
 	SELECT FROM edu_current_delivery_reminders r WHERE r.id=inbox_notifications.resource_id
 	AND r.teacher_binding_id=inbox_notifications.binding_id AND r.teacher_id=inbox_notifications.recipient_id))
 	AND (kind NOT IN ('edu.ticket.mention','edu.ticket.reminder') OR EXISTS (

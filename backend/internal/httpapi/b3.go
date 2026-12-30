@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"yanmingtong/backend/internal/academic"
+	"yanmingtong/backend/internal/core"
 	"yanmingtong/backend/internal/teaching"
 )
 
@@ -79,7 +81,7 @@ func (s *server) RecordTeachingProgress(ctx context.Context, req RecordTeachingP
 
 func (s *server) GetLessonQuote(ctx context.Context, req GetLessonQuoteRequestObject) (GetLessonQuoteResponseObject, error) {
 	p := req.Params
-	v, err := teaching.GetLessonQuote(ctx, s.workflow, state(ctx).session.Actor, req.Id, p.OccurredOn, p.Category, p.Minutes)
+	v, err := teaching.GetLessonQuote(ctx, s.workflow, state(ctx).session.Actor, req.Id, p.OccurredOn, p.Category, p.Minutes, p.ActualHours)
 	if err != nil {
 		return nil, err
 	}
@@ -140,4 +142,16 @@ func (s *server) SendPatentReminder(ctx context.Context, req SendPatentReminderR
 		return nil, err
 	}
 	return SendPatentReminder201JSONResponse(v), nil
+}
+
+func (s *server) GetLessonProofPassword(ctx context.Context, req GetLessonProofPasswordRequestObject) (GetLessonProofPasswordResponseObject, error) {
+	sess := state(ctx).session
+	if sess.SystemPreview || sess.PreviewAdminID != "" {
+		return nil, core.Fail(403, "preview_read_only", "岗位预览不能读取录屏密码。")
+	}
+	v, err := academic.LessonProofPassword(ctx, s.workflow, sess.Actor, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return GetLessonProofPassword200JSONResponse(v), nil
 }

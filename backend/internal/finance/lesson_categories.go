@@ -64,3 +64,26 @@ func ListLessonCategories(ctx context.Context, s *domain.Store, a core.Actor) (L
 		return LessonCategories{Tracks: lessonTracks, Policies: policies}, err
 	})
 }
+
+// A user's label is preserved in entry_category. It must never become an
+// arbitrary payroll policy key or confer a new teaching qualification.
+func LessonPricingCategory(label string) string {
+	switch label {
+	case "工资", "报销", "奖金":
+		return ""
+	case "作品集":
+		return "portfolio"
+	case "论文":
+		return "paper"
+	case "专利":
+		return "patent"
+	case "竞赛":
+		return "competition"
+	case "绩点辅导":
+		return "gpa"
+	case "设计软件":
+		return "design_software"
+	default:
+		return "other"
+	}
+}

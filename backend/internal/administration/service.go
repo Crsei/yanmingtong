@@ -65,6 +65,7 @@ type operation func(*Service, context.Context, pgx.Tx, *identity.Session, json.R
 // Write a factual action description, not an assertion of external approval.
 // Both desks use the same descriptions and separately attribute the operator.
 var commands = map[string]operation{
+	"academicHeads": typed("设置专业教务负责人", (*Service).academicHeads),
 	"unit":          typed("维护部门或专业", (*Service).unit),
 	"create":        typed("新增员工", (*Service).create),
 	"rename":        typed("修改员工姓名", (*Service).rename),
@@ -83,6 +84,9 @@ var commands = map[string]operation{
 // Direct entry requires an authenticated administrator, never the local
 // import desk with its operator-supplied display name.
 var systemOnly = map[string]operation{
+	"deliveryTemplate":  typed("发布合同交付规则", (*Service).deliveryTemplate),
+	"deliveryPrice":     typed("设置交付教师结算", (*Service).deliveryPrice),
+	"deliveryBudget":    typed("登记交付项目费预算", (*Service).deliveryBudget),
 	"offer":             typed("登记游客报价", (*Service).registerOffer),
 	"student":           typed("管理员建立学生档案", (*Service).student),
 	"studentProfile":    typed("管理员更正学生档案", (*Service).studentProfile),

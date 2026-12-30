@@ -182,7 +182,8 @@ func (r *run) financeSource(x *row) (*financeFee, error) {
 			coalesce(bool_and(q.currency=$3 AND $4::numeric<=CASE WHEN l.teacher_quote IS NULL
 			THEN fin_amount('lesson',least(trunc(l.units,8),q.units),q.rate,p.digits,p.rounding) ELSE q.amount END),false)
 			FROM edu_recorded_lessons l JOIN edu_delivery_scope d ON d.id=l.delivery_id AND d.student_id=l.student_id
-			CROSS JOIN LATERAL fin_lesson_quote(d.department_id,l.teacher_id,l.category,l.occurred_on,l.minutes) q
+			CROSS JOIN LATERAL fin_price_lesson(d.department_id,l.teacher_id,l.category,l.occurred_on,l.minutes,
+ CASE WHEN l.teacher_quote @> '{"manualHours":true}' THEN l.units END,l.entry_category) q
 			LEFT JOIN fin_policies p ON p.id=q.policy_id WHERE l.id=$1 AND d.department_id=$2`,
 			f.source, r.dept, x.get("币种"), x.get("申请金额")).Scan(&count, &f.partial, &f.crossMonth, &validAmount)
 	} else {

@@ -9,7 +9,7 @@ type FileType = S['FileView']['contentType'];
 type Purpose = NonNullable<S['UploadInput']['purpose']>;
 type Props = {
   purpose: Purpose; resourceId?: string; departmentId?: string; imageOnly?: boolean;
-  label: string; picker?: ReactNode; disabled?: boolean;
+  label: string; picker?: ReactNode; disabled?: boolean; required?: boolean;
   onReady: (file: S['FileView'] | null) => void;
   onPendingChange?: (pending: boolean) => void;
 };
@@ -27,7 +27,7 @@ export function PrivateUpload(props: Props) {
   return <Upload key={`${session.bindingId}:${departmentId}:${props.purpose}:${props.resourceId ?? ''}:${imageOnly}`}
     {...props} departmentId={departmentId} imageOnly={imageOnly}/>;
 }
-function Upload({purpose, resourceId, departmentId, imageOnly, label, picker, disabled, onReady, onPendingChange}: Props & {departmentId: string}) {
+function Upload({purpose, resourceId, departmentId, imageOnly, label, picker, disabled, required, onReady, onPendingChange}: Props & {departmentId: string}) {
   const {api} = useWorkspace();
   const request = useRef<AbortController | null>(null);
   const pending = useRef<Pending | null>(null);
@@ -62,7 +62,7 @@ function Upload({purpose, resourceId, departmentId, imageOnly, label, picker, di
         }
         setStep('signing');
         const common = {departmentId, filename:draft.file.name, size:draft.file.size, contentType:draft.type, sha256:draft.hash};
-        const body: S['UploadInput'] = purpose === 'contract_original' ? {...common,purpose,leadId:resourceId!} : purpose === 'department_material' ? {...common,purpose} : {...common,purpose,resourceId:resourceId!};
+        const body: S['UploadInput'] = purpose === 'contract_original' || purpose === 'sales_receipt' ? {...common,purpose,leadId:resourceId!} : purpose === 'department_material' ? {...common,purpose} : {...common,purpose,resourceId:resourceId!};
         const ticket = dataOrThrow(await api.POST('/uploads',{body, params:{header:{'Idempotency-Key':draft.key}}, signal}));
         const url = new URL(ticket.url);
         const localUpload = workspacePreview && url.protocol === 'http:' && location.hostname === 'localhost' && url.origin === location.origin;
@@ -91,7 +91,7 @@ function Upload({purpose, resourceId, departmentId, imageOnly, label, picker, di
   const allowed = imageOnly ? images : recording ? lessonProof : documents;
   const formats = imageOnly ? 'PNG 或 JPEG' : 'PDF、PNG 或 JPEG';
   const limits = `${formats} · 最大 10 MiB${recording ? '；本地录屏 MP4 · 最大 128 MiB' : ''}`;
-  return <div className="biz-upload"><label className={picker ? 'biz-file-picker' : 'biz-field'}>{picker ?? label}<input type="file" aria-label={label} ref={input} accept={allowed.join(',')} disabled={disabled || missing || !!step} onChange={e=>{
+  return <div className="biz-upload"><label className={picker ? 'biz-file-picker' : 'biz-field'}>{picker ?? label}<input type="file" required={required} aria-label={label} ref={input} accept={allowed.join(',')} disabled={disabled || missing || !!step} onChange={e=>{
     const file=e.currentTarget.files?.[0]; reset(); if (!file) return;
     onPendingChange?.(true);
     const mp4 = recording && /\.mp4$/i.test(file.name);

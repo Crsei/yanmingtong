@@ -6,7 +6,7 @@ const lessons = { paper:'论文', portfolio:'作品集', competition:'竞赛', p
 const payees = { teacher:'教师', fixed:'固定人员', frontend:'前端人员', vendor:'供应商' };
 const advisorCapabilities = { register:'学生建档', assign:'新增派师', feeView:'查看课次费用' };
 const events = {
-  'system.bootstrap':'初始化超级管理员', 'system.overview':'查看部门概览', 'system.overview.all':'查看系统概览',
+  'department.academic_heads':'设置专业教务负责人', 'system.bootstrap':'初始化超级管理员', 'system.overview':'查看部门概览', 'system.overview.all':'查看系统概览',
   'system.offer':'登记游客报价', 'offer.publish':'游客商品上架', 'offer.withdraw':'游客商品下架',
   'system.student':'学生建档', 'system.assignment':'分配授课老师', 'system.lesson':'登记授课记录',
   'student.login.create':'开通学生登录账号', 'student.login.reset':'重置学生临时密码',
@@ -29,6 +29,7 @@ const events = {
   'edu.ticket.create':'发起问题', 'edu.ticket.close':'关闭问题', 'edu.delivery.remind':'催办交付', 'notification.read':'标记已读',
   'batch.import':'批量导入', 'batch.correct':'更正导入数据', 'export.workbook':'导出工作簿', 'contract.create':'新建合同',
   'lead.create':'创建客户', 'lead.sign':'签约', 'lead.follow':'客户跟进', 'lead.update_plan':'保存初始服务',
+  'contract.template.publish':'发布合同交付规则', 'delivery.price':'设置交付教师结算', 'delivery.project_budget':'登记交付项目费预算',
   'fee_policy.publish':'发布签约计费', 'finance.config.insert':'新增财务配置', 'finance.receipt':'登记收款',
   'finance.submit':'提交费用', 'finance.pay':'登记实付', 'finance.settle':'月度结算', 'department.announcement.publish':'发布部门公告',
 };
@@ -172,6 +173,15 @@ export function createAdmin({ request, root, actor }) {
       }
       const row=box('admin-unit',box('title',line(node('strong',d.name),tag(d.code)),actions),
         node('p',`${d.members} 个有效账号  ·  负责人：${d.directors || '尚未授权'}`),node('p',`部门编号：${d.id}`));
+      const tracks=['设计','理工','文科'];
+      const heads=d.heads||{};
+      const roster=d.academics||[];
+      const choices={'':'请选择教务',...Object.fromEntries(roster.map(b=>[b.id,b.name+' · '+b.id.slice(0,8)]))};
+      actions.append(button('设置教务负责人',()=>edit('设置教务负责人',d.name+' · 为三个专业各选择一名不同的本部门教务。首次保存会补建对应专业，教务将仅能查看自己专业的学生。未定专业的历史学生需先核对。','academicHeads',grid=>{
+        for (const track of tracks) field(grid,track+'教务负责人',track,{choices,value:choices[heads[track]]?heads[track]:''});
+        return fields=>({department:d.code,heads:fields,previous:heads});
+      })));
+      row.append(node('p',tracks.map(t=>t+'教务：'+(roster.find(b=>b.id===heads[t])?.name||'未设置')).join('　')));
       if (d.majors.length) row.append(line(...d.majors.map(m=>button(`${m.name} · ${m.code}`,()=>editUnit(d.code,m)))));
       content.append(row);
     }
@@ -393,7 +403,7 @@ export function createAdmin({ request, root, actor }) {
       field(form,'部门','department',{choices:scoped ? departmentChoices() : {'':'所有部门',...departmentChoices()},optional:true,value:scoped ? units[0].code : query.department});
       field(form,'岗位','role',{choices:{'':'所有岗位',...roles},value:query.role,optional:true});
     } else {
-      field(form,'操作类别','action',{choices:{'':'所有类别','system.':'系统管理','account.':'账号','binding.':'岗位','session.':'登录与退出','department.':'部门','major.':'专业','batch.':'导入与更正','export.':'导出','edu.':'教务','fee_policy.':'签约规则','finance.':'财务','lead.':'客户','student.':'学生','teaching.':'教学'},optional:true,value:query.action});
+      field(form,'操作类别','action',{choices:{'':'所有类别','system.':'系统管理','account.':'账号','binding.':'岗位','session.':'登录与退出','department.':'部门','major.':'专业','batch.':'导入与更正','export.':'导出','edu.':'教务','fee_policy.':'签约规则','contract.template.':'合同模板','delivery.':'交付结算','finance.':'财务','lead.':'客户','student.':'学生','teaching.':'教学'},optional:true,value:query.action});
       for (const [k,name] of [['from','起始日'],['until','截止日']]) field(form,name,k,{value:query[k],type:'date',optional:true});
     }
     form.append(node('button','查询','primary'),button('重置',()=>{query={};page=0;cursors=[];reload();}));

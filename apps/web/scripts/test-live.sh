@@ -18,7 +18,7 @@ mode=${1:-login}
 dist=dist
 case "$mode" in
   login) tests=(--grep-invert '@sales|@portal') ;;
-  sales) dist=dist-sales-preview; tests=('sales.*\.spec\.ts$' --grep-invert '@sales-gate') ;;
+  sales) dist=${WEB_TEST_WORKSPACE_DIR:-dist-sales-preview}; tests=('sales.*\.spec\.ts$' --grep-invert '@sales-gate') ;;
   sales-gate) tests=('sales.*\.spec\.ts$' --grep '@sales-gate') ;;
   portal) dist=${WEB_TEST_WORKSPACE_DIR:-dist-workspace-preview}; tests=('portal.*\.spec\.ts$' --grep '@portal\b' --grep-invert '@portal-gate\b') ;;
   portal-gate) tests=('portal.*\.spec\.ts$' --grep '@portal-gate\b') ;;
@@ -139,6 +139,8 @@ else
     sql=(docker exec -i "$pg" psql -XqAt -v ON_ERROR_STOP=1 -U postgres)
     "${sql[@]}" <"$web/e2e/portal-seed.sql"
     if [[ $mode == portal ]]; then
+      actor DESIGNHEAD E2EA academic 设计验收教务
+      actor ARTSHEAD E2EA academic 文科验收教务
       actor REVIEWER E2EA finance 独立核验财务 --major-code STUDY
       actor PREVIEW E2EA guest 全局预览管理员
       # Separate initial credential for the password gate; never mutate a shared role's password.

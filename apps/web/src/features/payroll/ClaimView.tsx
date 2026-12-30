@@ -1,3 +1,4 @@
+import { RecordingPassword } from '../../ui/RecordingPassword';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { dataOrThrow } from '../../lib/api';
 import { useWorkspace } from '../../lib/workspace';
@@ -36,6 +37,7 @@ function LessonEvidence({claim}: {claim: Claim | Source}) {
   return <>
     <dt>授课证明</dt><dd>{!l.hasProof ? '未提供' : submitted ? <>
       {l.proofFileId && <DownloadFile id={l.proofFileId}>下载授课文件</DownloadFile>} {l.proofUrl && <ProofLink url={l.proofUrl}/>}
+      {l.hasProofPassword && <RecordingPassword lessonId={claim.sourceId} />}
     </> : '已提供，提交后可在授权范围内查看'}</dd>
     <dt>参会截图</dt><dd>{!l.hasAttendance ? '未提供' : canOpenAttendance && l.attendanceFileId
       ? <DownloadFile id={l.attendanceFileId}>查看独立参会截图</DownloadFile> : '已提供'}</dd>
@@ -45,10 +47,10 @@ export function LessonFacts({claim}: {claim: Claim | Source}) {
   const l = claim.lesson;
   if (!l) return null;
   return <div className="biz-card"><strong>授课记录 · {claimCategory(claim)}</strong><dl className="biz-facts">
-    <dt>授课时段</dt><dd title={l.startedAt && l.endedAt ? `${l.startedAt} 至 ${l.endedAt}` : undefined}>{claim.occurredOn} · {timeSpan(l)}</dd><dt>实际时长</dt><dd>{l.minutes} 分钟</dd><dt>原始课时</dt><dd>{l.recordedUnits}</dd>
-    {'unitRate' in claim && <><dt>申报课时 / 批准单价</dt><dd>{claim.units} 课时 · {claim.unitRate} {claim.currency}{l.minutesPerUnit && ` / ${l.minutesPerUnit} 分钟`}；金额按批准政策计算，不按显示课时反算。</dd></>}<dt>教学进度</dt><dd>{l.progress}% · {l.content}</dd>
+    <dt>授课时段</dt><dd title={l.startedAt && l.endedAt ? `${l.startedAt} 至 ${l.endedAt}` : undefined}>{claim.occurredOn} · {timeSpan(l)}</dd><dt>上课分钟</dt><dd>{l.minutes} 分钟</dd><dt>{l.manualHours ? '实际课时' : '原始课时'}</dt><dd>{l.recordedUnits}{l.manualHours && ' 小时'}</dd>
+    {'unitRate' in claim && <><dt>申报课时 / 批准单价</dt><dd>{claim.units} {l.manualHours ? '小时' : '课时'} · {claim.unitRate} {claim.currency}{l.manualHours ? ' / 小时' : l.minutesPerUnit && ` / ${l.minutesPerUnit} 分钟`}；{l.manualHours ? '金额按申报小时和核准时薪计算。' : '金额按批准政策计算，不按显示课时反算。'}</dd></>}<dt>教学进度</dt><dd>{l.progress}% · {l.content}</dd>
     <dt>交付 / 进度记录</dt><dd>{l.deliveryId} / {l.progressId}</dd><dt>老师 / 学员</dt><dd>{l.teacherName || `老师编号 ${l.teacherId.slice(0,8)}`} / {studentLabel(claim)}</dd>
-    {l.quote && <><dt>当前核价依据</dt><dd>{l.quote.amount ? `${l.minutes} 分钟 ÷ ${l.quote.minutesPerUnit} 分钟 × ${l.quote.rate} ${l.quote.currency}；按政策取舍金额 ${l.quote.amount} ${l.quote.currency} · ${l.quote.version}` : l.quote.message}</dd></>}
+    {l.quote && <><dt>当前核价依据</dt><dd>{l.quote.amount ? `${l.manualHours ? `${l.recordedUnits} 小时` : `${l.minutes} 分钟 ÷ ${l.quote.minutesPerUnit} 分钟`} × ${l.quote.rate} ${l.quote.currency}；按政策取舍金额 ${l.quote.amount} ${l.quote.currency} · ${l.quote.version}` : l.quote.message}</dd></>}
     {'revision' in claim && claim.state !== 'draft' && <><dt>原表单类别</dt><dd>{claimCategory(claim)}</dd><dt>授课备注</dt><dd>{l.teacherNote || '未填写'}</dd></>}
     <LessonEvidence claim={claim}/>
   </dl></div>;
@@ -115,7 +117,7 @@ function ClaimActions({ claim: c }: {claim: Claim}) {
   return <Panel title={`处理第 ${c.revision} 版`}>
     {c.canSubmit && <form onSubmit={submit}>
       <p>提交后，当前版本将交由同部门独立财务核验；金额按生成草稿时的核准依据保留。</p>
-      {c.lesson && <label><input type="checkbox" required checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={disabled}/> 我已核对并确认申报 {c.amount} {c.currency}（实际 {c.lesson.minutes} 分钟）</label>}
+      {c.lesson && <label><input type="checkbox" required checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={disabled}/> 我已核对并确认申报 {c.amount} {c.currency}（上课 {c.lesson.minutes} 分钟{c.lesson.manualHours && `，申报 ${c.units} 小时`}）</label>}
       <div className="biz-actions"><button className="biz-primary" disabled={disabled || (!!c.lesson && !confirmed)}>{c.lesson ? '确认并提交财务审核' : '提交财务审核'}</button></div>
     </form>}
     {c.canResubmit && <form className="biz-fields" onSubmit={correct}><p>原驳回版本保留。请对照驳回原因补充材料；提交后直接进入财务审核。</p><Field label="修订说明"><textarea required maxLength={2048} value={text} onChange={e=>setText(e.target.value)} disabled={disabled}/></Field>
@@ -146,8 +148,8 @@ export function ReviewForm({claim:c, close}: {claim: Claim; close?:()=>void}) {
       <dt>核算内容</dt><dd>{c.description} · {categoryName(c.category)}</dd>
       {close && l && c.state !== 'draft' && <><dt>原表单类别</dt><dd>{claimCategory(c)}</dd><dt>授课备注</dt><dd>{l.teacherNote || '未填写'}</dd></>}
       {l && <><dt>授课时间</dt><dd title={l.startedAt && l.endedAt ? `${l.startedAt} 至 ${l.endedAt}` : undefined}>{timeSpan(l)} · {l.minutes} 分钟</dd>
-        <dt>时长确认</dt><dd>原始 {unitsText(l.recordedUnits)} 课时 · 申报 {unitsText(c.units)} 课时</dd>
-        <dt>核算依据</dt><dd>批准单价 {amountText(c.currency,c.unitRate)}{l.minutesPerUnit && ` / ${l.minutesPerUnit} 分钟`}；按实际分钟及批准上限核算，不按显示课时反算。<strong className="pay-balance">{amountText(c.currency,c.amount)}</strong></dd></>}
+        <dt>时长确认</dt><dd>原始 {unitsText(l.recordedUnits)} {l.manualHours ? '小时' : '课时'} · 申报 {unitsText(c.units)} {l.manualHours ? '小时' : '课时'}</dd>
+        <dt>核算依据</dt><dd>批准单价 {amountText(c.currency,c.unitRate)}{l.manualHours ? ' / 小时' : l.minutesPerUnit && ` / ${l.minutesPerUnit} 分钟`}；{l.manualHours ? '按申报小时核算，不超过手填实际课时。' : '按实际分钟及批准上限核算，不按显示课时反算。'}<strong className="pay-balance">{amountText(c.currency,c.amount)}</strong></dd></>}
       {!l && <><dt>申请金额</dt><dd>{amountText(c.currency,c.amount)}</dd></>}
       {close && <>
         {(!c.evidenceId || c.evidenceId !== l?.attendanceFileId) && <><dt>申报凭证</dt><dd><ClaimEvidence id={c.evidenceId}>查看申报凭证</ClaimEvidence></dd></>}

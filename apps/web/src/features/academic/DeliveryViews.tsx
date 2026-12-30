@@ -47,11 +47,11 @@ export function DeliveryTable({ rows, detailed, ordered, selection }: { rows: Ro
           <td>{i === 0 ? <>
             {!detailed && !ordered && selection.group(group)}
             <strong><StudentLink id={d.studentId}>{studentName}</StudentLink></strong>
-            {detailed && <small>{teacher} · {kinds[d.kind]}</small>}
+            {detailed && <small>{teacher} · {d.category || kinds[d.kind]}</small>}
           </> : <span className="academic-mobile">{studentName}</span>}</td>
           {detailed && <td data-label="最近上课">{latestLesson ? <When value={latestLesson} /> : latestLessonOn ? <><When value={latestLessonOn} /><small>未登记具体时间</small></> : '暂无上课记录'}</td>}
           <td data-label="交付内容">{selection.check(row)}<DeliveryLink id={d.id}>{d.content}</DeliveryLink>
-            <details><summary>{kinds[d.kind]} · 编号</summary><p>学生编号：{d.studentId}</p><p>交付编号：{d.id}</p>
+            <details><summary>{d.category || kinds[d.kind]} · 编号</summary><p>学生编号：{d.studentId}</p><p>交付编号：{d.id}</p>
               {d.teacherBindingId && <p>教师绑定：{d.teacherBindingId}</p>}{d.teacherId && <p>教师用户编号：{d.teacherId}</p>}
             </details>
             {detailed && <><small>目标：{d.target || '未填目标'}</small>{d.notes && <small>备注：{d.notes}</small>}</>}
@@ -140,7 +140,7 @@ export function Assignments({ rows, all, controls, filtered, selection, toolbar 
             </div>
             {work.map(({ delivery: d }) => <div key={d.id} className="academic-card-task">
               <DeliveryLink id={d.id}>{d.content}</DeliveryLink>
-              <small>{kinds[d.kind]} · {d.deadline || '未设 DDL'} · {d.status || '未填状态'}</small>
+              <small>{d.category || kinds[d.kind]} · {d.deadline || '未设 DDL'} · {d.status || '未填状态'}</small>
               <div className="biz-actions"><DeliveryActionLink id={d.id} action="assign">教师分配</DeliveryActionLink><DeliveryActionLink id={d.id} action="adjust">调整 DDL</DeliveryActionLink></div>
             </div>)}
             <PageLink to={`${studentPath(id)}#advisor`}>更换学管</PageLink>
@@ -148,11 +148,11 @@ export function Assignments({ rows, all, controls, filtered, selection, toolbar 
         }) : tasks.map(row => {
           const { delivery: d, alert } = row;
           return <article className="biz-card" key={d.id} data-alert={alert} data-selected={selection.has(row)}>
-          <div className="page-heading"><strong>{selection.check(row)}{kinds[d.kind]}</strong>
+          <div className="page-heading"><strong>{selection.check(row)}{d.category || kinds[d.kind]}</strong>
             <span className="badge" data-tone={alert === 'overdue' ? 'red' : undefined}>{alert === 'overdue' ? '已逾期 · ' : ''}待指派</span></div>
           <div><DeliveryLink id={d.id}>{d.content}</DeliveryLink><small>{d.target || '未填目标'} · {d.deadline || '未设 DDL'}</small></div>
           <div className="biz-actions">
-            {d.kind === 'other' ? <DeliveryActionLink id={d.id} action="deadline">修改服务类别</DeliveryActionLink> : <DeliveryActionLink id={d.id} action="assign">教师分配</DeliveryActionLink>}
+            <DeliveryActionLink id={d.id} action="assign">教师分配</DeliveryActionLink>
             <DeliveryActionLink id={d.id} action="adjust">调整 DDL</DeliveryActionLink>
           </div>
         </article>;
@@ -171,7 +171,7 @@ export function DeliveryBoard({ rows }: { rows: Row[] }) {
   return <div className="academic-board">{[...columns].map(([key, items]) => <section key={key} data-overdue={key === 'overdue'}>
     <h3>{key === 'overdue' ? '已逾期' : items[0]!.delivery.status || '未填状态'} <span className="badge">{items.length}</span></h3>
     {items.map(({ delivery: d, studentName, teacherName, alert }) => <article className="biz-card" key={d.id} data-alert={alert}>
-      <div className="page-heading"><span className="badge" data-tone="blue">{kinds[d.kind]}</span>
+      <div className="page-heading"><span className="badge" data-tone="blue">{d.category || kinds[d.kind]}</span>
         <span className="badge" data-tone={alert === 'overdue' ? 'red' : alert === 'near' ? 'amber' : d.completed ? 'green' : 'blue'}>{alert === 'near' ? '临近 DDL' : d.status || '未填状态'}</span></div>
       <strong><DeliveryLink id={d.id}>{d.content}</DeliveryLink></strong><StudentLink id={d.studentId}>{studentName}</StudentLink>
       <p>{d.target || '未填目标'}</p><small>{d.completed ? '已完成' : '未完成'} · {teacherName || '未登记教师姓名'}</small>
@@ -198,7 +198,7 @@ export function DeliveryTimeline({ rows, today }: { rows: Row[]; today: string }
       <colgroup><col /><col />{days.map(day => <col key={day} data-today={day === today} data-weekend={[0,6].includes(new Date(day).getUTCDay())} />)}</colgroup>
       <thead><tr><th>学生 / 交付</th><th>交付老师</th>{days.map(day => <th key={day} aria-current={day === today ? 'date' : undefined}>{day.slice(5)}<small>{'日一二三四五六'[new Date(day).getUTCDay()]}</small></th>)}</tr></thead>
       <tbody>{visible.map(({ studentName, delivery: d, teacherName, alert }) => <tr key={d.id}>
-        <td data-alert={alert}>{studentName} · <DeliveryLink id={d.id}>{d.content}</DeliveryLink><small>{kinds[d.kind]} · {d.deadline}</small></td>
+        <td data-alert={alert}>{studentName} · <DeliveryLink id={d.id}>{d.content}</DeliveryLink><small>{d.category || kinds[d.kind]} · {d.deadline}</small></td>
         <td>{teacherName || '—'}</td>
         {days.map(day => <td key={day}>{day === d.deadline && <PageLink to={`${deliveryPath(d.id)}#deadline`}><span className="badge" data-tone={alert === 'overdue' ? 'red' : d.completed ? 'green' : alert === 'near' ? 'amber' : 'blue'}>{d.status || '调整 DDL'}</span></PageLink>}</td>)}
       </tr>)}</tbody>

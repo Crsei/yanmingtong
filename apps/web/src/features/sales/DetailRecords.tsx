@@ -27,25 +27,6 @@ export function ImportedContractFacts({ lead, className }: { lead: Lead; classNa
   </dl>;
 }
 
-export function LeadFacts({ lead, owner }: { lead: Lead; owner: string }) {
-  const facts = [
-    ['客户姓名', lead.customerName], ['客户编号', lead.id], ['微信名 / 网名', lead.nickname || '未填写'], ['登记日期', lead.date],
-    ['销售负责人', owner], ['来源', lead.source], ['项目', lead.project], ['院校 / 专业', lead.schoolMajor],
-    ['报价金额', lead.quotedAmount ? `${lead.quotedAmount} ${lead.currency}` : '未填写'],
-    ['实际合同金额', lead.contractAmount ? `${lead.contractAmount} ${lead.currency}` : lead.signed ? '未提供' : '尚未签单'],
-    ['教学负责老师（ID）', lead.teacherId || '未指定'], ['是否签单', lead.signed ? '已签单' : '未签单'],
-  ];
-  return <section className="sales-panel" aria-labelledby="lead-facts">
-    <div className="panel-heading"><h2 id="lead-facts">基本信息</h2><span className="badge" data-tone="blue">{lead.project}</span>
-      {lead.signed && lead.studentId && <span className="badge" data-tone="amber">已关联学生档案</span>}
-      <span className="sales-note">版本 {lead.version}</span></div>
-    <dl className="sales-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-    <details className={styles.ids}><summary>销售与部门编号</summary><dl className="sales-facts">
-      <div><dt>销售 ID</dt><dd>{lead.salesId}</dd></div><div><dt>部门 ID</dt><dd>{lead.departmentId}</dd></div>
-    </dl></details>
-  </section>;
-}
-
 export function FollowRecords({ records }: { records: components['schemas']['Follow'][] }) {
   if (!records.length) return <Empty title="暂无跟进记录">此客户尚无已登记的跟进。</Empty>;
   return <ol className={`sales-records ${styles.records}`}>{records.map(item => <li key={item.id}>

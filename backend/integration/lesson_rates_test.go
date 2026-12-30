@@ -24,6 +24,7 @@ func TestB4LessonRateApprovalAndQuote(t *testing.T) {
 	teacher := provision(t, g, code, "teacher")
 	another := provision(t, g, code, "teacher")
 	proposer := provision(t, g, code, "finance")
+	director := provision(t, g, code, "director")
 	reviewer := provision(t, g, code, "finance")
 	foreign := provision(t, g, code+"X", "finance")
 	seller := provision(t, g, code, "sales")
@@ -64,9 +65,16 @@ func TestB4LessonRateApprovalAndQuote(t *testing.T) {
 	must(t, err)
 	attendance := studyPhoto(t, teacher.browser, teacher.dept, "task_evidence", delivery)
 	lesson := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", "/teaching/tasks/"+delivery+"/lessons", teaching.LessonInput{
-		OccurredOn: "2026-08-01", Minutes: 1, Category: "论文", Content: "completed work", ProofURL: "https://example.invalid/lesson-proof",
+		OccurredOn: "2026-08-01", Minutes: 1, ActualHours: "1.25", ProofPassword: "recording-code", Category: "论文", Content: "completed work", ProofURL: "https://example.invalid/lesson-proof",
 		AttendanceFileID: attendance, Remark: "请独立核对参会截图"}, nil, 201)).ID
-	claimInput := finance.ClaimInput{Kind: "lesson", SourceID: lesson, EvidenceID: b4File(t, teacher), Description: "actual minute submission"}
+	passwordPath := "/teaching/lessons/" + lesson + "/proof-password"
+	if decodeB1[string](t, teacher.call(t, "GET", passwordPath, nil, nil, 200)) != "recording-code" {
+		t.Fatal("recording password was not preserved")
+	}
+	another.call(t, "GET", passwordPath, nil, nil, 404)
+	reviewer.call(t, "GET", passwordPath, nil, nil, 404)
+	director.call(t, "GET", passwordPath, nil, nil, 403)
+	claimInput := finance.ClaimInput{Kind: "lesson", SourceID: lesson, EvidenceID: b4File(t, teacher), Description: "manual hours submission"}
 	teacher.call(t, "POST", "/teaching/me/claims", claimInput, nil, 409)
 	_, err = db.Exec(ctx, `INSERT INTO fin_payees(department_id,user_id,kind,approval_ref) VALUES($1,$2,'teacher','lesson rate fixture'),($1,$3,'teacher','lesson rate fixture')`, teacher.dept, teacher.UserID, another.UserID)
 	must(t, err)
@@ -93,6 +101,11 @@ func TestB4LessonRateApprovalAndQuote(t *testing.T) {
 	path := "/finance/lesson-rates/" + rate.ID + "/reviews"
 	review := finance.LessonRateReviewInput{Decision: "approve", Reason: "agreement and date interval independently verified"}
 	proposer.call(t, "POST", path, review, nil, 403)
+	director.call(t, "POST", path, review, nil, 403)
+	directorRates := decodeB1[finance.LessonRates](t, director.call(t, "GET", "/finance/lesson-rates", nil, nil, 200))
+	if len(directorRates.Items) != 1 || directorRates.Items[0].CanReview {
+		t.Fatal("director should see rates without independent review permission")
+	}
 	foreign.call(t, "POST", path, review, nil, 404)
 	approved := decodeB1[finance.LessonRate](t, reviewer.call(t, "POST", path, review, nil, 200))
 	if approved.State != "approve" || approved.CanReview {
@@ -123,8 +136,10 @@ func TestB4LessonRateApprovalAndQuote(t *testing.T) {
 	}
 	// The new rate applies until the claim locks its calculation.
 	c := decodeB1[finance.Claim](t, teacher.call(t, "POST", "/teaching/me/claims", claimInput, nil, 201))
-	b4Amount(t, c.Units, "0.02222222")
-	b4Amount(t, c.Amount, "2")
+	b4Amount(t, c.Units, "1.25")
+	b4Amount(t, c.Amount, "150")
+	b4Amount(t, c.UnitRate, "120")
+	reviewer.call(t, "GET", passwordPath, nil, nil, 404)
 	if c.Lesson == nil || c.Lesson.AttendanceFileID != "" || c.Lesson.TeacherNote != "" || c.Lesson.EntryCategory != "" {
 		t.Fatal("draft disclosed submitted-only teacher evidence")
 	}
@@ -140,24 +155,50 @@ func TestB4LessonRateApprovalAndQuote(t *testing.T) {
 		t.Fatal("rate approval did not explain the existing claim conflict")
 	}
 	submitted := decodeB1[finance.Claim](t, teacher.call(t, "POST", "/finance/claims/"+c.ID+"/submit", finance.RevisionInput{Revision: 1}, nil, 200))
-	b4Amount(t, submitted.Amount, "2")
+	b4Amount(t, submitted.Amount, "150")
+	if decodeB1[string](t, reviewer.call(t, "GET", passwordPath, nil, nil, 200)) != "recording-code" {
+		t.Fatal("reviewer could not retrieve recording password")
+	}
+	foreign.call(t, "GET", passwordPath, nil, nil, 404)
 	if submitted.Lesson == nil || submitted.Lesson.AttendanceFileID != attendance || submitted.Lesson.TeacherNote != "请独立核对参会截图" || submitted.Lesson.EntryCategory != "论文" {
 		t.Fatal("submitted lesson did not expose the original form facts to its authorized claimant")
 	}
 	queue := decodeB1[finance.Claims](t, reviewer.call(t, "GET", "/finance/claims", nil, nil, 200))
-	if len(queue.Items) != 1 || queue.Items[0].Lesson == nil || queue.Items[0].Lesson.AttendanceFileID != attendance || queue.Items[0].Lesson.TeacherNote != "请独立核对参会截图" {
+	if len(queue.Items) != 1 || queue.Items[0].Lesson == nil || !queue.Items[0].Lesson.HasProofPassword || queue.Items[0].Lesson.AttendanceFileID != attendance || queue.Items[0].Lesson.TeacherNote != "请独立核对参会截图" {
 		t.Fatal("independent finance reviewer cannot inspect the submitted teacher form")
 	}
 	outside := decodeB1[finance.Claims](t, foreign.call(t, "GET", "/finance/claims", nil, nil, 200))
 	if len(outside.Items) != 0 {
 		t.Fatal("submitted teacher form leaked to another department")
 	}
-	t.Run("teacher submits first version without evidence", func(t *testing.T) {
+	t.Run("separate hourly prices for courses under other", func(t *testing.T) {
+		var other string
+		must(t, db.QueryRow(ctx, `INSERT INTO fin_policies(department_id,kind,category,track,version,approval_ref,valid_from,valid_until,currency,rate,digits,rounding,allow_partial,allow_cross_month,minutes_per_unit)
+   VALUES($1,'lesson','other','engineering','other-rates','lesson rate fixture','2026-01-01','2027-01-01','CNY',80,2,'half_up',true,true,60) RETURNING id`, teacher.dept).Scan(&other))
+		for label, price := range map[string]string{"英语课": "160", "试听课": "120"} {
+			req := finance.LessonRateInput{TeacherID: teacher.UserID, PolicyID: other, CourseLabel: label, Version: "personal-" + label, Rate: price, ValidFrom: "2026-06-01", ValidUntil: "2026-07-01", ApprovalRef: "agreement"}
+			proposal := decodeB1[finance.LessonRate](t, director.call(t, "POST", "/finance/lesson-rates", req, nil, 201))
+			if proposal.CourseLabel != label {
+				t.Fatal("missing course label")
+			}
+			reviewer.call(t, "POST", "/finance/lesson-rates/"+proposal.ID+"/reviews", review, nil, 200)
+		}
+		for label, amount := range map[string]string{"英语课": "240", "试听课": "180", "讲座课": "120"} {
+			tx, e := db.Begin(ctx)
+			must(t, e)
+			q, e := finance.QuoteLessonHours(ctx, tx, teacher.dept, teacher.UserID, "other", "2026-06-01", "1.5", label)
+			_ = tx.Rollback(ctx)
+			must(t, e)
+			b4Amount(t, q.Amount, amount)
+		}
+		b4Amount(t, quote(teacher.UserID, "other", "2026-06-01", 60).Amount, "80")
+	})
+	t.Run("teacher submits first version with attendance only", func(t *testing.T) {
 		record := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", "/teaching/tasks/"+delivery+"/lessons", teaching.LessonInput{
-			OccurredOn: "2026-10-02", Minutes: 45, Category: "论文", Content: "现场授课"}, nil, 201))
+			OccurredOn: "2026-10-02", Minutes: 45, ActualHours: "0.75", AttendanceFileID: studyPhoto(t, teacher.browser, teacher.dept, "task_evidence", delivery), Category: "论文", Content: "现场授课"}, nil, 201))
 		input := finance.ClaimInput{Kind: "lesson", SourceID: record.ID, Description: "现场授课"}
 		draft := decodeB1[finance.Claim](t, teacher.call(t, "POST", "/teaching/me/claims", input, nil, 201))
-		if !draft.CanSubmit || draft.Lesson == nil || draft.Lesson.HasAttendance || draft.Lesson.HasProof || draft.EvidenceID != "" {
+		if !draft.CanSubmit || draft.Lesson == nil || !draft.Lesson.HasAttendance || draft.Lesson.HasProof || draft.EvidenceID != "" {
 			t.Fatalf("unavailable attachment in teacher draft: %+v", draft)
 		}
 		b4Amount(t, draft.Amount, "90")

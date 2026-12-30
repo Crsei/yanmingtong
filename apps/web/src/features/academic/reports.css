@@ -57,6 +57,14 @@
 .academic-page .academic-report .table-scroll { max-width: none; }
 .academic-page :is(.academic-table, .academic-intakes, .academic-risks) { container-type: inline-size; max-width: 100%; }
 .academic-table table { table-layout: fixed; }
+.intake-deliverables th:first-child { width: 9%; }
+.intake-deliverables th:nth-child(2) { width: 17%; }
+.intake-deliverables th:nth-child(4) { width: 102px; }
+.intake-deliverables th:nth-child(5) { width: 70px; }
+.intake-deliverables th:nth-child(6) { width: 10%; }
+.intake-deliverables th:last-child { width: 100px; }
+.intake-deliverables td[data-label="验收标准"] { line-height: 1.7; white-space: pre-wrap; }
+.intake-deliverables td:last-child a { white-space: nowrap; }
 .academic-table .academic-deliveries th:last-child { width: 151px; }
 .academic-table .academic-deliveries[data-detailed=true] th:nth-child(3) { width: 19%; }
 .academic-table .academic-deliveries[data-detailed=false] th:first-child { width: 15%; }

@@ -78,7 +78,7 @@ function ProgressFields({ task, disabled }: { task: Schema['B3Task']; disabled: 
   const valid = percent !== '' && Number.isInteger(Number(percent)) && Number(percent) >= 0 && Number(percent) <= 100;
   return <>
     <div className="teacher-percent">
-      <span>{kindName(d.kind)} · 任务完成百分比</span><b>{valid ? `${percent}%` : '—'}</b>
+      <span>{d.category || kindName(d.kind)} · 任务完成百分比</span><b>{valid ? `${percent}%` : '—'}</b>
       <progress max={100} value={valid ? Number(percent) : 0} aria-label="完成进度" />
     </div>
     <fieldset disabled={disabled}><legend className="sr-only">任务完成情况</legend>
@@ -119,7 +119,7 @@ function TaskProgress({ task }: { task: Schema['B3Task'] }) {
     <div className="teacher-scroll">
       <article className="teacher-assignment">
         <div>
-          <b>{kindName(d.kind)}</b><span>当前阶段：{deliveryStage(d.status)}</span>
+          <b>{d.category || kindName(d.kind)}</b><span>当前阶段：{deliveryStage(d.status)}</span>
           {latest && <b>完成度：{latest.percent}%</b>}
           <button className="text-action" type="button" onClick={() => setDialog('history')}>查看附件</button>
         </div>
@@ -137,7 +137,7 @@ function TaskProgress({ task }: { task: Schema['B3Task'] }) {
         <Failure error={overview.error} retry={() => void overview.refetch()} />
       </div>}
       {others.map(other => <article className="teacher-assignment" key={other.id}>
-        <div><b>{kindName(other.kind)}</b><span>当前阶段：{deliveryStage(other.status)}</span><Deadline alert={other.alert} />
+        <div><b>{other.category || kindName(other.kind)}</b><span>当前阶段：{deliveryStage(other.status)}</span><Deadline alert={other.alert} />
           <PageLink to={`/teaching/tasks/${other.id}`}>切换任务 →</PageLink>
         </div>
         <h3>· {other.content}</h3><p>交付要求：{other.target || '未填写'}</p>
@@ -171,7 +171,7 @@ export function Task({ id }: { id: string }) {
         <section className="panel teacher-student">
           <div className="panel-heading">
             <h2>{d.studentName || '未填写姓名'}</h2>
-            <strong>{kindName(d.kind)} · {deliveryStage(d.status)}</strong>
+            <strong>{d.category || kindName(d.kind)} · {deliveryStage(d.status)}</strong>
             <span>学生 ID：{d.studentId || '未填写'} · 班型：{d.classType || '未填写'}</span>
             <span>交付 DDL：{d.deadline ?? '未设置'} <Deadline alert={d.alert} /></span>
           </div>

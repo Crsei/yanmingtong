@@ -17,7 +17,7 @@
 .body :global(.badge) { max-width: 100%; white-space: normal; }
 .body :global(.panel-heading) { margin-bottom: 12px; }
 .drawer :global(.pager) { align-items: center; flex-wrap: wrap; }
-.footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; border-top: 1px solid #e5ebfa; background: #eef3ff; padding: 16px var(--space) max(env(safe-area-inset-bottom),16px); }
+.footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; border-top: 1px solid #e5ebfa; background: var(--surface); padding: 16px var(--space) max(env(safe-area-inset-bottom),16px); }
 .footer > :first-child { margin-right: auto; font-size: 12px; }
 .ids { margin-top: 14px; font-size: 13px; }
 .ids summary { cursor: pointer; color: var(--primary); }

@@ -43,9 +43,9 @@ func GetPlanningOptions(ctx context.Context, s *domain.Store, a core.Actor) (Pla
 		return domain.ScanJSON[PlanningOptions](tx.QueryRow(ctx, `SELECT jsonb_build_object(
  'policy',(SELECT `+policyJSON+` FROM edu_current_policy c WHERE c.department_id=$1),
  'majors',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',m.id,'name',m.name,'code',m.code)
-  ORDER BY m.name,m.code),'[]') FROM majors m WHERE m.department_id=$1),
+  ORDER BY m.name,m.code),'[]') FROM majors m WHERE m.department_id=$1 AND edu_major_access($2,m.department_id,m.id)),
  'advisors',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',b.id,'name',u.display_name,'majorId',b.major_id)
   ORDER BY u.display_name,b.id),'[]') FROM edu_active_bindings b JOIN users u ON u.id=b.user_id
-  WHERE b.department_id=$1 AND b.role='advisor'))`, a.DepartmentID))
+  WHERE b.department_id=$1 AND b.role='advisor' AND (b.major_id IS NULL OR edu_major_access($2,b.department_id,b.major_id))))`, a.DepartmentID, a.BindingID))
 	})
 }

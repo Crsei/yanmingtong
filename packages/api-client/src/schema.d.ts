@@ -525,6 +525,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sales/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSalesChoices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sales/leads": {
         parameters: {
             query?: never;
@@ -554,7 +570,25 @@ export interface paths {
         };
         /** Read an owned sales lead */
         get: operations["getSalesLead"];
-        put?: never;
+        put: operations["updateSalesLead"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sales/leads/{id}/collection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["saveSalesCollection"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1408,6 +1442,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/teaching/lessons/{id}/proof-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按课次单独读取录屏访问密码，岗位预览不可读取 */
+        get: operations["getLessonProofPassword"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/teaching/tasks/{id}/lesson-quote": {
         parameters: {
             query?: never;
@@ -1415,7 +1466,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 按本人任务、业务日期及实际分钟预估费用，不生成申报 */
+        /** 按本人任务、业务日期及手填实际课时预估费用，不生成申报 */
         get: operations["getLessonQuote"];
         put?: never;
         post?: never;
@@ -3055,6 +3106,8 @@ export interface components {
             teacherBindingId?: components["schemas"]["Id"];
         };
         B2Delivery: {
+            /** @description Sales label for a custom delivery. */
+            category?: string;
             id: components["schemas"]["Id"];
             leadId: components["schemas"]["Id"];
             studentId: components["schemas"]["Id"];
@@ -3342,6 +3395,8 @@ export interface components {
             createdAt: string;
         };
         B3LessonQuote: {
+            /** @description 课时为手填小时，单价按小时计。 */
+            manualHours?: boolean;
             units: string;
             minutesPerUnit?: number;
             rate?: string;
@@ -3350,7 +3405,9 @@ export interface components {
             version?: string;
             message?: string;
         };
-        /** @description 时间段、录屏、授课附件及参会截图均可不填。按实际分钟核价，只有月份和金额的非课时项目另行登记。 */
+        /** @description 教师手填的实际课时（小时），0.01 至 24，最多两位小数，独立于上课分钟。 */
+        LessonHours: string;
+        /** @description 手填实际课时用于核价。参会时间截图必填，时间段、录屏和课程凭证选填。 */
         B3LessonInput: {
             /** Format: date */
             occurredOn: string;
@@ -3358,11 +3415,14 @@ export interface components {
             startedAt?: string;
             /**
              * Format: date-time
-             * @description 可与实际分钟独立登记；须同时提供开始时间，时间段大于零且不超过 24 小时。
+             * @description 可与上课分钟独立登记；须同时提供开始时间，时间段大于零且不超过 24 小时。
              */
             endedAt?: string;
             minutes: number;
-            /** @description 课程类别可自定义，原文保留；未单独配置的类别按其他核价。 */
+            actualHours: components["schemas"]["LessonHours"];
+            /** @description 录屏或网盘访问密码，仅在提供链接时可填。 */
+            proofPassword?: string;
+            /** @description 课程类别可自定义，原文保留；未单独配置的自定义类别按其他核价。 */
             category: string;
             content: string;
             percent?: number;
@@ -3371,7 +3431,7 @@ export interface components {
             /** @description 内部备注，不向学生展示 */
             remark?: string;
             proofFileId?: components["schemas"]["Id"];
-            attendanceFileId?: components["schemas"]["Id"];
+            attendanceFileId: components["schemas"]["Id"];
             /** Format: uri */
             proofUrl?: string;
         };
@@ -3396,6 +3456,7 @@ export interface components {
             remark?: string;
             attendanceFileId?: components["schemas"]["Id"];
             proofFileId?: components["schemas"]["Id"];
+            hasProofPassword?: boolean;
             /** Format: uri */
             proofUrl?: string;
         };
@@ -3424,6 +3485,7 @@ export interface components {
                 verified: boolean;
             };
             proofFileId?: components["schemas"]["Id"];
+            hasProofPassword?: boolean;
             /** Format: uri */
             proofUrl?: string;
         };
@@ -3510,6 +3572,9 @@ export interface components {
             content: components["schemas"]["LongText"];
         };
         B3Delivery: {
+            projectOnly?: boolean;
+            /** @description Sales label for a custom delivery. */
+            category?: string;
             id: components["schemas"]["Id"];
             studentId?: components["schemas"]["Id"];
             /** @description Returned with the student ID and class for assigned teacher tasks and scoped cases. */
@@ -3918,6 +3983,8 @@ export interface components {
             originalClaimId?: components["schemas"]["Id"];
         };
         B4LessonQuote: {
+            /** @description 课时为手填小时，单价按小时计。 */
+            manualHours?: boolean;
             rate?: string;
             amount?: string;
             currency?: string;
@@ -3927,6 +3994,8 @@ export interface components {
             message?: string;
         };
         B4LessonRateInput: {
+            /** @description 其他政策下的具体课程名称，留空时适用于该政策类别。 */
+            courseLabel?: string;
             teacherId: components["schemas"]["Id"];
             policyId: components["schemas"]["Id"];
             version: string;
@@ -3942,6 +4011,8 @@ export interface components {
         };
         B4LessonRate: {
             id: components["schemas"]["Id"];
+            /** @description 其他政策下的具体课程名称，留空时适用于该政策类别。 */
+            courseLabel?: string;
             teacherId: components["schemas"]["Id"];
             teacherName: string;
             policyId: components["schemas"]["Id"];
@@ -4001,6 +4072,8 @@ export interface components {
             policies: components["schemas"]["B4LessonRatePolicy"][];
         };
         B4Lesson: {
+            /** @description 课时为手填小时，单价按小时计。 */
+            manualHours?: boolean;
             teacherId: components["schemas"]["Id"];
             studentId: components["schemas"]["Id"];
             teacherName?: string;
@@ -4016,6 +4089,7 @@ export interface components {
             hasProof: boolean;
             hasAttendance: boolean;
             proofFileId?: components["schemas"]["Id"];
+            hasProofPassword?: boolean;
             proofUrl?: string;
             entryCategory?: string;
             teacherNote?: string;
@@ -4908,10 +4982,10 @@ export interface components {
             /** @description 为 true 时仅可查看当前身份、修改本人密码或退出登录。 */
             mustChangePassword: boolean;
         };
-        /** @description A contract original binds to its sales lead. Task evidence, student material, financial evidence and released educational material bind to a delivery, student, uploader or department respectively. A promotion_image (PNG or JPEG only) uses the blogger's user ID as resourceId and is private to the uploading binding. An announcement attachment uses the publishing department ID as resourceId and may be published once by its uploading binding. Staging grants no read authority. Only course proof for task_evidence (assigned teacher, delivery ID) or lesson_evidence (system administrator or managing department director, student ID) accepts MP4 video with a .mp4 filename up to 128 MiB. Attendance requires a separate PNG or JPEG. All non-video uploads remain limited to 10 MiB. */
+        /** @description Contract originals and sales receipts bind to their sales lead. Task evidence, student material, financial evidence and released educational material bind to a delivery, student, uploader or department respectively. A promotion_image (PNG or JPEG only) uses the blogger's user ID as resourceId and is private to the uploading binding. An announcement attachment uses the publishing department ID as resourceId and may be published once by its uploading binding. Staging grants no read authority. Only course proof for task_evidence (assigned teacher, delivery ID) or lesson_evidence (system administrator or managing department director, student ID) accepts MP4 video with a .mp4 filename up to 128 MiB. Attendance requires a separate PNG or JPEG. All non-video uploads remain limited to 10 MiB. */
         UploadInput: {
             /** @enum {string} */
-            purpose?: "department_material" | "contract_original" | "task_evidence" | "student_material" | "finance_evidence" | "library_material" | "promotion_image" | "announcement" | "lesson_evidence";
+            purpose?: "department_material" | "contract_original" | "sales_receipt" | "task_evidence" | "student_material" | "finance_evidence" | "library_material" | "promotion_image" | "announcement" | "lesson_evidence";
             resourceId?: components["schemas"]["Id"];
             leadId?: components["schemas"]["Id"];
             departmentId: components["schemas"]["Id"];
@@ -4925,7 +4999,7 @@ export interface components {
             purpose?: "department_material";
         } | {
             /** @enum {unknown} */
-            purpose: "contract_original";
+            purpose: "contract_original" | "sales_receipt";
         } | {
             /** @enum {unknown} */
             purpose: "task_evidence" | "student_material" | "finance_evidence" | "library_material" | "promotion_image" | "announcement" | "lesson_evidence";
@@ -5132,14 +5206,92 @@ export interface components {
             /** Format: date-time */
             groupedAt: string;
         };
+        RuleTask: {
+            category: string;
+            name: components["schemas"]["ShortText"];
+            quantity: number;
+            unit: string;
+            acceptance: string;
+            deadline?: components["schemas"]["CivilDate"];
+            time?: string;
+        };
+        RuleItem: {
+            title: components["schemas"]["ShortText"];
+            amount: components["schemas"]["Money"];
+            gift: boolean;
+            tasks: components["schemas"]["RuleTask"][];
+        };
+        RefundTier: {
+            condition: string;
+            percent: components["schemas"]["Money"];
+        };
+        RefundRules: {
+            termination: components["schemas"]["LongText"];
+            outcome: components["schemas"]["LongText"];
+            hourlyDeduction?: components["schemas"]["Money"];
+            terminationPercent?: components["schemas"]["Money"];
+            tiers: components["schemas"]["RefundTier"][];
+        };
+        DeliveryTerms: {
+            items: components["schemas"]["RuleItem"][];
+            paymentTerms: components["schemas"]["LongText"];
+            refund: components["schemas"]["RefundRules"];
+        };
+        DeliveryTemplate: {
+            id: components["schemas"]["Id"];
+            /** @enum {string} */
+            track: "设计" | "文科" | "理工";
+            version: components["schemas"]["Version"];
+            name: string;
+            projectOnly: boolean;
+            terms: components["schemas"]["DeliveryTerms"];
+        };
+        SalesChoices: {
+            templates: components["schemas"]["DeliveryTemplate"][];
+            sales: {
+                id: components["schemas"]["Id"];
+                name: string;
+            }[];
+            majors: {
+                id: components["schemas"]["Id"];
+                /** @enum {string} */
+                name: "设计" | "理工" | "文科";
+                head: string;
+            }[];
+        };
+        LeadEdit: {
+            expectedVersion: components["schemas"]["Version"];
+            profile: components["schemas"]["LeadInput"];
+        };
+        SalesCollection: {
+            evidenceId: components["schemas"]["Id"];
+            /** @enum {string} */
+            accountType: "公户" | "私户";
+            company: components["schemas"]["ShortText"];
+            privateNote?: components["schemas"]["LongText"];
+            installments: {
+                time: string;
+                amount: components["schemas"]["Money"];
+                received: boolean;
+            }[];
+        };
+        CollectionEdit: {
+            expectedVersion: components["schemas"]["Version"];
+            collection: components["schemas"]["SalesCollection"];
+            submit: boolean;
+        };
         /** @description referralId and matchReason are supplied together when creating from a referral. */
         LeadInput: {
+            phone?: string;
+            note?: components["schemas"]["LongText"];
+            responsibleId?: components["schemas"]["Id"];
+            initialStatus?: components["schemas"]["OpenStatus"];
             customerName: components["schemas"]["ShortText"];
             nickname?: components["schemas"]["ShortText"];
             date: components["schemas"]["CivilDate"];
             source: components["schemas"]["ShortText"];
             project: components["schemas"]["ShortText"];
-            schoolMajor: components["schemas"]["ShortText"];
+            schoolMajor?: string;
             teacherId?: components["schemas"]["Id"];
             quotedAmount?: components["schemas"]["Money"];
             currency: components["schemas"]["Currency"];
@@ -5147,6 +5299,21 @@ export interface components {
             matchReason?: components["schemas"]["LongText"];
         };
         Lead: {
+            phone?: string;
+            note?: components["schemas"]["LongText"];
+            responsibleId?: components["schemas"]["Id"];
+            collection?: components["schemas"]["SalesCollection"];
+            /** Format: date-time */
+            submittedAt?: string;
+            evidenceName?: string;
+            customerNumber?: string;
+            responsibleName?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+            updatedBy?: string;
+            originalName?: string;
+            academicHead?: string;
+            unassigned?: number;
             contractNumber?: string;
             businessDepartment?: string;
             bloggerName?: string;
@@ -5201,6 +5368,7 @@ export interface components {
             nickname?: components["schemas"]["ShortText"];
         };
         ServiceProfile: {
+            majorName?: string;
             level?: components["schemas"]["ShortText"];
             targetSchool?: components["schemas"]["ShortText"];
             destination?: components["schemas"]["ShortText"];
@@ -5213,6 +5381,7 @@ export interface components {
         };
         /** @description Omit id to add a new delivery. Retained IDs must be unique and belong to this draft. */
         DraftDelivery: {
+            category?: string;
             content: components["schemas"]["LongText"];
             target?: components["schemas"]["LongText"];
             deadline?: components["schemas"]["CivilDate"];
@@ -5221,6 +5390,8 @@ export interface components {
             id?: components["schemas"]["Id"];
         };
         Delivery: {
+            teacherName?: string;
+            category?: string;
             content: components["schemas"]["LongText"];
             target?: components["schemas"]["LongText"];
             deadline?: components["schemas"]["CivilDate"];
@@ -5234,12 +5405,16 @@ export interface components {
             deliveryItems: components["schemas"]["DraftDelivery"][];
         };
         PlanView: {
+            template?: components["schemas"]["DeliveryTemplate"];
             serviceProfile: components["schemas"]["ServiceProfile"];
             deliveryItems: components["schemas"]["Delivery"][];
             version: components["schemas"]["Version"];
         };
         /** @description Positive amount in the lead currency. Select new without a studentId, or existing with an owned studentId. */
         SignInput: {
+            template?: components["schemas"]["DeliveryTemplate"];
+            plan?: components["schemas"]["PlanInput"];
+            collection?: components["schemas"]["SalesCollection"];
             expectedVersion: components["schemas"]["Version"];
             /** @enum {string} */
             studentChoice: "new" | "existing";
@@ -5268,6 +5443,13 @@ export interface components {
         };
         /** @description Academic handoff. Financial facts and original file references are never included. */
         AcademicIntake: {
+            customerNumber?: string;
+            salesName?: string;
+            project?: string;
+            schoolMajor?: string;
+            phone?: string;
+            nickname?: string;
+            note?: string;
             /** @description 直接建档而非销售签约 */
             direct?: boolean;
             id: components["schemas"]["Id"];
@@ -5279,6 +5461,11 @@ export interface components {
         };
         /** @description Finance handoff. originalFileRef is a file ID, not a storage URL. */
         FinanceIntake: {
+            template?: components["schemas"]["DeliveryTemplate"];
+            collection?: components["schemas"]["SalesCollection"];
+            /** Format: date-time */
+            submittedAt?: string;
+            evidenceName?: string;
             contractNumber?: string;
             id: components["schemas"]["Id"];
             contractId: components["schemas"]["Id"];
@@ -5914,7 +6101,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                section: "units" | "people" | "nameCheck" | "rules" | "audit" | "entryStaff" | "recordStaff" | "students" | "lessons" | "offers" | "offerResources";
+                section: "units" | "people" | "nameCheck" | "rules" | "deliveryTemplates" | "deliveryPrices" | "audit" | "entryStaff" | "recordStaff" | "students" | "lessons" | "offers" | "offerResources";
             };
             cookie?: never;
         };
@@ -5943,7 +6130,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                section: "unit" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "contractAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection" | "lessonAttendance" | "lessonDuration" | "financeDepartment" | "offer";
+                section: "unit" | "academicHeads" | "deliveryTemplate" | "deliveryPrice" | "deliveryBudget" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "contractAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection" | "lessonAttendance" | "lessonDuration" | "financeDepartment" | "offer";
             };
             cookie?: never;
         };
@@ -6671,6 +6858,29 @@ export interface operations {
             default: components["responses"]["Unexpected"];
         };
     };
+    getSalesChoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active sales staff and configured academic heads in this department */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalesChoices"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
     listSalesLeads: {
         parameters: {
             query?: {
@@ -6759,6 +6969,74 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    updateSalesLead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadEdit"];
+            };
+        };
+        responses: {
+            /** @description Updated sales lead */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lead"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedType"];
+            422: components["responses"]["Invalid"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
+    saveSalesCollection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectionEdit"];
+            };
+        };
+        responses: {
+            /** @description Updated sales lead */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lead"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["UnsupportedType"];
             422: components["responses"]["Invalid"];
             default: components["responses"]["Unexpected"];
         };
@@ -8436,12 +8714,39 @@ export interface operations {
             default: components["responses"]["Unexpected"];
         };
     };
+    getLessonProofPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ResourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅限登记教师、有课次凭证权限的教务和学管，或已提交申报的本部门财务。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["Unexpected"];
+        };
+    };
     getLessonQuote: {
         parameters: {
             query: {
                 occurredOn: string;
                 category: string;
                 minutes: number;
+                actualHours: components["schemas"]["LessonHours"];
             };
             header?: never;
             path: {
@@ -8463,6 +8768,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["Invalid"];
             default: components["responses"]["Unexpected"];
         };
@@ -8984,7 +9290,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current department approved lesson policies and eligible teacher payees. */
+            /** @description Approved lesson policies and eligible teacher payees for this department’s director or finance team. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9038,7 +9344,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Pending proposal; no rate takes effect until independent approval. */
+            /** @description Department director or finance proposal pending independent finance approval. */
             201: {
                 headers: {
                     [name: string]: unknown;

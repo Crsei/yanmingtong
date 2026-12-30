@@ -28,6 +28,7 @@ const labels: Record<string, [string, string]> = {
   '/finance/lessons': ['课时核验', 'Verification'], '/finance/settlements': ['月度结算与账本', 'Statements'], '/finance/receipts': ['合同收款', 'Wallet'],
   '/finance/expenses': ['其他支出', 'Commission'], '/finance/patent-fees': ['专利代理费', 'Dossier'],
   '/finance/ledgers': ['财务账本', 'Statements'], '/finance/dividends': ['专项分红', 'Wallet'],
+  '/management/lesson-rates': ['教师单价', 'Wallet'],
   '/management/operations': ['部门经营与服务质量', 'Contact5'], '/management/quality': ['服务质量', 'Contact4'], '/management/personnel': ['劳务人员', 'Library'],
 };
 const landing: Partial<Record<Role, string>> = {
@@ -49,7 +50,7 @@ const primary: Partial<Record<Role, string[]>> = {
   advisor: ['/advising/students', '/advising/resources', '/inbox'],
   teacher: ['/teaching/tasks', '/teaching/lessons', '/teaching/resources', '/teaching/settlements', '/inbox'],
   finance: ['/finance/lessons', '/finance/settlements', '/finance/receipts', '/finance/expenses', '/inbox'],
-  director: ['/management/operations', '/management/personnel', '/students', '/tickets', '/inbox'],
+  director: ['/management/operations', '/management/personnel', '/management/lesson-rates', '/students', '/tickets', '/inbox'],
 };
 const spaceLabel: Partial<Record<Role, string>> = { sales: '前端', teacher: '老师', director: '负责人' };
 

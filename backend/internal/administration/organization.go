@@ -33,7 +33,7 @@ func (s *Service) unit(ctx context.Context, tx pgx.Tx, in unitInput, reason stri
 	case kind == "major" && action == "create":
 		err = tx.QueryRow(ctx, `INSERT INTO majors(department_id,code,name) SELECT id,$2,$3 FROM departments WHERE code=$1 RETURNING id::text`, in.Parent, in.Code, in.Name).Scan(&id)
 	case kind == "major":
-		err = tx.QueryRow(ctx, `UPDATE majors SET name=$3 WHERE department_id=(SELECT id FROM departments WHERE code=$1) AND code=$2 AND name=$4 RETURNING id::text`, in.Parent, in.Code, in.Name, in.OldName).Scan(&id)
+		err = tx.QueryRow(ctx, `UPDATE majors SET name=$3 WHERE department_id=(SELECT id FROM departments WHERE code=$1) AND code=$2 AND name=$4 AND NOT EXISTS(SELECT FROM edu_major_heads h WHERE h.major_id=majors.id) RETURNING id::text`, in.Parent, in.Code, in.Name, in.OldName).Scan(&id)
 	case action == "create":
 		err = tx.QueryRow(ctx, `INSERT INTO departments(code,name) VALUES($1,$2) RETURNING id::text`, in.Code, in.Name).Scan(&id)
 	default:

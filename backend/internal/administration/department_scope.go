@@ -114,6 +114,14 @@ func checkDepartmentPlan(ctx context.Context, tx pgx.Tx, actor core.Actor, stude
 func checkDepartmentCommand(ctx context.Context, tx pgx.Tx, session identity.Session, input any) error {
 	a := session.Actor
 	switch in := input.(type) {
+	case *deliveryTemplateInput:
+		return checkDepartment(ctx, tx, session, in.Department)
+	case *deliveryPriceInput:
+		return checkDepartment(ctx, tx, session, in.Department)
+	case *deliveryBudgetInput:
+		return checkDepartment(ctx, tx, session, in.Department)
+	case *headsInput:
+		return checkDepartment(ctx, tx, session, in.Department)
 	case *unitInput:
 		if in.Parent != "" {
 			return checkDepartment(ctx, tx, session, in.Parent)

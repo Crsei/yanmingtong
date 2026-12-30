@@ -99,8 +99,7 @@ function BulkDialog({ action, rows, all, close }: { action: Action; rows: Row[];
     return !latest || latest.version !== d.version || latest.teacherBindingId !== d.teacherBindingId;
   };
   const changed = rows.some(stale);
-  const other = assigning && rows.some(r => r.delivery.kind === 'other');
-  const options = useQuery({ queryKey: [...key, 'bulk-teachers', items], enabled: assigning && !review && !changed && !other,
+  const options = useQuery({ queryKey: [...key, 'bulk-teachers', items], enabled: assigning && !review && !changed,
     retry: false, queryFn: async ({ signal }) => dataOrThrow(await api.POST('/academic/deliveries/bulk-assignment-options', { body: { items }, signal })) });
   const save = useSave(async () => {
     const body = { items, reason: reason.trim() };
@@ -120,7 +119,7 @@ function BulkDialog({ action, rows, all, close }: { action: Action; rows: Row[];
   const ready = assigning ? !!teacher && options.isSuccess && candidates.some(t => t.teacherBindingId === teacher.teacherBindingId && t.name === teacher.name) : !!date;
   const unchanged = ({ delivery: d }: Row) => assigning ? d.teacherBindingId === teacher?.teacherBindingId : d.deadline === date;
   const count = ready ? rows.filter(row => !unchanged(row)).length : 0;
-  const blocked = !count || !reason.trim() || changed || failed || save.blocked || other;
+  const blocked = !count || !reason.trim() || changed || failed || save.blocked;
   return <AcademicDialog title={review ? `确认${title}` : title} wide pending={save.isPending} close={dismiss}>
     <div className="academic-bulk-dialog">
       <div className="page-heading"><strong>核对交付 · 共 {rows.length} 项</strong>{ready && <span className="badge" data-tone="blue">变更 {count} 项</span>}</div>
@@ -128,7 +127,7 @@ function BulkDialog({ action, rows, all, close }: { action: Action; rows: Row[];
         {rows.map((row, i) => {
           const d = row.delivery;
           return <li key={d.id} data-stale={stale(row)}>
-            <div><strong>{i + 1}. {row.studentName} · {kinds[d.kind]}</strong>　{d.content}
+            <div><strong>{i + 1}. {row.studentName} · {d.category || kinds[d.kind]}</strong>　{d.content}
               <small>{d.target || '未填目标'} · {d.status || '未填状态'} · 版本 {d.version}</small>
               <details><summary>核对编号</summary>学生：{d.studentId}<br />交付：{d.id}{d.teacherBindingId && <><br />原教师绑定：{d.teacherBindingId}</>}</details>
             </div>
@@ -137,14 +136,13 @@ function BulkDialog({ action, rows, all, close }: { action: Action; rows: Row[];
           </li>;
         })}
       </ol>
-      {other && <Notice tone="warning">“其他”类交付不能派师。请取消勾选这些交付或先修改服务类别。</Notice>}
       {review ? <div className="academic-bulk-summary">
         <strong>{assigning ? `新教师：${teacher!.name}` : `新 DDL：${date}`}</strong>
         {assigning && <small>教师绑定：{teacher!.teacherBindingId}</small>}
         <p>调整原因：{reason.trim()}</p>
         <Notice tone="warning">{assigning ? '改派后原教师失去对应任务权限，新教师将收到任务通知。' : '按新日期计算截止提醒，保留原备注和历史记录。'}任一项校验未通过，整批不修改。</Notice>
       </div> : <form onSubmit={e => { e.preventDefault(); if (!blocked) setReview(true); }}>
-        {assigning ? !other && !changed && !failed && (options.isPending ? <Loading>正在核对教师资格…</Loading> : options.isError ? <Failure error={options.error} retry={() => void options.refetch()} />
+        {assigning ? !changed && !failed && (options.isPending ? <Loading>正在核对教师资格…</Loading> : options.isError ? <Failure error={options.error} retry={() => void options.refetch()} />
           : !candidates.length ? <Empty title="没有符合条件的教师">本部门暂无同时具备全部所选类别及专业资格的有效教师。请按类别或专业分批选择。</Empty>
           : <><Field label="新教师"><select required value={ready ? teacher?.teacherBindingId : ''} onChange={e => setTeacher(candidates.find(t => t.teacherBindingId === e.target.value))}>
             <option value="">请选择教师</option>

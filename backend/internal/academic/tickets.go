@@ -43,19 +43,19 @@ func DepartmentTickets(ctx context.Context, s *domain.Store, a core.Actor) (Tick
 	return domain.Run(ctx, s, a, []string{"director"}, func(tx pgx.Tx) (TicketDesk, error) {
 		return domain.ScanJSON[TicketDesk](tx.QueryRow(ctx, `SELECT jsonb_build_object(
  'items',coalesce((SELECT jsonb_agg(`+ticketJSON+` ORDER BY t.created_at DESC,t.id DESC)
- FROM edu_tickets t JOIN acq_students s ON s.id=t.student_id WHERE s.department_id=$1),'[]'::jsonb),
+ FROM edu_tickets t JOIN edu_visible_students s ON s.id=t.student_id WHERE s.department_id=$1),'[]'::jsonb),
  'tasks',coalesce((SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
    'id',d.id,'content',d.content,'studentId',s.id,'studentName',s.customer_name,
    'teacherId',u.id,'teacherName',u.display_name,'deadline',d.deadline))
    ORDER BY s.customer_name,s.id,d.deadline,d.id)
- FROM edu_delivery_scope d JOIN acq_students s ON s.id=d.student_id AND s.department_id=d.department_id
+ FROM edu_delivery_scope d JOIN edu_visible_students s ON s.id=d.student_id AND s.department_id=d.department_id
  JOIN users u ON u.id=d.teacher_id WHERE d.department_id=$1),'[]'::jsonb))`, a.DepartmentID, a.Role, a.BindingID))
 	})
 }
 
 func readTicket(ctx context.Context, tx pgx.Tx, a core.Actor, id string) (Ticket, error) {
 	return domain.ScanJSON[Ticket](tx.QueryRow(ctx, `SELECT `+ticketJSON+` || `+ticketHistory+`
- FROM edu_tickets t JOIN acq_students s ON s.id=t.student_id
+ FROM edu_tickets t JOIN edu_visible_students s ON s.id=t.student_id
  WHERE t.id=$4 AND s.department_id=$1 AND ($2 IN ('academic','director')
  OR ($2='advisor' AND edu_can_advise($3,s.id,true))
  OR ($2='teacher' AND EXISTS(SELECT FROM edu_assigned_ticket_mentions m WHERE m.ticket_id=t.id AND m.teacher_binding_id=$3)))`,
@@ -100,7 +100,7 @@ func CreateTicket(ctx context.Context, s *domain.Store, a core.Actor, in TicketI
 			// All affected plans stay locked until commit. A major-only advisor can't write a follow-up on another advisor's student.
 			if i == 0 {
 				e = tx.QueryRow(ctx, `INSERT INTO edu_tickets(student_id,actor_id,actor_binding_id,content,source,deadline,created_at)
- SELECT id,$2,$3,$4,$5,$6,statement_timestamp() FROM acq_students
+ SELECT id,$2,$3,$4,$5,$6,statement_timestamp() FROM edu_visible_students
  WHERE id=$1 AND department_id=$7 AND ($8 IN ('academic','director') OR edu_can_advise($3,$1,true)) RETURNING id::text`,
 					in.StudentID, a.UserID, a.BindingID, in.Content, in.Source, in.Deadline, a.DepartmentID, a.Role).Scan(&ticket)
 				if e != nil {
@@ -125,7 +125,7 @@ func CreateTicket(ctx context.Context, s *domain.Store, a core.Actor, in TicketI
 	})
 }
 func lockOwnedPlans(ctx context.Context, tx pgx.Tx, a core.Actor, student string) error {
-	tag, e := tx.Exec(ctx, `SELECT lead_id FROM edu_plans WHERE student_id=$1 AND department_id=$2 AND advisor_binding_id=$3 ORDER BY lead_id FOR SHARE`, student, a.DepartmentID, a.BindingID)
+	tag, e := tx.Exec(ctx, `SELECT lead_id FROM edu_visible_plans WHERE student_id=$1 AND department_id=$2 AND advisor_binding_id=$3 ORDER BY lead_id FOR SHARE`, student, a.DepartmentID, a.BindingID)
 	if e != nil {
 		return e
 	}
@@ -140,7 +140,7 @@ func lockTicket(ctx context.Context, tx pgx.Tx, a core.Actor, id string) (bool, 
 	var student string
 	var closed bool
 	err := tx.QueryRow(ctx, `SELECT s.id::text,t.closed_at IS NOT NULL
- FROM edu_tickets t JOIN acq_students s ON s.id=t.student_id
+ FROM edu_tickets t JOIN edu_visible_students s ON s.id=t.student_id
  WHERE t.id=$1 AND s.department_id=$2 AND ($3 IN ('academic','director') OR edu_can_advise($4,s.id,true))
  FOR UPDATE OF t FOR SHARE OF s`, id, a.DepartmentID, a.Role, a.BindingID).Scan(&student, &closed)
 	if err == nil && a.Role == "advisor" {
@@ -194,7 +194,7 @@ func SendTicketReminder(ctx context.Context, s *domain.Store, a core.Actor, id, 
 		// Lock the underlying grants and services first. A separate statement
 		// then resolves current scope after any concurrent reassignment commits.
 		_, err = tx.Exec(ctx, `SELECT d.id FROM edu_ticket_mentions m
- JOIN edu_services d ON d.id=m.delivery_id JOIN edu_plans p USING(lead_id)
+ JOIN edu_services d ON d.id=m.delivery_id JOIN edu_visible_plans p USING(lead_id)
  JOIN role_bindings b ON b.id=m.teacher_binding_id JOIN users u ON u.id=b.user_id
  JOIN edu_teacher_eligibility e ON e.binding_id=b.id AND e.kind=d.kind
  WHERE m.ticket_id=$1 ORDER BY d.id FOR SHARE OF p,d,b,u,e`, id)

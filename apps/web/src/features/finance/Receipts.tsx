@@ -1,3 +1,4 @@
+import { SignedTerms } from '../contracts/DeliveryTerms';
 import { useMutation, type UseQueryResult } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent } from 'react';
 import { dataOrThrow } from '../../lib/api';
@@ -138,7 +139,15 @@ export function Intake({id}:{id:string}) {
   const q=useMoneyQuery(['intake',id],async(api,signal)=>dataOrThrow(await api.GET('/finance/contract-intakes/{id}',{signal,params:{path:{id}}})));
   return <><PageTitle eyebrow="合同交接" title="收款交接详情"><PageLink to="/finance/contract-intakes">返回交接列表</PageLink></PageTitle><QueryState query={q}>{i=><Panel title={i.customerName+' · '+i.project} actions={<PageLink to={'/finance/receipts/'+i.contractId}>查看合同收款</PageLink>}><Facts rows={[
     ['合同编号',i.contractNumber ?? i.contractId],['签约日',i.signedOn],['合同应收',`${i.currency} ${i.amount}`],['收款状态',<Status state={i.receiptStatus}>{statuses[i.receiptStatus]}</Status>],['合同原件',<DownloadFile id={i.originalFileRef}>下载合同原件</DownloadFile>],['学员档案',<PageLink to={'/students/'+i.studentId+'/360'}>{i.customerName}的学生档案</PageLink>],['学员成本',<PageLink to={'/finance/ledgers?scope=student&resource='+i.studentId}>查看学生个人账本</PageLink>],['网名',i.nickname],['来源',i.source],['院校与专业',i.schoolMajor],['销售标识',i.salesId],['老师标识',i.teacherId]
-  ]}/></Panel>}</QueryState></>;
+  ]}/>
+    {i.collection && <section><h3>销售提交的收款信息 · 待财务核对</h3>
+      <Facts rows={[[ '收款账户', i.collection.accountType],['收款公司',i.collection.company],['私户补充',i.collection.privateNote||'无'],
+        ['收款凭证',<DownloadFile id={i.collection.evidenceId}>{i.evidenceName||'查看收款凭证'}</DownloadFile>]]}/>
+      <Grid heads={['收款时间 / 待收日期','销售填报金额','状态']}>{i.collection.installments.map((r,n)=><tr key={n}><td>{r.time.replace('T',' ')}</td><td>{i.currency} {r.amount}</td><td>{r.received?'已收':'待收款'}</td></tr>)}</Grid>
+      <p>核实到账后请在合同收款中登记，已入账款项请勿重复登记。</p>
+    </section>}
+    {i.template && <SignedTerms template={i.template}/>}
+  </Panel>}</QueryState></>;
 }
 function ReceiptForm({contractId,balance,reload}:{contractId:string;balance?:Schema['B4ReceiptList'];reload:()=>Promise<boolean>}) {
   const {api,session}=useWorkspace(); const refresh=useRefresh(); const [evidence,setEvidence]=useState<Schema['FileView']|null>(null);

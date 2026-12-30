@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -293,7 +292,7 @@ func TestB0SystemEntry(t *testing.T) {
 	if !correct {
 		t.Fatal("direct entry created fake business facts, wrong times or unaudited changes")
 	}
-	t.Run("teacher_form_minute_pricing_and_claim_lock", func(t *testing.T) {
+	t.Run("teacher_manual_hours_and_claim_lock", func(t *testing.T) {
 		_, e := db.Exec(ctx, `INSERT INTO fin_payees(department_id,user_id,kind,approval_ref) VALUES($1,$2,'teacher','isolated receipt authorization')`, second.dept, second.UserID)
 		must(t, e)
 		_, e = db.Exec(ctx, `INSERT INTO fin_policies(department_id,kind,category,track,version,approval_ref,valid_from,valid_until,currency,rate,minutes_per_unit,digits,rounding,allow_partial,allow_cross_month)
@@ -302,18 +301,32 @@ func TestB0SystemEntry(t *testing.T) {
 		var taskID string
 		must(t, db.QueryRow(ctx, `SELECT id FROM edu_services WHERE lead_id=$1 AND teacher_binding_id=$2`, two.Plans[0].ID, second.grant).Scan(&taskID))
 		path := "/teaching/tasks/" + taskID
-		quotePath := path + "/lesson-quote?occurredOn=2026-11-04&category=" + url.QueryEscape("论文") + "&minutes="
+		quotePath := path + "/lesson-quote?occurredOn=2026-11-04&category=" + url.QueryEscape("论文") + "&actualHours=1.25&minutes="
 		firstTeacher.call(t, "GET", quotePath+"47", nil, nil, 404)
 		advisor.call(t, "GET", quotePath+"47", nil, nil, 403)
 		for _, n := range []string{"0", "-5", "47.5", "1441"} {
 			second.call(t, "GET", quotePath+n, nil, nil, 422)
 		}
-		for minutes, amount := range map[int]string{1: "3.33", 41: "136.67", 47: "156.67", 59: "196.67", 62: "206.67", 1440: "4800.00"} {
-			quote := decodeB1[finance.LessonQuote](t, second.call(t, "GET", quotePath+strconv.Itoa(minutes), nil, nil, 200))
-			b4Amount(t, quote.Amount, amount)
+		for _, minutes := range []string{"1", "41", "47", "59", "62", "1440"} {
+			quote := decodeB1[finance.LessonQuote](t, second.call(t, "GET", quotePath+minutes, nil, nil, 200))
+			b4Amount(t, quote.Amount, "250")
+			b4Amount(t, quote.Units, "1.25")
 			b4Amount(t, quote.Rate, "200")
 		}
-		input := fields{"occurredOn": "2026-11-04", "category": "论文", "content": "按实际分钟登记", "minutes": 47}
+		attendance := studyPhoto(t, second.browser, second.dept, "task_evidence", taskID)
+		input := fields{"occurredOn": "2026-11-04", "category": "论文", "content": "手填小时登记", "minutes": 47, "attendanceFileId": attendance}
+		second.call(t, "POST", path+"/lessons", input, nil, 422)
+		for _, hours := range []string{"0", "-1", "1.001", "24.01", "25", "NaN", "1e2"} {
+			input["actualHours"] = hours
+			second.call(t, "POST", path+"/lessons", input, nil, 422)
+		}
+		input["actualHours"] = "1.25"
+		delete(input, "attendanceFileId")
+		second.call(t, "POST", path+"/lessons", input, nil, 422)
+		input["attendanceFileId"] = attendance
+		input["proofPassword"] = "orphan"
+		second.call(t, "POST", path+"/lessons", input, nil, 422)
+		delete(input, "proofPassword")
 		for _, key := range []string{"units", "fee", "hourlyRate", "teacherId", "progressId"} {
 			input[key] = "100"
 			second.call(t, "POST", path+"/lessons", input, nil, 422)
@@ -331,7 +344,7 @@ func TestB0SystemEntry(t *testing.T) {
 		v := decodeB1[teaching.Task](t, second.call(t, "GET", path, nil, nil, 200))
 		var found bool
 		for _, record := range v.Lessons {
-			if record.ID == stored.ID && record.Quote != nil && record.Quote.Amount == "156.67" && record.StartedAt == "" && record.Minutes == 47 && !record.AdminEntered && record.ProofURL == "" && record.ProofFileID == "" && record.AttendanceFileID == "" {
+			if record.ID == stored.ID && record.Quote != nil && record.Quote.Amount == "250.00" && record.Quote.ManualHours && record.Units == "1.25" && record.StartedAt == "" && record.Minutes == 47 && !record.AdminEntered && record.ProofURL == "" && record.ProofFileID == "" && record.AttendanceFileID == attendance {
 				found = true
 			}
 		}
@@ -339,7 +352,7 @@ func TestB0SystemEntry(t *testing.T) {
 			t.Fatal("saved date-only lesson did not preserve the authorized quote")
 		}
 		claim := decodeB1[finance.Claim](t, second.call(t, "POST", "/teaching/me/claims", finance.ClaimInput{SourceID: stored.ID, Kind: "lesson", Description: "核对课时", EvidenceID: b4File(t, second)}, nil, 201))
-		b4Amount(t, claim.Amount, "156.67")
+		b4Amount(t, claim.Amount, "250.00")
 		entry := fields{"department": "DESIGN", "studentId": two.ID, "planId": two.Plans[0].ID, "deliveryId": taskID, "teacherId": second.grant, "occurredOn": "2026-11-06", "minutes": 50, "category": "  配色专题  ", "content": "定制训练"}
 		write("lesson", entry, 204)
 		write("lesson", entry, 409)

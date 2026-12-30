@@ -275,3 +275,17 @@
   .teacher-list .teach-tasks td:nth-child(6) { grid-area: 1 / 2; }
   .teacher-list .teach-tasks td:nth-child(7) { grid-area: 4 / 2; }
 }
+
+.teacher-lesson-editor .teacher-recording-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.teacher-lesson-editor .teacher-recording-fields .biz-field,
+.teacher-lesson-editor .teacher-quote .biz-field,
+.teacher-lesson-editor .teacher-quote input { min-width: 0; width: 100%; }
+.teacher-lesson-editor .teacher-quote .biz-facts > div { align-content: start; }
+.teacher-lesson-editor .teacher-quote output { display: block; padding-block: 8px; }
+@media (max-width: 560px) {
+  .teacher-lesson-editor .teacher-recording-fields { grid-template-columns: minmax(0, 1fr); }
+}

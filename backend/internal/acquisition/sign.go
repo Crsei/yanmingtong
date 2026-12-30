@@ -77,6 +77,17 @@ func (s *Service) Sign(ctx context.Context, a core.Actor, id string, input SignI
 		if l.currency != input.Currency {
 			return SignResult{}, invalid("currency")
 		}
+		var configured bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM edu_major_heads WHERE department_id=$1) FROM departments WHERE id=$1 FOR SHARE`, a.DepartmentID).Scan(&configured); err != nil {
+			return SignResult{}, err
+		}
+		// Keep legacy clients working in unconfigured departments only. Once routing
+		// is enabled every sign command must carry a complete, validated handoff.
+		if configured || input.Plan != nil || input.Collection != nil || input.Template != nil {
+			if err = s.prepareHandoff(ctx, tx, a, id, input); err != nil {
+				return SignResult{}, err
+			}
+		}
 		// Draft assignments may have outlived their grants. Recheck only for
 		// a new signing, never when returning a previously committed result.
 		var teacher, advisor string
@@ -96,7 +107,7 @@ func (s *Service) Sign(ctx context.Context, a core.Actor, id string, input SignI
 		}
 
 		if input.StudentChoice == "new" {
-			err = tx.QueryRow(ctx, `INSERT INTO acq_students(department_id,sales_id,customer_name,nickname) VALUES ($1,$2,$3,$4) RETURNING id::text`, a.DepartmentID, a.UserID, l.name, l.nickname).Scan(&result.StudentID)
+			err = tx.QueryRow(ctx, `INSERT INTO acq_students(department_id,sales_id,customer_name,nickname,student_number) SELECT $1,$2,$3,$4,'YMT-'||customer_number FROM acq_leads WHERE id=$5 RETURNING id::text`, a.DepartmentID, a.UserID, l.name, l.nickname, id).Scan(&result.StudentID)
 		} else {
 			// Names are candidate hints, not identity or authority. A sales user
 			// explicitly confirms a stable ID and records why it is the right one.
@@ -108,6 +119,15 @@ func (s *Service) Sign(ctx context.Context, a core.Actor, id string, input SignI
 		}
 		if err != nil {
 			return SignResult{}, err
+		}
+		if input.Plan != nil && input.StudentChoice == "existing" {
+			var mismatch bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM edu_plans WHERE student_id=$1 AND major_id IS DISTINCT FROM $2::uuid)`, result.StudentID, input.Plan.ServiceProfile.MajorID).Scan(&mismatch); err != nil {
+				return SignResult{}, err
+			}
+			if mismatch {
+				return SignResult{}, conflict("student_major_conflict", "该学生有其他专业的服务，请先核对学生身份与专业")
+			}
 		}
 		result.Version = l.version + 1
 		err = tx.QueryRow(ctx, `INSERT INTO acq_contracts(lead_id,department_id,sales_id,student_id,student_choice,match_reason,original_file_id,amount,currency,signed_on,signed_version,binding_id,idempotency_key,request_digest)
@@ -124,6 +144,16 @@ func (s *Service) Sign(ctx context.Context, a core.Actor, id string, input SignI
 		if err != nil {
 			return SignResult{}, err
 		}
+		if input.Template != nil {
+			if err = saveTemplateSnapshot(ctx, tx, id, input.Template); err != nil {
+				return SignResult{}, err
+			}
+		}
+		if input.Collection != nil {
+			if err = writeCollection(ctx, tx, a.DepartmentID, id, input.Amount, *input.Collection, true); err != nil {
+				return SignResult{}, err
+			}
+		}
 		origin, bloggerID := "sales", ""
 		if l.referralID != "" {
 			err := tx.QueryRow(ctx, `SELECT blogger_id::text FROM acq_referrals WHERE id=$1 AND department_id=$2`, l.referralID, a.DepartmentID).Scan(&bloggerID)
@@ -136,7 +166,7 @@ func (s *Service) Sign(ctx context.Context, a core.Actor, id string, input SignI
 		if err != nil {
 			return SignResult{}, err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE acq_leads SET status='已签单',version=$2 WHERE id=$1`, id, result.Version); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE acq_leads SET status='已签单',version=$2,updated_at=now(),updated_by=$3 WHERE id=$1`, id, result.Version, a.UserID); err != nil {
 			return SignResult{}, err
 		}
 		if err := recordLeadFollow(ctx, tx, a, id, "已签单", "合同已签署", result.Version); err != nil {
@@ -184,4 +214,51 @@ func validateSigning(input SignInput) error {
 		return invalid("signedOn")
 	}
 	return nil
+}
+
+func (s *Service) prepareHandoff(ctx context.Context, tx pgx.Tx, a core.Actor, id string, in SignInput) error {
+	if in.Plan == nil || in.Collection == nil || in.Plan.ExpectedVersion != in.ExpectedVersion || (in.Template == nil && len(in.Plan.DeliveryItems) == 0) {
+		return invalid("plan")
+	}
+	p := in.Plan.ServiceProfile
+	if !validID(p.MajorID) || p.AdvisorID != "" || !textOK(p.ClassType, 128) {
+		return invalid("serviceProfile")
+	}
+	var track, open string
+	err := tx.QueryRow(ctx, `SELECT h.track,coalesce((SELECT open_statuses[1] FROM edu_current_policy WHERE department_id=$1),'待交付')
+  FROM edu_major_heads h JOIN edu_active_bindings b ON b.id=h.binding_id JOIN users u ON u.id=b.user_id
+  WHERE h.department_id=$1 AND h.major_id=$2 AND edu_major_access(b.id,$1,$2) FOR SHARE OF h,b,u`, a.DepartmentID, p.MajorID).Scan(&track, &open)
+	if err == pgx.ErrNoRows {
+		return conflict("academic_head_missing", "请先在部门与专业中设置有效的教务负责人")
+	}
+	if err != nil {
+		return err
+	}
+	if p.MajorName != "" && p.MajorName != track {
+		return invalid("majorName")
+	}
+	plan := *in.Plan
+	plan.DeliveryItems = append([]Delivery(nil), in.Plan.DeliveryItems...)
+	if in.Template != nil {
+		plan.DeliveryItems, err = templatePlan(ctx, tx, a.DepartmentID, track, in)
+		if err != nil {
+			return err
+		}
+	}
+	for i, d := range plan.DeliveryItems {
+		if !textOK(d.Category, 40) || !validDate(d.Deadline) {
+			return invalid("deliveryItems")
+		}
+		if d.Target == "" {
+			plan.DeliveryItems[i].Target = d.Category
+		}
+		plan.DeliveryItems[i].Status = open
+	}
+	if in.OriginalFileID == in.Collection.EvidenceID {
+		return invalid("evidenceId")
+	}
+	if err = s.files.RequireSalesReceipt(ctx, tx, a, id, in.Collection.EvidenceID); err != nil {
+		return err
+	}
+	return writePlan(ctx, tx, a, id, plan)
 }

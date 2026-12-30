@@ -5,7 +5,7 @@ import { dataOrThrow } from '../../lib/api';
 import { useWorkspace } from '../../lib/workspace';
 import { Empty, Failure, Loading } from '../../ui/Feedback';
 import { Metrics } from '../../ui/Design';
-import { CreateSalesLead } from './CreateSalesLead';
+import { CustomerEditor } from './CreateSalesLead';
 import { SalesArea } from './SalesArea';
 import { LeadBadge, money, statusTone, units } from './Presentation';
 import { SalesTerms, leadStatuses, salesKeys, useSalesTerms, type Lead, type SalesSearch } from './model';
@@ -110,12 +110,12 @@ function CustomerResults({ items, search, board = false, order = '' }: { items: 
     </div>
     <div className="table-scroll" role="region" aria-label="客户明细" tabIndex={0}>
     <table className="sales-table"><caption className="sr-only">当前页的销售客户，窄屏可横向滚动</caption>
-      <thead><tr>{['选择 / 客户', '登记日期', '客户来源', '网名', '来源', '项目', '院校 / 专业', '金额', '是否签单', '签单状态', '操作'].map(heading => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>
+      <thead><tr>{['选择 / 客户', '登记日期', '销售负责人', '网名', '来源', '项目', '院校 / 专业', '金额', '是否签单', '签单状态', '操作'].map(heading => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>
       <tbody>{ordered.map(lead => <tr key={lead.id} data-selected={selection.includes(lead.id)}>
         <th scope="row"><div className="sales-customer-cell"><input type="checkbox" aria-label={`选择客户 ${lead.customerName}`} checked={selection.includes(lead.id)}
           onChange={e => { if (!e.target.checked && selected.length === 1) showSelected(false); select(e.target.checked ? [...selection, lead.id] : selection.filter(id => id !== lead.id)); }}/>{customer(lead)}</div></th>
         <td><time dateTime={lead.date}>{lead.date}</time></td>
-        <td>{lead.businessDepartment ? `导入合同 · ${lead.businessDepartment}` : lead.origin === 'blogger' ? '博主转介' : lead.salesId === session.userId ? `${session.displayName} · 销售` : '销售自建'}</td>
+        <td>{lead.businessDepartment ? `导入合同 · ${lead.businessDepartment}` : lead.responsibleName || (lead.origin === 'blogger' ? '博主转介' : lead.salesId === session.userId ? `${session.displayName} · 销售` : '销售自建')}</td>
         <td>{lead.nickname || '—'}</td><td>{lead.source || '—'}</td><td>{lead.project}</td><td>{lead.schoolMajor || '—'}</td>
         <td>{lead.signed ? (lead.contractAmount ? money(lead.contractAmount, lead.currency) : '未登记')
           : lead.quotedAmount ? <span title="报价金额">{lead.quotedAmount} {lead.currency}</span> : '—'}</td>
@@ -148,6 +148,7 @@ function CustomerList({ search, home }: { search: SalesSearch; home?: boolean })
   const { term, setTerm, lastLeadLink } = useSalesTerms();
   const [localSearch, setLocalSearch] = useState(search);
   const scope = home ? localSearch : search;
+  const [creating,setCreating]=useState(false);
   const [board, setBoard] = useState(false);
   const [order, setOrder] = useState('');
   const returningTo = useRef(lastLeadLink.current?.id);
@@ -182,15 +183,15 @@ function CustomerList({ search, home }: { search: SalesSearch; home?: boolean })
       : <Link to="/sales/leads" search={target}>{label}</Link>;
   }
   const rows = query.isSuccess ? query.data.items : undefined;
+  if (creating) return <CustomerEditor close={()=>setCreating(false)} reviewList={name=>apply({},name)}/>;
   return <div className="biz-page sales-page">
-    <Heading><CreateSalesLead search={scope} onCreated={id => navigate({ to: '/sales/leads/$leadId', params: { leadId: id }, search: scope })}
-      reviewList={name => apply({}, name)}/></Heading>
+    <Heading><button type="button" className="button sales-primary" aria-label="新增客户" onClick={()=>setCreating(true)}>＋ 新建客户</button></Heading>
     {rows && <CustomerMetrics items={rows}/>}
     <section className="panel sales-panel" aria-label="我的客户">
       <CustomerSwitches items={rows ?? []} search={scope} board={board} setBoard={setBoard} apply={apply}/>
       <form className="sales-toolbar" aria-label="筛选客户" onSubmit={event => { event.preventDefault(); void apply({ status, origin }, draft.trim()); }}>
         <label className="sales-field sales-search"><span className="sr-only">客户姓名或网名</span><input autoComplete="off" type="search" value={draft} maxLength={128}
-          onChange={e => setDraft(e.target.value)} placeholder="客户 / 网名 / 合同编号" /></label>
+          onChange={e => setDraft(e.target.value)} placeholder="客户 / 网名 / 手机 / 编号" /></label>
         <label className="sales-field"><span className="sr-only">获客来源</span><select value={origin ?? ''} onChange={e => {
           const next = e.target.value;
           void apply({ status, origin: next === 'blogger' || next === 'sales' ? next : undefined });

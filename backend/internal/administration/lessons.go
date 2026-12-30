@@ -46,6 +46,9 @@ func saveLesson(ctx context.Context, tx pgx.Tx, in lessonInput, reason, original
 	if err != nil {
 		return err
 	}
+	if in.ActualHours != "" || in.ProofPassword != "" {
+		return rejected("教师本人登记字段不能由管理员代填。")
+	}
 	if in.Remark != "" {
 		return rejected("教师本人备注不能由管理员代填。")
 	}

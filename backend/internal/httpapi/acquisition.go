@@ -193,3 +193,25 @@ func (s *server) ListFinanceFees(ctx context.Context, req ListFinanceFeesRequest
 	}
 	return ListFinanceFees200JSONResponse(v), nil
 }
+
+func (s *server) GetSalesChoices(ctx context.Context, req GetSalesChoicesRequestObject) (GetSalesChoicesResponseObject, error) {
+	v, err := s.acquisition.Choices(ctx, state(ctx).session.Actor)
+	if err != nil {
+		return nil, err
+	}
+	return GetSalesChoices200JSONResponse(v), nil
+}
+func (s *server) UpdateSalesLead(ctx context.Context, req UpdateSalesLeadRequestObject) (UpdateSalesLeadResponseObject, error) {
+	v, err := s.acquisition.UpdateLead(ctx, state(ctx).session.Actor, req.Id, *req.Body)
+	if err != nil {
+		return nil, err
+	}
+	return UpdateSalesLead200JSONResponse(v), nil
+}
+func (s *server) SaveSalesCollection(ctx context.Context, req SaveSalesCollectionRequestObject) (SaveSalesCollectionResponseObject, error) {
+	v, err := s.acquisition.SaveCollection(ctx, state(ctx).session.Actor, req.Id, *req.Body)
+	if err != nil {
+		return nil, err
+	}
+	return SaveSalesCollection200JSONResponse(v), nil
+}

@@ -121,6 +121,8 @@ type Lesson struct {
 	StartedAt        string       `json:"startedAt,omitempty"`
 	EndedAt          string       `json:"endedAt,omitempty"`
 	Minutes          int          `json:"minutes"`
+	ManualHours      bool         `json:"manualHours,omitempty"`
+	HasProofPassword bool         `json:"hasProofPassword,omitempty"`
 	RecordedUnits    string       `json:"recordedUnits"`
 	ProgressID       string       `json:"progressId"`
 	Progress         int          `json:"progress"`

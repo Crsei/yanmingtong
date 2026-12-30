@@ -35,7 +35,7 @@ func GetOverview(ctx context.Context, s *domain.Store, a core.Actor) (Overview, 
     'delivery',`+deliveryJSON+`,'studentName',s.customer_name,'teacherName',teacher.display_name,'advisorName',advisor.display_name,
     'latestLesson',l.ended_at,'latestLessonOn',l.occurred_on,'latestFollowUp',w.occurred_on,'contactResult',w.contact_result,'feedback',w.feedback,
     'alert',edu_classify_deadline(d.deadline,d.status,c,statement_timestamp()))) ORDER BY s.id,d.id),'[]'::jsonb)
- FROM edu_delivery_scope d JOIN acq_students s ON s.id=d.student_id
+ FROM edu_delivery_scope d JOIN edu_visible_students s ON s.id=d.student_id
  LEFT JOIN users teacher ON $2='academic' AND teacher.id=d.teacher_id
  LEFT JOIN users advisor ON $2='academic' AND advisor.id=d.advisor_id
  LEFT JOIN LATERAL(SELECT occurred_on,ended_at FROM edu_recorded_lessons
@@ -55,10 +55,10 @@ func GetSupervision(ctx context.Context, s *domain.Store, a core.Actor) (Supervi
 		}
 		return domain.ScanJSON[Supervision](tx.QueryRow(ctx, `WITH clock AS (SELECT p,(statement_timestamp() AT TIME ZONE p.timezone)::date today FROM edu_policies p WHERE department_id=$1 AND version=$4),
  bounds AS(SELECT *,today-((extract(isodow FROM today)::int-(p).week_start_iso+7)%7) first FROM clock),
- roster AS MATERIALIZED(SELECT s.id,s.customer_name,jsonb_build_object('studentId',s.id,'name',s.customer_name) ref FROM acq_students s WHERE department_id=$1 AND ($2='academic' OR edu_can_advise($3,s.id,false))),
- metrics AS(SELECT r.*,((b.p).denominator='all' OR EXISTS(SELECT 1 FROM edu_plans ep WHERE ep.student_id=r.id AND ep.service_status=ANY((b.p).due_service_statuses))) due,
+ roster AS MATERIALIZED(SELECT s.id,s.customer_name,jsonb_build_object('studentId',s.id,'name',s.customer_name) ref FROM edu_visible_students s WHERE department_id=$1 AND ($2='academic' OR edu_can_advise($3,s.id,false))),
+ metrics AS(SELECT r.*,((b.p).denominator='all' OR EXISTS(SELECT 1 FROM edu_visible_plans ep WHERE ep.student_id=r.id AND ep.service_status=ANY((b.p).due_service_statuses))) due,
  EXISTS(SELECT 1 FROM edu_weekly_facts f WHERE f.student_id=r.id AND f.occurred_on BETWEEN b.first AND b.today) followed,
- (SELECT jsonb_agg(jsonb_build_object('kind','overdue','deliveryId',d.id,'deliveryVersion',d.version,'deadline',d.deadline) ORDER BY d.id) FROM edu_services d JOIN edu_plans ep USING(lead_id) WHERE ep.student_id=r.id AND edu_classify_deadline(d.deadline,d.status,b.p,statement_timestamp())='overdue') overdue,
+ (SELECT jsonb_agg(jsonb_build_object('kind','overdue','deliveryId',d.id,'deliveryVersion',d.version,'deadline',d.deadline) ORDER BY d.id) FROM edu_services d JOIN edu_visible_plans ep USING(lead_id) WHERE ep.student_id=r.id AND edu_classify_deadline(d.deadline,d.status,b.p,statement_timestamp())='overdue') overdue,
  (SELECT CASE WHEN f.risk_level<>'none' THEN jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('kind','follow_up','followUpId',f.id,'riskLevel',f.risk_level,'detail',nullif(f.risk,'')))) END FROM edu_weekly_facts f WHERE f.student_id=r.id AND f.occurred_on<=b.today ORDER BY f.occurred_on DESC,f.created_at DESC,f.id DESC LIMIT 1) follow_risk FROM roster r CROSS JOIN bounds b),
  agg AS(SELECT count(*) students,count(*) FILTER(WHERE due) due_count,count(*) FILTER(WHERE due AND followed) done,
  coalesce(jsonb_agg(ref ORDER BY id) FILTER(WHERE due),'[]') due_list,coalesce(jsonb_agg(ref ORDER BY id) FILTER(WHERE due AND followed),'[]') done_list,

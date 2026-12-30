@@ -13,6 +13,7 @@ import (
 const (
 	materialPurpose       = "department_material"
 	originalPurpose       = "contract_original"
+	receiptPurpose        = "sales_receipt"
 	lessonEvidencePurpose = "lesson_evidence"
 )
 
@@ -26,7 +27,7 @@ func getTarget(ctx context.Context, tx pgx.Tx, a core.Actor, fileID uuid.UUID) (
 		FROM private_files WHERE id=$1 AND (
 			(purpose<>'lesson_evidence' AND requested_department_id=$2
 			 AND (purpose='announcement' OR ($3::text<>'editor' AND (purpose='promotion_image')=($3::text='blogger')))
-			 AND (purpose<>'contract_original' OR $3::text IN ('sales','finance')))
+			 AND (purpose NOT IN ('contract_original','sales_receipt') OR $3::text IN ('sales','finance')))
 			OR (purpose='finance_evidence' AND $3::text IN ('director','teacher','finance') AND EXISTS (
 				SELECT FROM fin_non_hourly_records n WHERE $1 IN (n.proof_file_id,n.attendance_file_id)
 				AND (n.department_id=$2 OR $3::text='director')))
@@ -93,7 +94,7 @@ func lockSalesLead(ctx context.Context, tx pgx.Tx, a core.Actor, leadID string) 
 	}
 	var signed bool
 	err := tx.QueryRow(ctx, `SELECT status='已签单' FROM acq_leads
-		WHERE id=$1 AND department_id=$2 AND sales_id=$3
+		WHERE id=$1 AND department_id=$2 AND (sales_id=$3 OR responsible_id=$3)
 		AND NOT EXISTS(SELECT FROM acq_contracts c JOIN acq_contract_imports i ON i.contract_id=c.id
 		 WHERE c.lead_id=$1 AND c.binding_id<>$4) FOR SHARE`, leadID, a.DepartmentID, a.UserID, a.BindingID).Scan(&signed)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -109,6 +110,12 @@ func leadSigned() error {
 // RequireContractOriginal authorizes the specific verified attachment inside
 // the signing transaction. Neither an upload URL nor a file ID proves access.
 func (s *Service) RequireContractOriginal(ctx context.Context, tx pgx.Tx, a core.Actor, leadID, fileID string) error {
+	return s.requireSalesFile(ctx, tx, a, leadID, fileID, originalPurpose)
+}
+func (s *Service) RequireSalesReceipt(ctx context.Context, tx pgx.Tx, a core.Actor, leadID, fileID string) error {
+	return s.requireSalesFile(ctx, tx, a, leadID, fileID, receiptPurpose)
+}
+func (s *Service) requireSalesFile(ctx context.Context, tx pgx.Tx, a core.Actor, leadID, fileID, purpose string) error {
 	if err := requireSales(a); err != nil {
 		return err
 	}
@@ -126,9 +133,9 @@ func (s *Service) RequireContractOriginal(ctx context.Context, tx pgx.Tx, a core
 	var ready bool
 	err = tx.QueryRow(ctx, `SELECT f.verified_department_id IS NOT NULL
 		FROM acq_leads l JOIN private_files f ON f.lead_id=l.id AND f.requested_department_id=l.department_id
-		JOIN file_upload_keys k ON k.id=f.id AND k.user_id=l.sales_id
-		WHERE l.id=$1 AND l.department_id=$2 AND l.sales_id=$3 AND f.id=$4 AND f.purpose='contract_original'
-		FOR SHARE OF l,f`, lead, a.DepartmentID, a.UserID, file).Scan(&ready)
+		JOIN file_upload_keys k ON k.id=f.id AND k.user_id=$3
+  WHERE l.id=$1 AND l.department_id=$2 AND (l.sales_id=$3 OR l.responsible_id=$3) AND f.id=$4 AND f.purpose=$5
+		FOR SHARE OF l,f`, lead, a.DepartmentID, a.UserID, file, purpose).Scan(&ready)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return notFound()
 	}

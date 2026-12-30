@@ -34,7 +34,7 @@ export function TeacherField({ value, change, kind, required = false }: { value:
 }
 export function DeliveryFacts({ d }: { d: Delivery }) {
   return <>
-    <Facts pairs={[['服务类别', kinds[d.kind]], ['版本', d.version], ['交付 DDL', d.deadline || '未设 DDL'], ['交付内容', d.content], ['交付目标', d.target], ['备注', d.notes]]} />
+    <Facts pairs={[['服务类别', d.category || kinds[d.kind]], ['版本', d.version], ['交付 DDL', d.deadline || '未设 DDL'], ['交付内容', d.content], ['交付目标', d.target], ['备注', d.notes]]} />
     <h3 className="academic-group">服务人员与进度</h3>
     <Facts pairs={[['教师绑定编号', d.teacherBindingId ?? '无有效指派'], ['负责学管用户编号', d.advisorId], ['交付状态', <><span className="badge" data-tone={d.completed ? 'green' : 'blue'}>{d.status || '未填状态'}</span> · {d.completed ? '已完成' : '未完成'}</>]]} />
   </>;
@@ -51,7 +51,7 @@ export function ServiceEditor({ studentId, leadId, delivery, close, adjust = fal
   const patch: S['B2DeliveryPatch'] = { expectedVersion: version.base };
   if (kind !== original?.kind) patch.kind = kind; if (content !== original?.content) patch.content = content.trim(); if (target !== original?.target) patch.target = target.trim(); if (status !== original?.status) patch.status = status.trim(); if (notes !== original?.notes) patch.notes = notes;
   if (date !== (original?.deadline ?? '')) { if (date) patch.deadline = date; else patch.clearDeadline = true; }
-  const save = useSave(async () => delivery ? dataOrThrow(await api.PATCH('/academic/deliveries/{id}', { params: ids(delivery.id), body: patch })) : dataOrThrow(await api.POST('/academic/students/{id}/services', { params: ids(studentId), body: { leadId, kind, content: content.trim(), target: target.trim(), status: status.trim(), deadline: date || undefined, notes, teacherBindingId: kind !== 'other' && teacher ? teacher : undefined } })));
+  const save = useSave(async () => delivery ? dataOrThrow(await api.PATCH('/academic/deliveries/{id}', { params: ids(delivery.id), body: patch })) : dataOrThrow(await api.POST('/academic/students/{id}/services', { params: ids(studentId), body: { leadId, kind, content: content.trim(), target: target.trim(), status: status.trim(), deadline: date || undefined, notes, teacherBindingId: teacher || undefined } })));
   if (save.data) return <AcademicDialog title={delivery ? '交付已更新' : '交付已创建'} pending={false} close={close}>
     <p role="status"><DeliveryLink id={save.data.id}>{save.data.content}</DeliveryLink> · DDL {save.data.deadline || '未设置'} · 版本 {save.data.version}</p>
     <div className="biz-actions"><button className="biz-primary" onClick={close}>完成</button></div>
@@ -74,7 +74,7 @@ export function ServiceEditor({ studentId, leadId, delivery, close, adjust = fal
         <h3 className="academic-group">交付物{studentName && ` · ${studentName}`}</h3>
         <div className="academic-chips" role="group" aria-label="服务类别">{Object.entries(kinds).map(([k,label]) =>
           <button type="button" key={k} aria-pressed={kind === k} onClick={() => { if (kind !== k) { setKind(k as Delivery['kind']); setTeacher(''); } }}>{label}</button>)}</div>
-        {kind === 'other' && <p className="biz-note">在交付内容中填写具体服务名称。其他类服务不指派教师。</p>}
+        {kind === 'other' && <p className="biz-note">在交付内容中填写具体服务名称。按其他类授课资格派师。</p>}
       </>}
       <div className="academic-service-fields">
         {!adjust && <>
@@ -93,7 +93,7 @@ export function ServiceEditor({ studentId, leadId, delivery, close, adjust = fal
         <Field label="交付 DDL"><input type="date" value={date} onChange={e => setDate(e.target.value)} /></Field>
         <div className="academic-span"><Field label="备注"><textarea rows={4} placeholder="可记录调整原因及后续安排" maxLength={4096} value={notes} onChange={e => setNotes(e.target.value)} /></Field></div>
       </div>
-      {!delivery && kind !== 'other' && <TeacherField value={teacher} change={setTeacher} kind={kind} />}
+      {!delivery && <TeacherField value={teacher} change={setTeacher} kind={kind} />}
     <QueryState query={options}>{({policy: p}) => !p ? <Notice tone="warning">本部门尚未发布履约规则。请联系管理员发布后再保存交付。</Notice>
       : status && !approved ? <Notice tone="warning">{adjust ? '当前状态已不适用，请先在「修改交付」中更新状态。' : '原状态不在本部门当前规则内，请重新选择。'}</Notice>
       : <p className="biz-note">{p.completed.includes(status) ? '完成后不再自动提醒。' : `进行中的交付提前 ${p.nearDays} 天提醒，${p.overdueOnDeadline ? '截止当日' : '截止次日'}起计为逾期。`}
@@ -106,21 +106,26 @@ export function ServiceEditor({ studentId, leadId, delivery, close, adjust = fal
 }
 function Assign({ d, close }: { d: Delivery; close: () => void }) {
   const { api } = useWorkspace(); const [teacher,setTeacher] = useState(''); const [revoke,setRevoke] = useState(false); const version = useBaseVersion(d.version);
+  const options=useQuery({queryKey:[...useKey(),'eligible-teachers',d.id,d.version],retry:false,queryFn:async({signal})=>dataOrThrow(await api.POST('/academic/deliveries/bulk-assignment-options',{body:{items:[{id:d.id,expectedVersion:d.version}]},signal}))});
+  const candidates=options.data?.items??[];
+  const name=(binding?:string)=>candidates.find(item=>item.teacherBindingId===binding)?.name||binding;
   const save = useSave(async () => dataOrThrow(await api.PUT('/academic/deliveries/{id}/assignments', { params: ids(d.id), body: { expectedVersion: version.base, teacherBindingId: revoke ? undefined : teacher } })));
   if (save.data) return <AcademicDialog title="教师分配" pending={false} close={close}>
-    <p role="status">{save.data.teacherBindingId ? `已指派：${save.data.teacherBindingId}` : '已撤销指派'} · 版本 {save.data.version}</p>
+    <p role="status">{save.data.teacherBindingId ? `已指派：${name(save.data.teacherBindingId)}` : '已撤销指派'} · 版本 {save.data.version}</p>
     <div className="biz-actions"><button className="biz-primary" onClick={close}>完成</button></div>
   </AcademicDialog>;
   return <AcademicDialog title="教师分配" close={close} pending={save.isPending} wide>
-    <Notice tone="info">{kinds[d.kind]} · {d.content} · 当前有效绑定：{d.teacherBindingId ?? '无'}</Notice>
+    <Notice tone="info">{d.category || kinds[d.kind]} · {d.content} · 当前教师：{name(d.teacherBindingId) ?? '无'}</Notice>
     {version.stale && <DeliveryFacts d={d} />}
     <form onSubmit={save.submit}>
       {(d.teacherBindingId || revoke) && <label><input type="checkbox" checked={revoke} onChange={e => setRevoke(e.target.checked)} /> 撤销现有指派</label>}
-      {!revoke && (d.kind === 'other' ? <Notice tone="warning">请先在“修改交付”中确定服务类别，再分配老师。</Notice>
-        : <TeacherField value={teacher} change={setTeacher} kind={d.kind} required />)}
+      {!revoke && <QueryState query={options}>{page=>page.items.length ? <Field label="授课教师">
+        <select aria-label="授课教师" required value={teacher} onChange={e=>setTeacher(e.target.value)}><option value="">请选择授课教师</option>
+        {page.items.map(t=><option key={t.teacherBindingId} value={t.teacherBindingId}>{t.name} · {t.teacherBindingId.slice(0,8)}</option>)}</select>
+      </Field> : <Notice tone="warning">本专业暂无具备该类目资格的在岗教师，请先在员工与权限中设置授课资格。</Notice>}</QueryState>}
       {version.guard}{save.notice}<div className="biz-actions">
         <button type="button" className="button outline" disabled={save.isPending} onClick={close}>取消</button>
-        <button className="biz-primary" disabled={save.blocked || version.stale || (revoke ? !d.teacherBindingId : !teacher || d.kind === 'other' || teacher === d.teacherBindingId)}>{revoke ? '撤销指派' : '指派老师'}</button>
+        <button className="biz-primary" disabled={save.blocked || version.stale || (revoke ? !d.teacherBindingId : !candidates.some(t=>t.teacherBindingId===teacher) || teacher === d.teacherBindingId)}>{revoke ? '撤销指派' : '指派老师'}</button>
       </div>
     </form>
   </AcademicDialog>;

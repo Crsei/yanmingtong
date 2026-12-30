@@ -44,7 +44,7 @@ func WorkCounts(ctx context.Context, tx pgx.Tx, a core.Actor) (Counts, error) {
 	case "academic":
 		c.Label = "待分配交付"
 		query = workSelect + `(SELECT (SELECT count(*) FROM edu_delivery_scope d WHERE d.department_id=p.department_id
- AND d.teacher_binding_id IS NULL AND NOT d.completed) FROM edu_current_policy p WHERE p.department_id=$3)`
+ AND edu_major_access($2,d.department_id,d.major_id) AND d.teacher_binding_id IS NULL AND NOT d.completed) FROM edu_current_policy p WHERE p.department_id=$3)`
 	case "advisor":
 		c.Label = "本周待回访"
 		// Supervision's denominator and business week, but not the read-only same-major roster.

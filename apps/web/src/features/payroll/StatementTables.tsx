@@ -29,7 +29,7 @@ function TeacherRows({rows,lesson}:{rows:Claim[];lesson?:boolean}) {
   return <Grid heads={lesson?['关联学生 / 交付','申报课时','课时单价','金额','财务审批情况','操作']:['项目 / 交付内容','学生','结算方式','金额','财务审批情况','操作']}>
     {rows.map(c=><tr key={c.id}>
       <th scope="row" className="money-copy">{lesson?`${studentLabel(c)} · ${claimCategory(c)}`:c.description}<small className="money-note">{c.occurredOn} · 第 {c.revision} 版</small></th>
-      <td>{lesson?<>{unitsText(c.units)} 课时{c.lesson && <small className="money-note">{c.lesson.minutes} 分钟</small>}</>:studentLabel(c)}</td>
+      <td>{lesson?<>{unitsText(c.units)} {c.lesson?.manualHours ? '小时' : '课时'}{c.lesson && <small className="money-note">{c.lesson.minutes} 分钟</small>}</>:studentLabel(c)}</td>
       <td>{lesson?amountText(c.currency,c.unitRate):kindName(c.kind)}</td>
       <td>{amountText(c.currency,c.amount)}{c.direction==='in' && '（退回）'}{c.allocations.length>0 && <small className="money-note">已付 {c.paid} / 未付 {c.unpaid}</small>}</td>
       <td><Status state={c.state}>{c.state==='rejected' && lesson?'未通过 · 调整课时':approved(c)?'已核验':stateName(c.state)}</Status>{c.settlementId && <small className="money-note">{stateName(c.state)}</small>}</td>
@@ -147,7 +147,7 @@ export function ReviewRows({rows,items,lessonsOnly}:{rows:Claim[];items:Claim[];
     <div className="panel-heading"><h2>{lessonsOnly?'统一授课报账记录':'部门申报队列'}</h2>
       <span className="biz-note">本页 {rows.length} 条记录{lessonsOnly && <LessonSummary rows={rows}/>}</span>
     </div>
-    {rows.length ? <Grid heads={lessonsOnly?['序号 / 日期','学生 / 老师','内容 / 类别','授课时间段','实际分钟','申报课时','单价','课时费','核验 / 结算','点击核验']:['发生日 / 版本','收款对象','内容 / 类别','方向','金额','核验 / 结算','操作']}>
+    {rows.length ? <Grid heads={lessonsOnly?['序号 / 日期','学生 / 老师','内容 / 类别','授课时间段','上课分钟','申报课时','单价','课时费','核验 / 结算','点击核验']:['发生日 / 版本','收款对象','内容 / 类别','方向','金额','核验 / 结算','操作']}>
       {rows.map((c,index)=>{
         const l = c.lesson;
         return <tr key={c.id} data-selected={c.id===selected}>
@@ -157,7 +157,7 @@ export function ReviewRows({rows,items,lessonsOnly}:{rows:Claim[];items:Claim[];
             {l && !l.hasProof && <small className="money-note">授课证明未提供</small>}
             {l && !l.hasAttendance && <small className="money-note">参会截图未提供</small>}
           </td>
-          {lessonsOnly ? <><td>{l ? <span title={l.startedAt && l.endedAt ? `${l.startedAt} — ${l.endedAt}` : undefined}>{timeSpan(l)}</span> : '—'}</td><td>{l?.minutes??'—'}</td><td>{unitsText(c.units)}</td><td>{c.unitRate}</td></> : <td>{directionName(c.direction)}</td>}
+          {lessonsOnly ? <><td>{l ? <span title={l.startedAt && l.endedAt ? `${l.startedAt} — ${l.endedAt}` : undefined}>{timeSpan(l)}</span> : '—'}</td><td>{l?.minutes??'—'}</td><td>{unitsText(c.units)}{l?.manualHours && ' 小时'}</td><td>{c.unitRate}{l?.manualHours && ' / 小时'}</td></> : <td>{directionName(c.direction)}</td>}
           <td>{amountText(c.currency,c.amount)}{lessonsOnly && c.direction==='in' && '（退回）'}</td>
           <td><Status state={c.state}>{stateName(c.state)}</Status>{approved(c) && <small className="money-note">{c.settlementId?'已核验 · 已归集':'待归集'}</small>}</td>
           <td>{lessonsOnly ? <button type="button" className="biz-primary" aria-haspopup="dialog" onClick={()=>select(c.id)}>详情确认</button> : <PageLink className={c.canReview?'money-link':undefined} to={claimPath(false,c.id)}>查看核验详情</PageLink>}</td>

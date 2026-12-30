@@ -55,8 +55,8 @@ type DispatchHistory struct {
 func ListMaterialRecipients(ctx context.Context, s *domain.Store, a core.Actor) (DispatchRoster, error) {
 	return domain.Run(ctx, s, a, academicOnly, func(tx pgx.Tx) (DispatchRoster, error) {
 		return domain.ScanJSON[DispatchRoster](tx.QueryRow(ctx, `WITH enrollment AS (
- SELECT DISTINCT s.id,s.customer_name,p.major_id FROM edu_plans p
- JOIN acq_students s ON s.id=p.student_id AND s.department_id=p.department_id WHERE p.department_id=$1
+ SELECT DISTINCT s.id,s.customer_name,p.major_id FROM edu_visible_plans p
+ JOIN edu_visible_students s ON s.id=p.student_id AND s.department_id=p.department_id WHERE p.department_id=$1
 ), roster AS (
  SELECT id,customer_name,coalesce(array_agg(major_id ORDER BY major_id) FILTER(WHERE major_id IS NOT NULL),'{}') majors
  FROM enrollment GROUP BY id,customer_name
@@ -73,8 +73,8 @@ SELECT jsonb_build_object('majors',coalesce((SELECT jsonb_agg(jsonb_build_object
 // whole union, including newly enrolled and unreachable students. A major with
 // no matching plans (including an out-of-scope ID) cannot be silently ignored.
 const recordDispatch = `WITH enrollment AS (
- SELECT s.id,s.customer_name,p.major_id FROM edu_plans p
- JOIN acq_students s ON s.id=p.student_id AND s.department_id=p.department_id
+ SELECT s.id,s.customer_name,p.major_id FROM edu_visible_plans p
+ JOIN edu_visible_students s ON s.id=p.student_id AND s.department_id=p.department_id
  WHERE p.department_id=$1 AND CASE WHEN cardinality($3::uuid[])>0 THEN p.major_id=ANY($3) ELSE s.id=ANY($4::uuid[]) END
  ORDER BY s.id,p.lead_id FOR SHARE OF p,s
 ), recipients AS (
@@ -165,6 +165,7 @@ func ListMaterialDispatches(ctx context.Context, s *domain.Store, a core.Actor, 
 		rows, err := tx.Query(ctx, `SELECT d.id::text,d.created_at,d.majors,d.students,d.materials,d.body,
  (SELECT count(DISTINCT student_id) FROM edu_student_messages WHERE dispatch_id=d.id)
  FROM edu_library_dispatches d WHERE d.department_id=$1 AND d.sender_binding_id=$2
+ AND NOT EXISTS (SELECT FROM jsonb_array_elements(d.students) x WHERE NOT EXISTS(SELECT FROM edu_visible_students s WHERE s.id=(x->>'id')::uuid))
  AND ($3::text='' OR (d.created_at,d.id)<(SELECT created_at,id FROM edu_library_dispatches
  WHERE department_id=$1 AND sender_binding_id=$2 AND id=nullif($3,'')::uuid))
  ORDER BY d.created_at DESC,d.id DESC LIMIT $4`, a.DepartmentID, a.BindingID, cursor, size+1)

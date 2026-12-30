@@ -39,14 +39,14 @@ type report struct {
 const students = `SELECT s.id::text,s.customer_name,coalesce(e.school,''),coalesce(e.grade,''),coalesce(e.major,''),
  coalesce(string_agg(DISTINCT nullif(p.class_type,''),'、' ORDER BY nullif(p.class_type,'')),''),
  coalesce(string_agg(DISTINCT nullif(p.cohort,''),'、' ORDER BY nullif(p.cohort,'')),'')
- FROM acq_students s LEFT JOIN stu_education e ON e.student_id=s.id
- LEFT JOIN edu_plans p ON p.student_id=s.id AND p.department_id=@dept AND (@role<>'advisor' OR p.advisor_binding_id=@binding)
+ FROM edu_visible_students s LEFT JOIN stu_education e ON e.student_id=s.id
+ LEFT JOIN edu_visible_plans p ON p.student_id=s.id AND p.department_id=@dept AND (@role<>'advisor' OR p.advisor_binding_id=@binding)
  AND (@role<>'sales' OR NOT EXISTS (SELECT FROM acq_contracts c JOIN acq_contract_imports i ON i.contract_id=c.id
    WHERE c.lead_id=p.lead_id AND c.binding_id<>@binding))
  WHERE s.department_id=@dept AND (@student::uuid IS NULL OR s.id=@student)
  AND (@role<>'sales' OR (s.sales_id=@actor AND (s.sales_binding_id IS NULL OR s.sales_binding_id=@binding)))
  AND (@role<>'advisor' OR edu_can_advise(@binding,s.id,true))
- GROUP BY s.id,e.school,e.grade,e.major ORDER BY s.customer_name,s.id`
+ GROUP BY s.id,s.customer_name,e.school,e.grade,e.major ORDER BY s.customer_name,s.id`
 
 const balanceColumns = `,b.contract_id::text,b.currency,b.receivable::text,b.received::text,
  b.outstanding::text,coalesce(to_char(b.due_on,'YYYY-MM-DD'),'')`

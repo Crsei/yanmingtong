@@ -1,3 +1,4 @@
+import { RecordingPassword } from '../../ui/RecordingPassword';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useWorkspace } from '../../lib/workspace';
@@ -39,6 +40,7 @@ export function LessonLedger({ planId }: { planId: string }) {
             {preview && (lesson.proofFileId || lesson.proofUrl) ? <span className="biz-note">预览中不可打开附件或录屏</span> : <>
               {lesson.proofFileId && <DownloadFile id={lesson.proofFileId}>下载授课凭证</DownloadFile>}
               {lesson.proofUrl && <ExternalLink url={lesson.proofUrl}>查看课程录屏</ExternalLink>}
+              {lesson.hasProofPassword && <RecordingPassword lessonId={lesson.id} />}
             </>}
             {!lesson.proofFileId && !lesson.proofUrl && <span className="biz-note">录屏或课程凭证未提供</span>}
           </div></td>

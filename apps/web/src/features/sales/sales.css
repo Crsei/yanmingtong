@@ -126,3 +126,30 @@
   .sales-create-layout > * { padding: 14px; }
   .sales-dialog input:not([type='radio']):not([type='checkbox']), .sales-dialog select, .sales-dialog textarea { font-size: 16px; }
 }
+
+.customer-edit-page #customer-editor > header, .customer-tags { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:22px; }
+.customer-edit-page #customer-editor > header { justify-content:space-between; padding:0 0 22px; border-bottom:1px solid var(--line); }
+.customer-edit-page #customer-editor h2 { font-size:17px; font-weight:650; }
+#customer-editor small, .customer-modified { color:var(--muted); font-size:12px; }
+#customer-editor fieldset { border:0; padding:0; margin:0; }
+#customer-editor .sales-field { font-weight:400; font-size:12px; gap:7px; }
+#customer-editor .sales-field :is(input,textarea,select) { width:100%; border-color:#d4def3; }
+#customer-editor input[readonly] { background:#eef3ff; color:#4668ad; }
+#customer-editor summary { color:var(--primary); font-size:12px; cursor:pointer; }
+#customer-editor details[open] > div { margin-top:15px; }
+#customer-editor footer { padding-top:18px; margin-top:22px; border-top:1px solid var(--line); justify-content:flex-end; }
+#customer-editor footer small { margin-right:auto; }
+.customer-edit-page .sales-stage-guide li { position:relative; padding:0; }
+.customer-edit-page .sales-stage-guide button { width:100%; text-align:left; padding:7px 10px; border-radius:5px; }
+.customer-edit-page .sales-stage-guide button:hover { background:#edf3ff; color:var(--primary); }
+.customer-edit-page .sales-stage-guide li::after { position:absolute; right:10px; top:6px; pointer-events:none; }
+.customer-tags { margin:24px 0 20px; }
+.customer-tags > span:not(.badge), .customer-tags small { font-size:11px; background:#f0f5ff; border-radius:4px; padding:3px 9px; color:#2450b8; }
+.customer-tags small { color:#a95b12!important; background:#fff6e8; }
+.customer-tags + .sales-fields .sales-field { color:#435b8b; }
+.customer-modified { margin-top:32px; }
+@media(max-width:560px){ #customer-editor .sales-fields {grid-template-columns:minmax(0,1fr)} }
+
+.customer-edit-page .sales-stage-guide h3 { font-size:15px; font-weight:650; }
+.customer-edit-page .sales-stage-guide h3::before { content:'☰'; color:var(--primary); font-size:13px; margin-right:8px; }
+.customer-edit-page label:has(select:required)>span::before { content:'* '; color:var(--danger); }

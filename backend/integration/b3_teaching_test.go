@@ -185,7 +185,7 @@ func TestB3Teaching(t *testing.T) {
 		proof := upload(teacher, "task_evidence", task)
 		attendance := studyPhoto(t, teacher.browser, teacher.dept, "task_evidence", task)
 		l := teaching.LessonInput{Content: p.Description, ServiceProgress: p.ServiceProgress, Percent: &p.Percent, Remark: "仅本人和财务核对",
-			StartedAt: "2025-01-07T10:00:00Z", Minutes: 90, OccurredOn: "2025-01-07", Category: "作品集", ProofURL: "https://example.invalid/isolated-recording", AttendanceFileID: attendance}
+			StartedAt: "2025-01-07T10:00:00Z", Minutes: 90, ActualHours: "1.50", OccurredOn: "2025-01-07", Category: "作品集", ProofURL: "https://example.invalid/isolated-recording", AttendanceFileID: attendance}
 		before := decodeB1[teaching.Task](t, teacher.call(t, "GET", taskPath, nil, nil, 200))
 		if len(before.Progress) != 0 {
 			t.Fatal("expected fresh task")
@@ -201,9 +201,22 @@ func TestB3Teaching(t *testing.T) {
 		teacher.call(t, "POST", "/teaching/tasks/"+comp+"/lessons", l, nil, 404)
 		l.ProofURL = "https://user:secret@example.invalid/record"
 		teacher.call(t, "POST", taskPath+"/lessons", l, nil, 422)
-		l.ProofURL = ""
+		l.ProofURL, l.ProofPassword = "https://example.invalid/isolated-recording", "access-123"
 		l.ProofFileID = proof
 		lesson := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", taskPath+"/lessons", l, nil, 201))
+		passwordPath := "/teaching/lessons/" + lesson.ID + "/proof-password"
+		for _, reader := range []member{academic, advisor, teacher} {
+			if decodeB1[string](t, reader.call(t, "GET", passwordPath, nil, nil, 200)) != l.ProofPassword {
+				t.Fatal("wrong recording password")
+			}
+		}
+		otherAdvisor.call(t, "GET", passwordPath, nil, nil, 404)
+		otherTeacher.call(t, "GET", passwordPath, nil, nil, 404)
+		student.call(t, "GET", passwordPath, nil, nil, 403)
+		if bytes.Contains(teacher.call(t, "GET", taskPath, nil, nil, 200).data, []byte(l.ProofPassword)) {
+			t.Fatal("password leaked in task projection")
+		}
+
 		teacher.call(t, "POST", taskPath+"/lessons", l, nil, 409)
 		l.ProofFileID = ""
 		l.ProofURL = "https://example.invalid/isolated-recording"
@@ -441,7 +454,7 @@ HG1kYXQAAAGzABAHAAABthBgUYKhtgeAWg==`)
 		path := "/files/" + proof + "/access"
 		academic.call(t, "GET", path, nil, nil, 404)
 		lessonPath := "/teaching/tasks/" + comp + "/lessons"
-		cmd := teaching.LessonInput{OccurredOn: "2025-02-01", Minutes: 60, Category: "竞赛", Content: "竞赛复盘",
+		cmd := teaching.LessonInput{OccurredOn: "2025-02-01", Minutes: 60, ActualHours: "1", Category: "竞赛", Content: "竞赛复盘",
 			ProofURL: "https://example.invalid/recording", AttendanceFileID: proof}
 		teacher.call(t, "POST", lessonPath, cmd, nil, 422)
 		cmd.AttendanceFileID = studyPhoto(t, teacher.browser, teacher.dept, "task_evidence", comp)

@@ -1,3 +1,4 @@
+import { RecordingPassword } from '../../ui/RecordingPassword';
 import { useState } from 'react';
 import { useWorkspace } from '../../lib/workspace';
 import { DownloadFile, PageLink, PageTitle, QueryState } from '../../ui/Business';
@@ -22,14 +23,15 @@ function LessonHistory({ task }: { task: Schema['B3Task'] }) {
         <td><time dateTime={l.occurredOn} title={l.occurredOn}>{l.occurredOn.slice(5)}</time>
           <details><summary>详情</summary><Facts rows={[[ '记录编号', l.id ], [ '授课日期', l.occurredOn ], [ '课程类别', category ], [ '登记来源', source ], [ '开始时间', l.startedAt ?? '未登记' ], [ '结束时间', l.endedAt ?? '未登记' ]]} /></details>
         </td>
-        <td>{lessonUnits(l.units)} 课时<small>{l.minutes} 分钟</small></td>
+        <td>{lessonUnits(l.units)} {quote?.manualHours ? '小时' : '课时'}<small>{l.minutes} 分钟</small></td>
         <td><span>{linked?.description || linked?.serviceProgress || '未记录课程内容'}</span><small>{category} · {source}</small>
           {linked?.serviceProgress && <small>学生可见：{linked.serviceProgress}</small>}
           {l.remark && <small className="teacher-lesson-remark">内部备注：{l.remark}</small>}
         </td>
         <td>{linked ? `${linked.percent}%` : '—'}</td>
-        <td>{quote?.amount != null ? <>{quote.amount} {quote.currency}<small>单价 {quote.rate ?? '待核定'} / 课时</small></> : quote?.message ?? (l.teacherId === session.userId ? '待核定' : '—')}</td>
+        <td>{quote?.amount != null ? <>{quote.amount} {quote.currency}<small>单价 {quote.rate ?? '待核定'} / {quote.manualHours ? '小时' : '课时'}</small></> : quote?.message ?? (l.teacherId === session.userId ? '待核定' : '—')}</td>
         <td>{l.proofFileId && <DownloadFile id={l.proofFileId}>下载课程凭证</DownloadFile>}{l.proofUrl && <ExternalLink url={l.proofUrl}>查看录屏</ExternalLink>}
+          {l.hasProofPassword && <RecordingPassword lessonId={l.id} />}
           {!l.proofFileId && !l.proofUrl && <small>录屏或附件：未提供</small>}
           {l.attendanceFileId ? <button type="button" className="text-action" aria-haspopup="dialog" onClick={() => setScreenshot(l.attendanceFileId!)}>查看参会时间截图</button>
             : <small>参会时间截图：未提供</small>}
@@ -123,7 +125,7 @@ export function AssignmentTable({ data, kind, setKind, onInspect }: {
             {d.studentId && <small title={`档案编号：${d.studentId} · 班型：${d.classType || '未填写'}`}>{d.classType && `${d.classType} · `}{d.studentId}</small>}
           </td>
           <td>{onInspect ? <button type="button" aria-haspopup="dialog" onClick={() => onInspect(d.id)}>{d.content}</button> : <PageLink to={`/teaching/tasks/${d.id}`}>{d.content}</PageLink>}</td>
-          <td>{d.target || '未填写'}</td><td>{kindName(d.kind)}{d.alert && ` · ${deliveryStage(d.status)}`}</td>
+          <td>{d.target || '未填写'}</td><td>{d.category || kindName(d.kind)}{d.alert && ` · ${deliveryStage(d.status)}`}</td>
           <td data-alert={d.alert}>{d.deadline ?? '未设置'}</td>
           <td>{d.alert ? <Deadline alert={d.alert} /> : <span className="badge" data-tone="blue">{deliveryStage(d.status)}</span>}</td>
           <td><PageLink to={`/teaching/tasks/${d.id}`}>学生任务</PageLink></td>
@@ -145,7 +147,7 @@ function TaskPreview({ id, onDismiss }: { id: string; onDismiss: () => void }) {
       const d = task.delivery;
       const latest = task.progress[0];
       return <>
-        <div className="panel-heading"><h2>{d.studentName} · {kindName(d.kind)}任务</h2><Deadline alert={d.alert} /></div>
+        <div className="panel-heading"><h2>{d.studentName} · {d.category || kindName(d.kind)}任务</h2><Deadline alert={d.alert} /></div>
         <Facts rows={[
           [ '学生 / 专业', `${d.studentId || '未填写'} · ${task.major || '未填写'}` ],
           [ '目标院校', task.targetSchool ], [ '交付内容', d.content ], [ '交付 DDL', d.deadline ?? '未设置' ],

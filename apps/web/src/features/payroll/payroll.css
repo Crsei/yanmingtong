@@ -26,6 +26,9 @@
 .payroll .pay-rate-form > p { color: var(--pay-muted); line-height: 1.6; }
 .payroll .pay-rate-form > .biz-field { min-width: 0; }
 .payroll .pay-rate-form select { text-overflow: ellipsis; }
+@media (min-width: 920px) {
+  .payroll .pay-lesson-rate > .biz-field:has(select) { grid-column: span 2; }
+}
 .payroll .pay-filters { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 20px; }
 .payroll .pay-filters :is(.pay-dept,.biz-field), .payroll .pay-filters > input[type=search] {
   display: flex;

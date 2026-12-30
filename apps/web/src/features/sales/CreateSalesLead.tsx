@@ -1,155 +1,308 @@
-import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
-import { useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { useRef, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import type { components } from '@yanmingtong/api-client';
 import { ApiFailure, dataOrThrow, explain } from '../../lib/api';
 import { useWorkspace } from '../../lib/workspace';
-import { leadStatuses, salesKeys, type SalesSearch } from './model';
+import { leadStatuses, salesKeys, type Lead, type LeadStatus } from './model';
 import { LeadBadge } from './Presentation';
 import { ReferralPicker } from './ReferralPicker';
 
-type LeadInput = components['schemas']['LeadInput'];
-type Offer = components['schemas']['ReferralOffer'];
-type Props = { search: SalesSearch; onCreated: (id: string) => Promise<void>; reviewList: (name: string) => Promise<void> };
-const labels = {
-  customerName: '客户姓名', nickname: '客户网名', date: '日期', source: '来源', project: '项目', schoolMajor: '院校专业',
-  teacherId: '教学负责老师 ID', quotedAmount: '报价金额', currency: '币种', referralId: '博主获客候选', matchReason: '确认依据',
-} satisfies Record<keyof LeadInput, string>;
-
-function Field({ name, ...props }: { name: keyof LeadInput } & InputHTMLAttributes<HTMLInputElement>) {
-  return <label className="sales-field"><span>{labels[name]}</span><input name={name} maxLength={128} {...props} /></label>;
+type Schema = components['schemas'];
+export function useSalesChoices() {
+  const { api } = useWorkspace();
+  return useQuery({
+    queryKey: ['sales', 'choices'],
+    staleTime: 0,
+    queryFn: async ({ signal }) => dataOrThrow(await api.GET('/sales/choices', { signal })),
+  });
 }
+export function localDate() {
+  const d = new Date();
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+}
+type Props = {
+  lead?: Lead;
+  compact?: boolean;
+  close: () => void;
+  reviewList?: (name: string) => Promise<void>;
+  onSaved?: (message: string) => void;
+};
 
-function CreateForm({ search, onCreated, reviewList, close }: Props & { close: () => void }) {
+export function CustomerEditor({ lead, compact, close, reviewList, onSaved }: Props) {
   const { api, session } = useWorkspace();
+  const navigate = useNavigate();
   const cache = useQueryClient();
-  const [mode, setMode] = useState<'sales' | 'blogger'>('sales');
-  const [offer, setOffer] = useState<Offer | null>(null);
-  const [reason, setReason] = useState('');
+  const choices = useSalesChoices();
+  const [mode, setMode] = useState('sales');
+  const [offer, setOffer] = useState<Schema['ReferralOffer'] | null>(null);
+  const [status, setStatus] = useState<LeadStatus>(lead?.status ?? '待接待');
+  const [owner, setOwner] = useState(lead?.responsibleId || session.userId);
   const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [error, setError] = useState('');
-  const [uncertainName, setUncertainName] = useState('');
-  const [createdId, setCreatedId] = useState('');
-  const errorBox = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { if (error) errorBox.current?.focus(); }, [error]);
-  const blocked = busy || !!uncertainName || !!createdId;
-  function selectOffer(next: Offer | null) { setOffer(next); setReason(''); }
-  const invalidateReads = () => Promise.all([salesKeys.lists, salesKeys.offers].map(queryKey => cache.invalidateQueries({ queryKey })));
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (session.systemPreview || lock.current || blocked) return;
-    const data = new FormData(event.currentTarget);
-    const text = (name: keyof LeadInput) => String(data.get(name) ?? '').trim();
-    for (const name of ['customerName', 'date', 'source', 'project', 'schoolMajor', 'currency'] as const) {
-      if (!text(name)) { setError(`请填写${labels[name]}，不能只包含空格。`); return; }
+  const [uncertain, setUncertain] = useState('');
+  const lock = useRef(false);
+  const sign = !compact && status === '已签单';
+  const blocked = busy || !!uncertain || session.systemPreview;
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (blocked || lock.current) return;
+    if (sign && owner !== session.userId) {
+      setError('请先选择其他跟进阶段并保存移交，再由新负责人确认签单。');
+      return;
     }
-    if (mode === 'blogger' && (!offer || !reason.trim())) {
-      setError('认领前请先选择一条候选记录，并填写确认依据。'); return;
+    const data = new FormData(e.currentTarget);
+    const text = (k: string) => String(data.get(k) ?? '').trim();
+    if (mode === 'blogger' && (!offer || !text('matchReason'))) {
+      setError('请选择博主转介记录并填写确认依据。');
+      return;
     }
-    const body: LeadInput = {
-      customerName: text('customerName'), nickname: text('nickname') || undefined, date: text('date'),
-      source: text('source'), project: text('project'), schoolMajor: text('schoolMajor'), teacherId: text('teacherId') || undefined,
-      quotedAmount: text('quotedAmount') || undefined, currency: text('currency'),
-      ...(mode === 'blogger' && offer ? { referralId: offer.id, matchReason: reason.trim() } : {}),
+    const profile: Schema['LeadInput'] = {
+      customerName: text('customerName'),
+      nickname: text('nickname') || undefined,
+      phone: text('phone') || undefined,
+      date: text('date'),
+      source: text('source'),
+      project: text('project'),
+      schoolMajor: text('schoolMajor'),
+      currency: lead?.currency || text('currency') || 'CNY',
+      quotedAmount: text('quotedAmount').replaceAll(',', '') || undefined,
+      responsibleId: owner,
+      note: text('note') || undefined,
+      teacherId: lead?.teacherId || text('teacherId') || undefined,
+      initialStatus: compact || status === '已签单' ? undefined : status,
+      ...(mode === 'blogger' && offer ? { referralId: offer.id, matchReason: text('matchReason') } : {}),
     };
-    lock.current = true; setBusy(true); setError('');
+    if (!profile.customerName || !profile.source || !profile.project) {
+      setError('请填写客户姓名、来源和项目。');
+      return;
+    }
+    lock.current = true;
+    setBusy(true);
+    setError('');
     try {
-      await Promise.all([salesKeys.lists, salesKeys.offers].map(queryKey => cache.cancelQueries({ queryKey })));
-      if (!mounted.current) return;
-      // Creation is not idempotent: send once; a lost response must not replay this command.
-      const lead = dataOrThrow(await api.POST('/sales/leads', { body }));
-      if (mounted.current) setCreatedId(lead.id);
-      await Promise.all([salesKeys.lists, salesKeys.offers].map(queryKey => cache.cancelQueries({ queryKey })));
-      if (mounted.current) cache.setQueryData(salesKeys.detail(lead.id), lead);
-      await invalidateReads();
-      if (mounted.current) {
-        try { await onCreated(lead.id); }
-        catch { setError('客户已保存，但未能打开详情。请使用下方链接查看。'); }
-      }
+      const saved = lead
+        ? dataOrThrow(
+            await api.PUT('/sales/leads/{id}', { params: { path: { id: lead.id } }, body: { expectedVersion: lead.version, profile } }),
+          )
+        : dataOrThrow(await api.POST('/sales/leads', { body: profile }));
+      const transferred = saved.salesId !== session.userId && saved.responsibleId !== session.userId;
+      if (!transferred) cache.setQueryData(salesKeys.detail(saved.id), saved);
+      await Promise.all(
+        [salesKeys.lists, salesKeys.offers, salesKeys.history(saved.id), ['portal']].map((queryKey) => cache.invalidateQueries({ queryKey })),
+      );
+      if (transferred) {
+        close();
+        cache.removeQueries({ queryKey: salesKeys.detail(saved.id) });
+      } else if (sign) await navigate({ href: '/sales/contracts/' + saved.id + '#sign' });
+      else if (compact) onSaved?.('客户信息已保存');
+      else close();
     } catch (cause) {
-      if (!mounted.current) return;
       if (!(cause instanceof ApiFailure) || cause.status >= 500 || cause.status === 408) {
-        setUncertainName(body.customerName);
-        setError('未能确认保存结果。请先按客户姓名核对列表，如果已经创建，不要再次提交。');
-        await invalidateReads();
-      } else if (cause.status === 409 || (cause.status === 404 && mode === 'blogger')) {
-        selectOffer(null);
-        setError(`${explain(cause)}。请重新查询并选择可认领候选，核对老师 ID 后再保存。`);
-        await cache.invalidateQueries({ queryKey: salesKeys.offers });
-      } else if (cause.status === 422) {
-        const fields = Object.entries(cause.problem.fields ?? {}).map(([key, message]) => `${Object.hasOwn(labels, key) ? labels[key as keyof LeadInput] : '表单字段'}：${message}`);
-        setError(`${explain(cause)}。${fields.join('；')} 请修正表单后再保存。`);
+        setUncertain(profile.customerName);
+        setError('未能确认保存结果，请先核对客户列表，不要重复提交。');
+        void cache.invalidateQueries({ queryKey: salesKeys.lists });
       } else {
-        setError(cause.status === 404 ? `${explain(cause)}。请核对教学负责老师 ID，未指定老师可留空。` : explain(cause));
+        setError(cause.status === 409 ? '资料、负责人或转介已变更，请重新打开核对后再保存。' : explain(cause));
       }
-    } finally { lock.current = false; if (mounted.current) setBusy(false); }
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
   }
-  async function review() {
-    if (lock.current) return;
-    lock.current = true; setBusy(true);
-    try {
-      await invalidateReads();
-      if (!mounted.current) return;
-      await reviewList(uncertainName);
-      if (mounted.current) close();
-    } catch { if (mounted.current) setError('暂时无法打开列表核对结果。请稍后再查询，不要重复提交。'); }
-    finally { lock.current = false; if (mounted.current) setBusy(false); }
-  }
-  return <Dialog.Portal container={document.getElementById('workspace-overlays')}>
-    <Dialog.Overlay className="sales-overlay" />
-    <Dialog.Content className="sales-dialog" onEscapeKeyDown={e => { if (lock.current) e.preventDefault(); }}
-    onInteractOutside={e => { if (lock.current) e.preventDefault(); }}>
-    <div className="sales-dialog-title"><Dialog.Title>新增客户</Dialog.Title>
-      <Dialog.Close asChild><button className="sales-close" type="button" disabled={busy} aria-label="关闭新增客户">×</button></Dialog.Close></div>
-    <Dialog.Description>{session.systemPreview ? '只读预览，可查看登记表单，不能保存客户。' : '先登记客户资料，保存后可在客户详情中更新跟进阶段。'}</Dialog.Description>
-    <div className="sales-create-layout">
-    <form autoComplete="off" onSubmit={submit}>
+  const ownerField = (
+    <label className="sales-field">
+      <span>销售负责人</span>
+      <select required name="responsibleId" value={owner} onChange={(e) => setOwner(e.target.value)}>
+        {!choices.data?.sales.some((s) => s.id === owner) && <option value={owner}>{lead?.responsibleName || session.displayName}</option>}
+        {choices.data?.sales.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}
+            {s.id === session.userId ? '（本人）' : ''}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const form = (
+    <form autoComplete="off" onSubmit={save} id="customer-editor">
+      {!compact && (
+        <header>
+          <h2>{lead?.customerName || '新客户'} · 客户资料</h2>
+          <small>客户编号　{lead?.customerNumber || '保存后生成'}</small>
+        </header>
+      )}
+      {compact && lead && (
+        <div className="customer-tags">
+          <LeadBadge status={lead.status} />
+          {lead.schoolMajor && <span>{lead.schoolMajor}</span>}
+          {lead.signed && <small>已签单 · 自动同步教务学生档案，不可重复建档</small>}
+        </div>
+      )}
       <fieldset disabled={blocked} className="sales-fields">
-        <legend>客户资料</legend>
-        <Field name="customerName" placeholder="填写客户姓名" required />
-        <Field name="nickname" placeholder="可选" />
-        <Field name="date" type="date" min="0001-01-01" max="9999-12-31" required />
-        <label className="sales-field"><span>创建方式</span><select value={mode} onChange={e => {
-          setMode(e.target.value === 'blogger' ? 'blogger' : 'sales'); selectOffer(null); setError('');
-        }}><option value="sales">销售自建</option><option value="blogger">认领博主获客</option></select></label>
-        <div className="sales-field"><span>接待销售</span><div className="sales-locked">{session.displayName}（当前本人）</div></div>
-        <Field name="source" placeholder="填写实际获客渠道" required />
-        <Field name="project" placeholder="填写咨询项目" required /><Field name="schoolMajor" placeholder="填写院校及专业" required />
-        <Field name="teacherId" placeholder="可选，填写当前部门老师的 ID" pattern="(?!00000000-0000-0000-0000-000000000000)[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}" title="请填写有效的老师 UUID，未指定可留空。" />
-        <Field name="quotedAmount" inputMode="decimal" placeholder="可选，最多四位小数" pattern={'(0|[1-9][0-9]{0,17})(\\.[0-9]{1,4})?'} title="请输入非负金额，整数最多十八位且不带多余前导零，小数最多四位。" />
-        <Field name="currency" defaultValue="CNY" required pattern="[A-Z]{3}" maxLength={3} title="请输入三个大写英文字母，例如 CNY。" />
-        <div className="sales-field"><span>初始跟进状态</span><div><LeadBadge status="待接待"/></div></div>
-        <p className="sales-note sales-wide">报价不等于合同金额；未提供报价请留空，零元请填写 0。</p>
-        {mode === 'blogger' && <><ReferralPicker value={offer} onChange={selectOffer} disabled={blocked} />
-          <label className="sales-field sales-wide"><span>确认依据</span><textarea name="matchReason" required maxLength={2048} rows={2}
-            value={reason} onChange={e => setReason(e.target.value)} placeholder="说明如何确认所选记录属于该客户" /></label></>}
+        <label className="sales-field">
+          <span>客户姓名</span>
+          <input name="customerName" required defaultValue={lead?.customerName} maxLength={128} />
+        </label>
+        {compact && (
+          <label className="sales-field">
+            <span>客户编号</span>
+            <input readOnly value={lead?.customerNumber ?? lead?.id} />
+          </label>
+        )}
+        <label className="sales-field">
+          <span>微信名 / 网名</span>
+          <input name="nickname" defaultValue={lead?.nickname} maxLength={128} />
+        </label>
+        <label className="sales-field">
+          <span>手机号</span>
+          <input type="tel" name="phone" defaultValue={lead?.phone} placeholder="选填" maxLength={32} />
+        </label>
+        {compact && ownerField}
+        <label className="sales-field">
+          <span>来源</span>
+          <input name="source" required maxLength={128} defaultValue={lead?.source} />
+        </label>
+        {!compact && ownerField}
+        <label className="sales-field">
+          <span>登记日期</span>
+          <input name="date" type="date" required defaultValue={lead?.date ?? localDate()} />
+        </label>
+        <label className="sales-field">
+          <span>项目</span>
+          <input name="project" required maxLength={128} defaultValue={lead?.project} />
+        </label>
+        <label className="sales-field">
+          <span>院校专业</span>
+          <input name="schoolMajor" defaultValue={lead?.schoolMajor} maxLength={128} />
+        </label>
+        <label className="sales-field">
+          <span>意向金额（{lead?.currency && lead.currency !== 'CNY' ? lead.currency : '元'}）</span>
+          <input name="quotedAmount" inputMode="decimal" defaultValue={lead?.quotedAmount} placeholder="选填，最多四位小数" maxLength={30} />
+        </label>
+        {!compact && (
+          <label className="sales-field sales-wide">
+            <span>跟进阶段</span>
+            <select required value={status} onChange={(e) => setStatus(e.target.value as LeadStatus)}>
+              {leadStatuses.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="sales-field sales-wide">
+          <span>跟进备注</span>
+          <textarea rows={3} name="note" defaultValue={lead?.note} maxLength={2048} />
+        </label>
+        {!lead && (
+          <details className="sales-wide">
+            <summary>创建方式、博主转介与其他选项</summary>
+            <div className="sales-fields">
+              <label className="sales-field">
+                <span>创建方式</span>
+                <select
+                  value={mode}
+                  onChange={(e) => {
+                    setMode(e.target.value);
+                    setOffer(null);
+                  }}
+                >
+                  <option value="sales">销售自建</option>
+                  <option value="blogger">认领博主获客</option>
+                </select>
+              </label>
+              <label className="sales-field">
+                <span>币种</span>
+                <input name="currency" defaultValue="CNY" pattern="[A-Z]{3}" maxLength={3} />
+              </label>
+              <label className="sales-field">
+                <span>意向教师 ID</span>
+                <input name="teacherId" placeholder="可选" maxLength={36} />
+              </label>
+              {mode === 'blogger' && (
+                <>
+                  <ReferralPicker value={offer} onChange={setOffer} disabled={blocked} />
+                  <label className="sales-field sales-wide" key={offer?.id}>
+                    确认依据
+                    <textarea required name="matchReason" maxLength={2048} />
+                  </label>
+                </>
+              )}
+            </div>
+          </details>
+        )}
       </fieldset>
-      {error && <p tabIndex={-1} ref={errorBox} className="sales-inline-error" role="alert">{error}</p>}
-      <div className="sales-actions">
-        <Dialog.Close asChild><button type="button" disabled={busy} className="button outline">取消</button></Dialog.Close>
-        {createdId ? <Link className="button sales-primary" to="/sales/leads/$leadId" params={{ leadId: createdId }} search={search}>打开已保存客户</Link>
-          : uncertainName ? <button type="button" className="button sales-primary" disabled={busy} onClick={review}>按姓名核对列表</button>
-          : <button type="submit" className="button sales-primary" disabled={session.systemPreview || busy}>{busy ? '正在保存…' : '保存客户'}</button>}
-      </div>
+      {choices.isError && (
+        <p role="alert">
+          负责人列表加载失败。
+          <button type="button" onClick={() => void choices.refetch()}>
+            重试
+          </button>
+        </p>
+      )}
+      {owner !== session.userId && !lead?.signed && <p className="sales-note">保存后将客户移交给所选销售，由新负责人继续跟进与签单。</p>}
+      {error && (
+        <p className="sales-inline-error" role="alert">
+          {error}
+        </p>
+      )}
+      {uncertain && (
+        <button
+          type="button"
+          className="text-action"
+          onClick={() => {
+            void reviewList?.(uncertain);
+            close();
+          }}
+        >
+          核对客户列表
+        </button>
+      )}
+      {!compact && (
+        <footer className="sales-actions">
+          <small>{session.systemPreview ? '只读预览，不能保存。' : '取消不保存，保存后返回客户跟进。'}</small>
+          <button type="button" className="button outline" onClick={close} disabled={busy}>
+            取消
+          </button>
+          <button type="submit" className="sales-primary" disabled={blocked}>
+            {busy ? '正在保存…' : sign && owner === session.userId ? '保存并确认签单' : '保存'}
+          </button>
+        </footer>
+      )}
     </form>
-    <aside className="sales-stage-guide"><h3>完整跟进阶段</h3>
-      <ol>{leadStatuses.map(status => <li key={status} aria-current={status === '待接待' ? 'step' : undefined}>{status}</li>)}</ol>
-      <p className="sales-note">新客户从待接待开始。签单需核对学生身份和合同，不能直接修改为已签单。</p>
-    </aside>
+  );
+  if (compact) return form;
+  return (
+    <div className="biz-page sales-page customer-edit-page">
+      <header className="page-heading">
+        <div className="page-intro">
+          <h1>新建客户与改状态</h1>
+          <p>完善客户资料，保存本次跟进阶段与沟通记录。</p>
+        </div>
+        <span className="badge" data-tone="blue">
+          客户跟进 / 新建客户 · 改状态
+        </span>
+      </header>
+      <div className="sales-create-layout">
+        {form}
+        <aside className="sales-stage-guide">
+          <h3>完整跟进阶段</h3>
+          <ol>
+            {leadStatuses.map((s) => (
+              <li key={s} aria-current={status === s ? 'step' : undefined}>
+                <button type="button" disabled={blocked} aria-pressed={status === s} onClick={() => setStatus(s)}>
+                  {s}
+                </button>
+              </li>
+            ))}
+          </ol>
+          <p className="sales-note">
+            {sign
+              ? '请在下一步核对合同、收款和交付内容，确认签单后才会建档。'
+              : '当前选择「' + status + '」。本次只保存客户资料与跟进阶段，不提交审批。'}
+          </p>
+        </aside>
+      </div>
     </div>
-    </Dialog.Content>
-  </Dialog.Portal>;
-}
-
-export function CreateSalesLead(props: Props) {
-  const [open, setOpen] = useState(false);
-  return <Dialog.Root open={open} onOpenChange={setOpen}>
-    <Dialog.Trigger asChild><button type="button" aria-label="新增客户" className="button sales-primary"><span aria-hidden="true">＋</span>新建客户</button></Dialog.Trigger>
-    {open && <CreateForm {...props} close={() => setOpen(false)} />}
-  </Dialog.Root>;
+  );
 }

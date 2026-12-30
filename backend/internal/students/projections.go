@@ -18,9 +18,9 @@ var self = []string{"student"}
 
 // A separate roles check selects the endpoint. This relation restricts the
 // student and, for sales and advisors, the exact live scope within that role.
-const studentWhere = ` FROM acq_students s WHERE s.department_id=$2 AND (($1::text='' AND $3::text='student') OR s.id=nullif($1::text,'')::uuid)
+const studentWhere = ` FROM edu_visible_students s WHERE s.department_id=$2 AND (($1::text='' AND $3::text='student') OR s.id=nullif($1::text,'')::uuid)
  AND CASE $3::text WHEN 'sales' THEN s.sales_id=$4::uuid AND (s.sales_binding_id IS NULL OR s.sales_binding_id=$5)
- WHEN 'advisor' THEN EXISTS(SELECT FROM edu_plans p JOIN edu_active_bindings b ON b.id=$5 AND b.role='advisor'
+ WHEN 'advisor' THEN EXISTS(SELECT FROM edu_visible_plans p JOIN edu_active_bindings b ON b.id=$5 AND b.role='advisor'
  AND b.department_id=p.department_id AND (b.major_id IS NULL OR b.major_id=p.major_id)
  WHERE p.student_id=s.id AND p.advisor_binding_id=b.id)
  WHEN 'student' THEN s.id=coalesce(nullif($6::text,'')::uuid,
@@ -36,7 +36,7 @@ const scoped = `WITH student AS (SELECT s.id,s.customer_name` + studentWhere + `
 const profile = `jsonb_build_object('id',s.id,'name',s.customer_name,'school',(SELECT school FROM stu_education WHERE student_id=s.id),
  'grade',(SELECT grade FROM stu_education WHERE student_id=s.id),'major',(SELECT major FROM stu_education WHERE student_id=s.id),'programs',COALESCE((SELECT jsonb_agg(jsonb_build_object('leadId',p.lead_id,'schoolMajor',coalesce(l.school_major,m.name,''),'source',coalesce(l.source,''),'classType',p.class_type,'cohort',p.cohort,
  'targetSchool',CASE WHEN $3='director' THEN p.target_school END,'serviceStatus',CASE WHEN $3='director' THEN p.service_status END) ORDER BY p.lead_id)
- FROM edu_plans p LEFT JOIN acq_leads l ON l.id=p.lead_id AND l.department_id=p.department_id LEFT JOIN majors m ON m.id=p.major_id
+ FROM edu_visible_plans p LEFT JOIN acq_leads l ON l.id=p.lead_id AND l.department_id=p.department_id LEFT JOIN majors m ON m.id=p.major_id
  WHERE p.student_id=s.id AND p.department_id=$2
  AND ($3<>'sales' OR NOT EXISTS(SELECT FROM acq_contracts c JOIN acq_contract_imports i ON i.contract_id=c.id WHERE c.lead_id=p.lead_id AND c.binding_id<>$5))
  AND ($3<>'advisor' OR (p.advisor_binding_id=$5

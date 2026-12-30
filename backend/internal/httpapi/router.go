@@ -286,6 +286,9 @@ func (s *server) guard(next http.Handler) http.Handler {
 			if r.Method == http.MethodPost && (path == "/announcements" || path == "/academic/library/dispatches") {
 				limit = batchJSONLimit
 			}
+			if r.Method == http.MethodPost && (path == "/sales/leads/{id}/sign" || r.URL.Path == basePath+"/system/admin/deliveryTemplate") {
+				limit = planJSONLimit
+			}
 			if r.Method == http.MethodPut {
 				switch path {
 				case "/sales/leads/{id}/plan":

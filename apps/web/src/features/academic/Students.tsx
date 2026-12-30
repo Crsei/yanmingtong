@@ -14,10 +14,10 @@ import { LessonLedger } from '../teaching/LessonLedger';
 
 const textFields = { level: '层次', targetSchool: '目标学校', destination: '最终去向', cohort: '届别', classType: '班型', serviceStatus: '服务状态' } as const;
 const textKeys = Object.keys(textFields) as (keyof typeof textFields)[];
-const intakeFilters = { cohort: '届别', level: '层次', majorId: '专业编号', serviceStatus: '服务状态', advisorId: '交接学管' };
+const intakeFilters = { cohort: '届别', level: '层次', majorName: '专业', serviceStatus: '服务状态', salesName: '销售负责人' };
 const intakeKeys = Object.keys(intakeFilters) as (keyof typeof intakeFilters)[];
 function intakeValue(item: S['AcademicIntake'], key: keyof typeof intakeFilters) {
-  return key === 'advisorId' ? item.assignedStaff.advisorId : item.serviceProfile[key];
+  return key === 'salesName' ? item.salesName : item.serviceProfile[key];
 }
 export function Students() {
   const { filters, change } = useBrowse();
@@ -33,7 +33,7 @@ export function Students() {
     <QueryState query={q}>{page => {
       const matches = page.items.filter(v =>
         intakeKeys.every(k => !selected[k] || selected[k] === intakeValue(v, k))
-        && (!term || [v.customerName, v.studentId, v.id, v.serviceProfile.majorId, v.assignedStaff.advisorId, ...textKeys.map(k => v.serviceProfile[k])].some(value => value?.toLowerCase().includes(term))
+        && (!term || [v.customerName, v.studentId, v.id, v.serviceProfile.majorName, v.customerNumber, v.salesName, ...textKeys.map(k => v.serviceProfile[k])].some(value => value?.toLowerCase().includes(term))
           || v.deliveryItems.some(d => d.content.toLowerCase().includes(term))));
       return <>
         <div className="panel biz-toolbar academic-filters">
@@ -54,15 +54,15 @@ export function Students() {
         </div>
         <Panel title="新生入学规划" actions={<span role="status" className="badge" data-tone="blue">本页 {matches.length} / {page.items.length} 份交接单</span>}>
           {matches.length ? <div className="academic-intakes">
-            <div className="academic-intake-head" aria-hidden="true"><span>编号</span><span>学生</span><span>层次</span><span>目标学校</span><span>届别</span><span>班型</span><span>专业编号</span><span>交接学管</span><span>服务状态</span><span>交付</span><span>操作</span></div>
+            <div className="academic-intake-head" aria-hidden="true"><span>编号</span><span>学生</span><span>层次</span><span>目标学校</span><span>届别</span><span>班型</span><span>专业</span><span>销售负责人</span><span>服务状态</span><span>交付</span><span>操作</span></div>
             {matches.map(v => <article key={v.id}>
-              <details><summary>{v.studentId.slice(0, 8)}</summary><p>学生编号：{v.studentId}</p><p>交接单号：{v.id}</p></details>
+              <details><summary>{v.customerNumber || v.studentId.slice(0, 8)}</summary><p>学生编号：{v.studentId}</p><p>交接单号：{v.id}</p></details>
               <h3>{v.customerName}{v.direct && <small className="badge" data-tone="blue">直接建档</small>}</h3>
               {(['level','targetSchool','cohort','classType'] as const).map(k => <span key={k}><span className="academic-mobile">{textFields[k]}：</span>{v.serviceProfile[k] || '—'}</span>)}
-              {(['majorId', 'advisorId'] as const).map(k => {
+              {(['majorName', 'salesName'] as const).map(k => {
                 const id = intakeValue(v, k);
                 return <div key={k}><span className="academic-mobile">{intakeFilters[k]}：</span>
-                  {id ? <details><summary>{id.slice(0, 8)}</summary>{id}</details> : '—'}
+                  {id || '—'}
                 </div>;
               })}
               <span><span className="academic-mobile">交接时服务状态：</span><span className="badge" data-tone={['在服','active'].includes(v.serviceProfile.serviceStatus ?? '') ? 'green' : 'blue'}>{v.serviceProfile.serviceStatus || '未填写'}</span></span>
@@ -87,15 +87,15 @@ export function Intake({id}:{id:string}) {
     <QueryState query={q}>{v => <Panel title={v.customerName} actions={<StudentLink id={v.studentId}>学生履约计划</StudentLink>}>
       <Notice tone="info">来源：{v.direct ? '直接建档' : '销售签约'}。教务只接收学生信息和服务安排，不接收款项明细或签约原件。当前分配以学生履约计划为准。</Notice>
       <h3 className="academic-group">入学信息</h3>
-      <Facts pairs={[...textKeys.map(k => [textFields[k],v.serviceProfile[k]] as const),['入学日期',v.serviceProfile.entryDate],['专业编号',v.serviceProfile.majorId],['学生编号',v.studentId]]} />
-      <h3 className="academic-group">交接人员</h3>
-      <Facts pairs={[[ '交接销售用户编号',v.assignedStaff.salesId],['交接学管用户编号',v.assignedStaff.advisorId],['意向教师用户编号',v.assignedStaff.teacherId]]} />
+      <Facts pairs={[...textKeys.map(k => [textFields[k],v.serviceProfile[k]] as const),['入学日期',v.serviceProfile.entryDate],['专业',v.serviceProfile.majorName || v.serviceProfile.majorId],['学生档案 ID',v.studentId]]} />
+      <h3 className="academic-group">销售交接</h3>
+      <Facts pairs={[['客户编号',v.customerNumber],['销售负责人',v.salesName],['项目',v.project],['院校专业',v.schoolMajor],['微信名 / 网名',v.nickname],['手机号',v.phone],['跟进备注',v.note]]} />
       <h3 className="academic-group">交接交付项目 <span className="badge" data-tone="blue">{v.deliveryItems.length} 项</span></h3>
-      {v.deliveryItems.length ? <div className="table-scroll academic-table"><table>
-        <thead><tr><th>交付内容</th><th>目标</th><th>DDL</th><th>状态</th><th>备注</th></tr></thead>
-        <tbody>{v.deliveryItems.map(d => <tr key={d.id}><td><DeliveryLink id={d.id}>{d.content}</DeliveryLink></td>
-          <td data-label="目标">{d.target || '—'}</td><td data-label="DDL">{d.deadline || '未设 DDL'}</td>
-          <td data-label="状态">{d.status || '未填写'}</td><td data-label="备注">{d.notes || '—'}</td></tr>)}</tbody>
+      {v.deliveryItems.length ? <div className="table-scroll academic-table"><table className="intake-deliverables">
+        <thead><tr><th>类目</th><th>具体服务</th><th>验收标准</th><th>交付时间</th><th>状态</th><th>备注</th><th>授课教师</th></tr></thead>
+        <tbody>{v.deliveryItems.map(d => <tr key={d.id}><td data-label="类目">{d.category || '—'}</td><td data-label="具体服务"><DeliveryLink id={d.id}>{d.content}</DeliveryLink></td>
+          <td data-label="验收标准">{d.target || '—'}</td><td data-label="DDL">{d.deadline || '未设 DDL'}</td>
+          <td data-label="状态">{d.status==='open'?'进行中':d.status==='done'?'已完成':d.status || '未填写'}</td><td data-label="备注">{d.notes || '—'}</td><td data-label="授课教师">{d.teacherName || '待分配'}　<PageLink to={`/academic/deliveries/${d.id}#assign`}>教师分配</PageLink></td></tr>)}</tbody>
       </table></div> : <Empty title="未登记交付项目">可前往学生履约计划新增服务。</Empty>}
       <p className="biz-note">交接单号：{v.id}</p>
     </Panel>}</QueryState>
@@ -244,9 +244,9 @@ export function Student({id}:{id:string}) {
       {[...new Set(r.tasks.map(t => t.kind))].map(k => <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{kinds[k as keyof typeof kinds] ?? k}</button>)}
     </div>
     <div className="table-scroll academic-table">
-    <table><thead><tr><th>交付内容</th><th>目标</th><th>交付状态</th><th>DDL</th><th>操作</th></tr></thead>
+    <table><thead><tr><th>交付内容</th><th>验收标准</th><th>交付状态</th><th>DDL</th><th>操作</th></tr></thead>
       <tbody>{r.tasks.filter(t => !kind || t.kind === kind).map(t => <tr key={t.id}>
-        <td><DeliveryLink id={t.id}>{t.content}</DeliveryLink></td><td data-label="目标">{t.target || '—'}</td>
+        <td><DeliveryLink id={t.id}>{t.content}</DeliveryLink></td><td data-label="验收标准">{t.target || '—'}</td>
         <td data-label="状态"><span className="badge" data-tone={t.completed ? 'green' : 'blue'}>{t.status || '未登记状态'}</span></td>
         <td data-label="DDL">{t.deadline || '未设 DDL'}</td><td><DeliveryActions id={t.id} /></td>
       </tr>)}</tbody>

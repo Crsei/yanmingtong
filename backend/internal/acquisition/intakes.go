@@ -30,9 +30,10 @@ func (s *Service) createIntakes(ctx context.Context, tx pgx.Tx, a core.Actor, co
 	cursor := "00000000-0000-0000-0000-000000000000"
 	for {
 		rows, err := tx.Query(ctx, `SELECT b.user_id::text,b.id::text,b.role FROM role_bindings b JOIN users u ON u.id=b.user_id
-			WHERE b.department_id=$1 AND b.id>$2 AND b.role IN ('academic','finance') AND u.disabled_at IS NULL
+			WHERE b.department_id=$1 AND b.id>$2 AND (b.role='finance' OR (b.role='academic' AND EXISTS(
+   SELECT FROM acq_contracts c JOIN edu_plans p USING(lead_id) WHERE c.id=$4 AND edu_major_access(b.id,b.department_id,p.major_id)))) AND u.disabled_at IS NULL
 			AND b.valid_from <= statement_timestamp() AND (b.valid_until IS NULL OR b.valid_until > statement_timestamp())
-			ORDER BY b.id LIMIT $3 FOR SHARE OF b,u`, a.DepartmentID, cursor, batchSize)
+			ORDER BY b.id LIMIT $3 FOR SHARE OF b,u`, a.DepartmentID, cursor, batchSize, contractID)
 		if err != nil {
 			return err
 		}
@@ -124,16 +125,25 @@ func (s *Service) FinanceIntakes(ctx context.Context, a core.Actor, q PageQuery)
 	return intakeList(ctx, s, a, "finance", q, readFinanceIntakes, func(v FinanceIntake) string { return v.ID })
 }
 func (s *Service) FinanceIntake(ctx context.Context, a core.Actor, id string) (FinanceIntake, error) {
-	return intakeDetail(ctx, s, a, "finance", id, readFinanceIntakes)
+	return intakeDetail(ctx, s, a, "finance", id, func(ctx context.Context, tx pgx.Tx, q intakeScope) ([]FinanceIntake, error) {
+		items, err := readFinanceIntakes(ctx, tx, q)
+		if err == nil && len(items) == 1 {
+			err = tx.QueryRow(ctx, `SELECT r.snapshot FROM acq_contracts c LEFT JOIN acq_signed_templates r USING(lead_id) WHERE c.id=$1 AND c.department_id=$2`, items[0].ContractID, a.DepartmentID).Scan(&items[0].Template)
+		}
+		return items, err
+	})
 }
 
 func readAcademicIntakes(ctx context.Context, tx pgx.Tx, q intakeScope) ([]AcademicIntake, error) {
 	rows, err := q.query(ctx, tx, `SELECT i.id::text,s.id::text,s.customer_name,coalesce(c.lead_id,p.lead_id)::text,
-		coalesce(s.sales_id::text,''),coalesce(l.teacher_id::text,''),i.direct_student_id IS NOT NULL
+		coalesce(l.responsible_id::text,s.sales_id::text,''),coalesce(l.teacher_id::text,''),i.direct_student_id IS NOT NULL,
+    coalesce('YMT-'||l.customer_number,s.student_code),coalesce(seller.display_name,''),coalesce(l.project,''),coalesce(l.school_major,''),coalesce(l.phone,''),s.nickname,coalesce(l.follow_note,'')
 		FROM acq_academic_intakes i LEFT JOIN acq_contracts c ON c.id=i.contract_id
 		LEFT JOIN acq_leads l ON l.id=c.lead_id
 		LEFT JOIN acq_plans p ON p.direct_student_id=i.direct_student_id AND p.department_id=i.department_id
-		JOIN acq_students s ON s.id=coalesce(c.student_id,i.direct_student_id) AND s.department_id=i.department_id`)
+		JOIN acq_students s ON s.id=coalesce(c.student_id,i.direct_student_id) AND s.department_id=i.department_id
+  JOIN edu_visible_plans visible ON visible.lead_id=coalesce(c.lead_id,p.lead_id)
+  LEFT JOIN users seller ON seller.id=coalesce(l.responsible_id,s.sales_id)`)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +151,7 @@ func readAcademicIntakes(ctx context.Context, tx pgx.Tx, q intakeScope) ([]Acade
 	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AcademicIntake, error) {
 		var item AcademicIntake
 		var leadID string
-		err := r.Scan(&item.ID, &item.StudentID, &item.CustomerName, &leadID, &item.AssignedStaff.SalesID, &item.AssignedStaff.TeacherID, &item.Direct)
+		err := r.Scan(&item.ID, &item.StudentID, &item.CustomerName, &leadID, &item.AssignedStaff.SalesID, &item.AssignedStaff.TeacherID, &item.Direct, &item.CustomerNumber, &item.SalesName, &item.Project, &item.SchoolMajor, &item.Phone, &item.Nickname, &item.Note)
 		leadIDs = append(leadIDs, leadID)
 		return item, err
 	})
@@ -165,15 +175,15 @@ func readAcademicIntakes(ctx context.Context, tx pgx.Tx, q intakeScope) ([]Acade
 
 func readFinanceIntakes(ctx context.Context, tx pgx.Tx, q intakeScope) ([]FinanceIntake, error) {
 	rows, err := q.query(ctx, tx, `SELECT i.id::text,c.id::text,c.student_id::text,l.customer_name,l.nickname,l.source,l.project,l.school_major,
-		l.sales_id::text,COALESCE(l.teacher_id::text,''),trim_scale(c.amount)::text,c.currency,c.original_file_id::text,to_char(c.signed_on,'YYYY-MM-DD'),i.receipt_status,coalesce(h.contract_number,'')
+		l.sales_id::text,COALESCE(l.teacher_id::text,''),trim_scale(c.amount)::text,c.currency,c.original_file_id::text,to_char(c.signed_on,'YYYY-MM-DD'),i.receipt_status,coalesce(h.contract_number,''),`+collectionFields+`
 		FROM acq_finance_intakes i JOIN acq_contracts c ON c.id=i.contract_id JOIN acq_leads l ON l.id=c.lead_id
-		LEFT JOIN acq_contract_imports h ON h.contract_id=c.id`)
+		LEFT JOIN acq_contract_imports h ON h.contract_id=c.id LEFT JOIN acq_collections pay ON pay.lead_id=l.id AND pay.submitted_at IS NOT NULL LEFT JOIN private_files proof ON proof.id=pay.evidence_id`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (FinanceIntake, error) {
 		var v FinanceIntake
-		err := r.Scan(&v.ID, &v.ContractID, &v.StudentID, &v.CustomerName, &v.Nickname, &v.Source, &v.Project, &v.SchoolMajor, &v.SalesID, &v.TeacherID, &v.Amount, &v.Currency, &v.OriginalFileRef, &v.SignedOn, &v.ReceiptStatus, &v.ContractNumber)
+		err := r.Scan(&v.ID, &v.ContractID, &v.StudentID, &v.CustomerName, &v.Nickname, &v.Source, &v.Project, &v.SchoolMajor, &v.SalesID, &v.TeacherID, &v.Amount, &v.Currency, &v.OriginalFileRef, &v.SignedOn, &v.ReceiptStatus, &v.ContractNumber, &v.Collection, &v.SubmittedAt, &v.EvidenceName)
 		return v, err
 	})
 }

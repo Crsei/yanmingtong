@@ -99,7 +99,7 @@ func TestB5PDirectorOverview(t *testing.T) {
 	progress := teaching.ProgressInput{Percent: 42, Description: "private-progress", ServiceProgress: "已完成开题"}
 	director.call(t, "POST", progressPath, progress, nil, 403)
 	lesson := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", "/teaching/tasks/"+paper+"/lessons", teaching.LessonInput{
-		Content: progress.Description, ServiceProgress: progress.ServiceProgress, Percent: &progress.Percent, OccurredOn: "2022-06-16", StartedAt: "2022-06-16T09:00:00Z", Minutes: 60, Category: "论文",
+		Content: progress.Description, ServiceProgress: progress.ServiceProgress, Percent: &progress.Percent, OccurredOn: "2022-06-16", StartedAt: "2022-06-16T09:00:00Z", Minutes: 60, ActualHours: "1", Category: "论文",
 		ProofURL: "https://example.invalid/private-recording", AttendanceFileID: studyPhoto(t, teacher.browser, teacher.dept, "task_evidence", paper)}, nil, 201))
 	exec(`INSERT INTO edu_weekly_facts(student_id,actor_id,occurred_on,contact_result,output,feedback,teacher_progress,issue,risk,risk_level,week_start,policy_version) VALUES($1,$2,current_date,'已联系','初稿','已收到','完成开题','private-issue','private-risk','low',current_date,1)`, sid, advisor.UserID)
 	initial := decodeB1[students.Overview](t, director.call(t, "GET", base+"overview", nil, nil, 200))

@@ -55,19 +55,35 @@ type ReferralOffer struct {
 	GroupedAt    time.Time `json:"groupedAt"`
 }
 type LeadInput struct {
-	CustomerName string `json:"customerName"`
-	Nickname     string `json:"nickname,omitempty"`
-	Date         string `json:"date"`
-	Source       string `json:"source"`
-	Project      string `json:"project"`
-	SchoolMajor  string `json:"schoolMajor"`
-	TeacherID    string `json:"teacherId,omitempty"`
-	QuotedAmount string `json:"quotedAmount,omitempty"`
-	Currency     string `json:"currency"`
-	ReferralID   string `json:"referralId,omitempty"`
-	MatchReason  string `json:"matchReason,omitempty"`
+	Phone         string `json:"phone,omitempty"`
+	Note          string `json:"note,omitempty"`
+	ResponsibleID string `json:"responsibleId,omitempty"`
+	InitialStatus string `json:"initialStatus,omitempty"`
+	CustomerName  string `json:"customerName"`
+	Nickname      string `json:"nickname,omitempty"`
+	Date          string `json:"date"`
+	Source        string `json:"source"`
+	Project       string `json:"project"`
+	SchoolMajor   string `json:"schoolMajor"`
+	TeacherID     string `json:"teacherId,omitempty"`
+	QuotedAmount  string `json:"quotedAmount,omitempty"`
+	Currency      string `json:"currency"`
+	ReferralID    string `json:"referralId,omitempty"`
+	MatchReason   string `json:"matchReason,omitempty"`
+}
+type LeadEdit struct {
+	ExpectedVersion int64     `json:"expectedVersion"`
+	Profile         LeadInput `json:"profile"`
 }
 type Lead struct {
+	CustomerNumber  string     `json:"customerNumber,omitempty"`
+	ResponsibleName string     `json:"responsibleName,omitempty"`
+	UpdatedAt       *time.Time `json:"updatedAt,omitempty"`
+	UpdatedBy       string     `json:"updatedBy,omitempty"`
+	OriginalName    string     `json:"originalName,omitempty"`
+	AcademicHead    string     `json:"academicHead,omitempty"`
+	Unassigned      int        `json:"unassigned,omitempty"`
+	CollectionView
 	LeadInput
 	ID             string `json:"id"`
 	SalesID        string `json:"salesId"`
@@ -112,6 +128,7 @@ type Candidate struct {
 	Nickname     string `json:"nickname,omitempty"`
 }
 type ServiceProfile struct {
+	MajorName     string `json:"majorName,omitempty"`
 	Level         string `json:"level,omitempty"`
 	TargetSchool  string `json:"targetSchool,omitempty"`
 	Destination   string `json:"destination,omitempty"`
@@ -123,11 +140,13 @@ type ServiceProfile struct {
 	ServiceStatus string `json:"serviceStatus,omitempty"`
 }
 type Deliverable struct {
-	Content  string `json:"content"`
-	Target   string `json:"target,omitempty"`
-	Deadline string `json:"deadline,omitempty"`
-	Status   string `json:"status,omitempty"`
-	Notes    string `json:"notes,omitempty"`
+	Category    string `json:"category,omitempty"`
+	TeacherName string `json:"teacherName,omitempty"`
+	Content     string `json:"content"`
+	Target      string `json:"target,omitempty"`
+	Deadline    string `json:"deadline,omitempty"`
+	Status      string `json:"status,omitempty"`
+	Notes       string `json:"notes,omitempty"`
 }
 type Delivery struct {
 	Deliverable
@@ -139,19 +158,23 @@ type PlanInput struct {
 	DeliveryItems   []Delivery     `json:"deliveryItems"`
 }
 type PlanView struct {
-	ServiceProfile ServiceProfile `json:"serviceProfile"`
-	DeliveryItems  []Delivery     `json:"deliveryItems"`
-	Version        int64          `json:"version"`
+	Template       *DeliveryTemplate `json:"template,omitempty"`
+	ServiceProfile ServiceProfile    `json:"serviceProfile"`
+	DeliveryItems  []Delivery        `json:"deliveryItems"`
+	Version        int64             `json:"version"`
 }
 type SignInput struct {
-	ExpectedVersion int64  `json:"expectedVersion"`
-	StudentChoice   string `json:"studentChoice"`
-	StudentID       string `json:"studentId,omitempty"`
-	MatchReason     string `json:"matchReason"`
-	OriginalFileID  string `json:"originalFileId"`
-	Amount          string `json:"amount"`
-	Currency        string `json:"currency"`
-	SignedOn        string `json:"signedOn"`
+	Template        *DeliveryTemplate `json:"template,omitempty"`
+	Plan            *PlanInput        `json:"plan,omitempty"`
+	Collection      *Collection       `json:"collection,omitempty"`
+	ExpectedVersion int64             `json:"expectedVersion"`
+	StudentChoice   string            `json:"studentChoice"`
+	StudentID       string            `json:"studentId,omitempty"`
+	MatchReason     string            `json:"matchReason"`
+	OriginalFileID  string            `json:"originalFileId"`
+	Amount          string            `json:"amount"`
+	Currency        string            `json:"currency"`
+	SignedOn        string            `json:"signedOn"`
 }
 type SignResult struct {
 	ContractID string `json:"contractId"`
@@ -164,6 +187,13 @@ type Staff struct {
 	AdvisorID string `json:"advisorId,omitempty"`
 }
 type AcademicIntake struct {
+	CustomerNumber string         `json:"customerNumber,omitempty"`
+	SalesName      string         `json:"salesName,omitempty"`
+	Project        string         `json:"project,omitempty"`
+	SchoolMajor    string         `json:"schoolMajor,omitempty"`
+	Phone          string         `json:"phone,omitempty"`
+	Nickname       string         `json:"nickname,omitempty"`
+	Note           string         `json:"note,omitempty"`
 	ID             string         `json:"id"`
 	Direct         bool           `json:"direct,omitempty"`
 	StudentID      string         `json:"studentId"`
@@ -173,6 +203,8 @@ type AcademicIntake struct {
 	AssignedStaff  Staff          `json:"assignedStaff"`
 }
 type FinanceIntake struct {
+	Template *DeliveryTemplate `json:"template,omitempty"`
+	CollectionView
 	ContractNumber  string `json:"contractNumber,omitempty"`
 	ID              string `json:"id"`
 	ContractID      string `json:"contractId"`

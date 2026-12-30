@@ -258,7 +258,7 @@ paths:
       operationId: readAdministration
       summary: 管理人员查看授权范围内的部门、员工、重名提示、学生、授课、规则或审计日志
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [units, people, nameCheck, rules, audit, entryStaff, recordStaff, students, lessons, offers, offerResources], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [units, people, nameCheck, rules, deliveryTemplates, deliveryPrices, audit, entryStaff, recordStaff, students, lessons, offers, offerResources], x-go-type: string } }
         - { in: query, name: studentId, description: 仅限学生档案和授课明细，精确匹配学生编号, schema: { type: string, minLength: 36, maxLength: 36 } }
         - { in: query, name: q, schema: { type: string, maxLength: 512 } }
         - { in: query, name: department, schema: { type: string, maxLength: 48 } }
@@ -287,7 +287,7 @@ paths:
       description: 经办人取自当前会话。data 按操作严格校验。实际登录的部门负责人只能办理本部门业务；跨部门授权、全局商品和财务岗位授权由超级管理员办理。不会代签合同或自动支付课时费。
       security: *writeAuth
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, contractAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection, lessonAttendance, lessonDuration, financeDepartment, offer], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, academicHeads, deliveryTemplate, deliveryPrice, deliveryBudget, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, contractAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection, lessonAttendance, lessonDuration, financeDepartment, offer], x-go-type: string } }
       requestBody:
         required: true
         content:
@@ -733,6 +733,16 @@ paths:
         '404': *NotFound
         '422': *Invalid
         default: *Unexpected
+  /sales/choices:
+    get:
+      operationId: getSalesChoices
+      responses:
+        '200':
+          description: Active sales staff and configured academic heads in this department
+          content: { application/json: { schema: { $ref: '#/components/schemas/SalesChoices' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        default: *Unexpected
   /sales/leads:
     get:
       operationId: listSalesLeads
@@ -783,6 +793,44 @@ paths:
         '401': *Unauthenticated
         '403': *Forbidden
         '404': *NotFound
+        '422': *Invalid
+        default: *Unexpected
+    put:
+      operationId: updateSalesLead
+      security: *writeAuth
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LeadEdit' } } }
+      responses:
+        '200':
+          description: Updated sales lead
+          content: { application/json: { schema: { $ref: '#/components/schemas/Lead' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '413': *TooLarge
+        '415': *UnsupportedType
+        '422': *Invalid
+        default: *Unexpected
+  /sales/leads/{id}/collection:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' } ]
+    put:
+      operationId: saveSalesCollection
+      security: *writeAuth
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/CollectionEdit' } } }
+      responses:
+        '200':
+          description: Updated sales lead
+          content: { application/json: { schema: { $ref: '#/components/schemas/Lead' } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        '409': *Conflict
+        '413': *TooLarge
+        '415': *UnsupportedType
         '422': *Invalid
         default: *Unexpected
   /sales/leads/{id}/follow-ups:
@@ -1751,15 +1799,29 @@ paths:
         '409': *Conflict
         '422': *Invalid
         default: *Unexpected
+  /teaching/lessons/{id}/proof-password:
+    get:
+      operationId: getLessonProofPassword
+      summary: 按课次单独读取录屏访问密码，岗位预览不可读取
+      parameters: [{ $ref: '#/components/parameters/ResourceId' }]
+      responses:
+        '200':
+          description: 仅限登记教师、有课次凭证权限的教务和学管，或已提交申报的本部门财务。
+          content: { application/json: { schema: { type: string, maxLength: 128 } } }
+        '401': *Unauthenticated
+        '403': *Forbidden
+        '404': *NotFound
+        default: *Unexpected
   /teaching/tasks/{id}/lesson-quote:
     get:
       operationId: getLessonQuote
-      summary: 按本人任务、业务日期及实际分钟预估费用，不生成申报
+      summary: 按本人任务、业务日期及手填实际课时预估费用，不生成申报
       parameters:
         - { $ref: '#/components/parameters/ResourceId' }
         - { in: query, name: occurredOn, required: true, schema: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' } }
         - { in: query, name: category, required: true, schema: { type: string, minLength: 1, maxLength: 32 } }
         - { in: query, name: minutes, required: true, schema: { type: integer, minimum: 1, maximum: 1440 } }
+        - { in: query, name: actualHours, required: true, schema: { $ref: '#/components/schemas/LessonHours' } }
       responses:
         '200':
           description: 仅使用已批准的课时标准；资料不齐时返回时长和说明，不猜测费率。
@@ -1767,6 +1829,7 @@ paths:
         '401': *Unauthenticated
         '403': *Forbidden
         '404': *NotFound
+        '409': *Conflict
         '422': *Invalid
         default: *Unexpected
   /teaching/tasks/{id}/lessons:
@@ -2061,7 +2124,7 @@ paths:
       operationId: b4LessonRateOptions
       responses:
         '200':
-          description: Current department approved lesson policies and eligible teacher payees.
+          description: Approved lesson policies and eligible teacher payees for this department’s director or finance team.
           content: { application/json: { schema: { $ref: '#/components/schemas/B4LessonRateOptions' } } }
         '401': *Unauthenticated
         '403': *Forbidden
@@ -2088,7 +2151,7 @@ paths:
         content: { application/json: { schema: { $ref: '#/components/schemas/B4LessonRateInput' } } }
       responses:
         '201':
-          description: Pending proposal; no rate takes effect until independent approval.
+          description: Department director or finance proposal pending independent finance approval.
           content: { application/json: { schema: { $ref: '#/components/schemas/B4LessonRate' } } }
         '401': *Unauthenticated
         '403': *Forbidden
@@ -3736,6 +3799,7 @@ components:
       x-go-type-import: { path: yanmingtong/backend/internal/academic, name: academic }
       required: [id, leadId, studentId, kind, content, target, status, notes, completed, version]
       properties:
+        category: { type: string, description: Sales label for a custom delivery. }
         id: { $ref: '#/components/schemas/Id' }
         leadId: { $ref: '#/components/schemas/Id' }
         studentId: { $ref: '#/components/schemas/Id' }
@@ -4143,6 +4207,7 @@ components:
       x-go-type-import: { path: yanmingtong/backend/internal/finance, name: finance }
       required: [units]
       properties:
+        manualHours: { type: boolean, description: 课时为手填小时，单价按小时计。 }
         units: { type: string }
         minutesPerUnit: { type: integer, minimum: 1 }
         rate: { type: string }
@@ -4150,19 +4215,25 @@ components:
         currency: { type: string }
         version: { type: string }
         message: { type: string }
+    LessonHours:
+      type: string
+      description: 教师手填的实际课时（小时），0.01 至 24，最多两位小数，独立于上课分钟。
+      pattern: '^(0\.(0[1-9]|[1-9][0-9]?)|([1-9]|1[0-9]|2[0-3])(\.[0-9]{1,2})?|24(\.0{1,2})?)$'
     B3LessonInput:
       type: object
       additionalProperties: false
       x-go-type: teaching.LessonInput
       x-go-type-import: { path: yanmingtong/backend/internal/teaching, name: teaching }
-      description: 时间段、录屏、授课附件及参会截图均可不填。按实际分钟核价，只有月份和金额的非课时项目另行登记。
-      required: [occurredOn, minutes, category, content]
+      description: 手填实际课时用于核价。参会时间截图必填，时间段、录屏和课程凭证选填。
+      required: [occurredOn, minutes, actualHours, category, content, attendanceFileId]
       properties:
         occurredOn: { type: string, format: date }
         startedAt: { type: string, format: date-time }
-        endedAt: { type: string, format: date-time, description: 可与实际分钟独立登记；须同时提供开始时间，时间段大于零且不超过 24 小时。 }
+        endedAt: { type: string, format: date-time, description: 可与上课分钟独立登记；须同时提供开始时间，时间段大于零且不超过 24 小时。 }
         minutes: { type: integer, minimum: 1, maximum: 1440 }
-        category: { type: string, minLength: 1, maxLength: 32, description: 课程类别可自定义，原文保留；未单独配置的类别按其他核价。 }
+        actualHours: { $ref: '#/components/schemas/LessonHours' }
+        proofPassword: { type: string, minLength: 1, maxLength: 128, writeOnly: true, description: 录屏或网盘访问密码，仅在提供链接时可填。 }
+        category: { type: string, minLength: 1, maxLength: 32, description: 课程类别可自定义，原文保留；未单独配置的自定义类别按其他核价。 }
         content: { type: string, minLength: 1, maxLength: 2048 }
         percent: { type: integer, minimum: 0, maximum: 100 }
         serviceProgress: { type: string, maxLength: 2048, description: 留空时向学生展示授课内容 }
@@ -4192,6 +4263,7 @@ components:
         remark: { type: string }
         attendanceFileId: { $ref: '#/components/schemas/Id' }
         proofFileId: { $ref: '#/components/schemas/Id' }
+        hasProofPassword: { type: boolean }
         proofUrl: { type: string, format: uri, maxLength: 2048, pattern: '^https?://' }
     B3LessonHistory:
       type: object
@@ -4222,6 +4294,7 @@ components:
             currency: { type: string }
             verified: { type: boolean }
         proofFileId: { $ref: '#/components/schemas/Id' }
+        hasProofPassword: { type: boolean }
         proofUrl: { type: string, format: uri, pattern: '^https?://' }
     B3LessonHistoryPage:
       type: object
@@ -4385,6 +4458,8 @@ components:
       x-go-type-import: { path: yanmingtong/backend/internal/teaching, name: teaching }
       required: [id, kind, content, target, status]
       properties:
+        projectOnly: { type: boolean }
+        category: { type: string, description: Sales label for a custom delivery. }
         id: { $ref: '#/components/schemas/Id' }
         studentId: { $ref: '#/components/schemas/Id' }
         studentName: { type: string, description: Returned with the student ID and class for assigned teacher tasks and scoped cases. }
@@ -4960,6 +5035,7 @@ components:
       x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
       required: [units]
       properties:
+        manualHours: { type: boolean, description: 课时为手填小时，单价按小时计。 }
         rate: {type: string}
         amount: {type: string}
         currency: {type: string}
@@ -4974,6 +5050,7 @@ components:
       x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
       required: [teacherId, policyId, version, validFrom, validUntil, rate, approvalRef]
       properties:
+        courseLabel: {type: string, minLength: 1, maxLength: 32, description: 其他政策下的具体课程名称，留空时适用于该政策类别。}
         teacherId: { $ref: '#/components/schemas/Id' }
         policyId: { $ref: '#/components/schemas/Id' }
         version: {type: string, minLength: 1, maxLength: 120}
@@ -4998,6 +5075,7 @@ components:
       required: [id, teacherId, teacherName, policyId, policyVersion, category, currency, minutesPerUnit, version, validFrom, validUntil, rate, approvalRef, creatorId, createdAt, state, canReview]
       properties:
         id: { $ref: '#/components/schemas/Id' }
+        courseLabel: {type: string, minLength: 1, maxLength: 32, description: 其他政策下的具体课程名称，留空时适用于该政策类别。}
         teacherId: { $ref: '#/components/schemas/Id' }
         teacherName: {type: string}
         policyId: { $ref: '#/components/schemas/Id' }
@@ -5090,6 +5168,7 @@ components:
       x-go-type-import: {path: yanmingtong/backend/internal/finance, name: finance}
       required: [teacherId, studentId, deliveryId, minutes, recordedUnits, progressId, progress, content, hasProof, hasAttendance]
       properties:
+        manualHours: { type: boolean, description: 课时为手填小时，单价按小时计。 }
         teacherId: { $ref: '#/components/schemas/Id' }
         studentId: { $ref: '#/components/schemas/Id' }
         teacherName: {type: string}
@@ -5105,6 +5184,7 @@ components:
         hasProof: {type: boolean}
         hasAttendance: {type: boolean}
         proofFileId: { $ref: '#/components/schemas/Id' }
+        hasProofPassword: { type: boolean }
         proofUrl: {type: string}
         entryCategory: {type: string}
         teacherNote: {type: string}
@@ -6426,7 +6506,7 @@ components:
       type: object
       additionalProperties: false
       required: [departmentId, filename, contentType, sha256, size]
-      description: A contract original binds to its sales lead. Task evidence, student material, financial evidence and released educational material bind to a delivery, student, uploader or department respectively. A promotion_image (PNG or JPEG only) uses the blogger's user ID as resourceId and is private to the uploading binding. An announcement attachment uses the publishing department ID as resourceId and may be published once by its uploading binding. Staging grants no read authority. Only course proof for task_evidence (assigned teacher, delivery ID) or lesson_evidence (system administrator or managing department director, student ID) accepts MP4 video with a .mp4 filename up to 128 MiB. Attendance requires a separate PNG or JPEG. All non-video uploads remain limited to 10 MiB.
+      description: Contract originals and sales receipts bind to their sales lead. Task evidence, student material, financial evidence and released educational material bind to a delivery, student, uploader or department respectively. A promotion_image (PNG or JPEG only) uses the blogger's user ID as resourceId and is private to the uploading binding. An announcement attachment uses the publishing department ID as resourceId and may be published once by its uploading binding. Staging grants no read authority. Only course proof for task_evidence (assigned teacher, delivery ID) or lesson_evidence (system administrator or managing department director, student ID) accepts MP4 video with a .mp4 filename up to 128 MiB. Attendance requires a separate PNG or JPEG. All non-video uploads remain limited to 10 MiB.
       not:
         anyOf:
           - properties: { contentType: { enum: [video/mp4] } }
@@ -6442,7 +6522,7 @@ components:
         - properties: { purpose: { enum: [department_material] } }
           not: { anyOf: [{required: [leadId]}, {required: [resourceId]}] }
         - required: [purpose, leadId]
-          properties: { purpose: { enum: [contract_original] } }
+          properties: { purpose: { enum: [contract_original, sales_receipt] } }
           not: { required: [resourceId] }
         - required: [purpose, resourceId]
           properties: { purpose: { enum: [task_evidence, student_material, finance_evidence, library_material, promotion_image, announcement, lesson_evidence] } }
@@ -6450,8 +6530,8 @@ components:
       properties:
         purpose:
           type: string
-          enum: [department_material, contract_original, task_evidence, student_material, finance_evidence, library_material, promotion_image, announcement, lesson_evidence]
-          x-enum-varnames: [DepartmentMaterial, ContractOriginal, TaskEvidence, StudentMaterial, FinanceEvidence, LibraryMaterial, PromotionImage, AnnouncementPurpose, LessonEvidence]
+          enum: [department_material, contract_original, sales_receipt, task_evidence, student_material, finance_evidence, library_material, promotion_image, announcement, lesson_evidence]
+          x-enum-varnames: [DepartmentMaterial, ContractOriginal, SalesReceipt, TaskEvidence, StudentMaterial, FinanceEvidence, LibraryMaterial, PromotionImage, AnnouncementPurpose, LessonEvidence]
         resourceId: { $ref: '#/components/schemas/Id' }
         leadId: { $ref: '#/components/schemas/Id' }
         departmentId: { $ref: '#/components/schemas/Id' }
@@ -6715,20 +6795,159 @@ components:
         source: { $ref: '#/components/schemas/ReferralSource' }
         intention: { $ref: '#/components/schemas/ShortText' }
         groupedAt: { type: string, format: date-time }
+    RuleTask:
+      type: object
+      additionalProperties: false
+      x-go-type: acquisition.RuleTask
+      x-go-type-import: *acquisitionPackage
+      required: [category, name, quantity, unit, acceptance]
+      properties:
+        category: { type: string, minLength: 1, maxLength: 40 }
+        name: { $ref: '#/components/schemas/ShortText' }
+        quantity: { type: integer, minimum: 1, maximum: 10000 }
+        unit: { type: string, minLength: 1, maxLength: 16 }
+        acceptance: { type: string, minLength: 1, maxLength: 1800 }
+        deadline: { $ref: '#/components/schemas/CivilDate' }
+        time: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+    RuleItem:
+      type: object
+      additionalProperties: false
+      x-go-type: acquisition.RuleItem
+      x-go-type-import: *acquisitionPackage
+      required: [title, amount, gift, tasks]
+      properties:
+        title: { $ref: '#/components/schemas/ShortText' }
+        amount: { $ref: '#/components/schemas/Money' }
+        gift: { type: boolean }
+        tasks: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/RuleTask' } }
+    RefundTier:
+      type: object
+      additionalProperties: false
+      x-go-type: acquisition.RefundTier
+      x-go-type-import: *acquisitionPackage
+      required: [condition, percent]
+      properties:
+        condition: { type: string, minLength: 1, maxLength: 256 }
+        percent: { $ref: '#/components/schemas/Money' }
+    RefundRules:
+      type: object
+      additionalProperties: false
+      x-go-type: acquisition.RefundRules
+      x-go-type-import: *acquisitionPackage
+      required: [termination, outcome, tiers]
+      properties:
+        termination: { $ref: '#/components/schemas/LongText' }
+        outcome: { $ref: '#/components/schemas/LongText' }
+        hourlyDeduction: { $ref: '#/components/schemas/Money' }
+        terminationPercent: { $ref: '#/components/schemas/Money' }
+        tiers: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/RefundTier' } }
+    DeliveryTerms:
+      type: object
+      additionalProperties: false
+      x-go-type: acquisition.DeliveryTerms
+      x-go-type-import: *acquisitionPackage
+      required: [items, refund, paymentTerms]
+      properties:
+        items: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/RuleItem' } }
+        paymentTerms: { $ref: '#/components/schemas/LongText' }
+        refund: { $ref: '#/components/schemas/RefundRules' }
+    DeliveryTemplate:
+      type: object
+      additionalProperties: false
+      x-go-type: acquisition.DeliveryTemplate
+      x-go-type-import: *acquisitionPackage
+      required: [id, track, version, name, projectOnly, terms]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        track: { type: string, enum: [设计, 文科, 理工] }
+        version: { $ref: '#/components/schemas/Version' }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        projectOnly: { type: boolean }
+        terms: { $ref: '#/components/schemas/DeliveryTerms' }
+    SalesChoices:
+      type: object
+      x-go-type: acquisition.SalesChoices
+      x-go-type-import: *acquisitionPackage
+      required: [sales, majors, templates]
+      properties:
+        templates: { type: array, items: { $ref: '#/components/schemas/DeliveryTemplate' } }
+        sales:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              name: { type: string }
+        majors:
+          type: array
+          items:
+            type: object
+            required: [id, name, head]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              name: { type: string, enum: [设计, 理工, 文科] }
+              head: { type: string }
+    LeadEdit:
+      type: object
+      additionalProperties: false
+      x-go-type: acquisition.LeadEdit
+      x-go-type-import: *acquisitionPackage
+      required: [expectedVersion, profile]
+      properties:
+        expectedVersion: { $ref: '#/components/schemas/Version' }
+        profile: { $ref: '#/components/schemas/LeadInput' }
+    SalesCollection:
+      type: object
+      additionalProperties: false
+      x-go-type: acquisition.Collection
+      x-go-type-import: *acquisitionPackage
+      required: [evidenceId, accountType, company, installments]
+      properties:
+        evidenceId: { $ref: '#/components/schemas/Id' }
+        accountType: { type: string, enum: [公户, 私户] }
+        company: { $ref: '#/components/schemas/ShortText' }
+        privateNote: { $ref: '#/components/schemas/LongText' }
+        installments:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [time, amount, received]
+            properties:
+              time: { type: string, maxLength: 16 }
+              amount: { $ref: '#/components/schemas/Money' }
+              received: { type: boolean }
+    CollectionEdit:
+      type: object
+      additionalProperties: false
+      x-go-type: acquisition.CollectionEdit
+      x-go-type-import: *acquisitionPackage
+      required: [expectedVersion, collection, submit]
+      properties:
+        expectedVersion: { $ref: '#/components/schemas/Version' }
+        collection: { $ref: '#/components/schemas/SalesCollection' }
+        submit: { type: boolean }
     LeadInput:
       type: object
       additionalProperties: false
       x-go-type: acquisition.LeadInput
       x-go-type-import: *acquisitionPackage
       description: referralId and matchReason are supplied together when creating from a referral.
-      required: [customerName, date, source, project, schoolMajor, currency]
+      required: [customerName, date, source, project, currency]
       properties:
+        phone: { type: string, maxLength: 32 }
+        note: { $ref: '#/components/schemas/LongText' }
+        responsibleId: { $ref: '#/components/schemas/Id' }
+        initialStatus: { $ref: '#/components/schemas/OpenStatus' }
         customerName: { $ref: '#/components/schemas/ShortText' }
         nickname: { $ref: '#/components/schemas/ShortText' }
         date: { $ref: '#/components/schemas/CivilDate' }
         source: { $ref: '#/components/schemas/ShortText' }
         project: { $ref: '#/components/schemas/ShortText' }
-        schoolMajor: { $ref: '#/components/schemas/ShortText' }
+        schoolMajor: { type: string, maxLength: 128 }
         teacherId: { $ref: '#/components/schemas/Id' }
         quotedAmount: { $ref: '#/components/schemas/Money' }
         currency: { $ref: '#/components/schemas/Currency' }
@@ -6741,6 +6960,19 @@ components:
       x-go-type-import: *acquisitionPackage
       required: [customerName, date, source, project, schoolMajor, currency, id, salesId, departmentId, origin, status, signed, version]
       properties:
+        phone: { type: string, maxLength: 32 }
+        note: { $ref: '#/components/schemas/LongText' }
+        responsibleId: { $ref: '#/components/schemas/Id' }
+        collection: { $ref: '#/components/schemas/SalesCollection' }
+        submittedAt: { type: string, format: date-time }
+        evidenceName: { type: string }
+        customerNumber: { type: string }
+        responsibleName: { type: string }
+        updatedAt: { type: string, format: date-time }
+        updatedBy: { type: string }
+        originalName: { type: string }
+        academicHead: { type: string }
+        unassigned: { type: integer }
         contractNumber: {type: string}
         businessDepartment: {type: string}
         bloggerName: {type: string}
@@ -6818,6 +7050,7 @@ components:
       x-go-type: acquisition.ServiceProfile
       x-go-type-import: *acquisitionPackage
       properties:
+        majorName: { type: string, maxLength: 128 }
         level: { $ref: '#/components/schemas/ShortText' }
         targetSchool: { $ref: '#/components/schemas/ShortText' }
         destination: { $ref: '#/components/schemas/ShortText' }
@@ -6835,6 +7068,7 @@ components:
       description: Omit id to add a new delivery. Retained IDs must be unique and belong to this draft.
       required: [content]
       properties:
+        category: { type: string, maxLength: 40 }
         content: { $ref: '#/components/schemas/LongText' }
         target: { $ref: '#/components/schemas/LongText' }
         deadline: { $ref: '#/components/schemas/CivilDate' }
@@ -6848,6 +7082,8 @@ components:
       x-go-type-import: *acquisitionPackage
       required: [content, id]
       properties:
+        teacherName: { type: string }
+        category: { type: string, maxLength: 40 }
         content: { $ref: '#/components/schemas/LongText' }
         target: { $ref: '#/components/schemas/LongText' }
         deadline: { $ref: '#/components/schemas/CivilDate' }
@@ -6871,6 +7107,7 @@ components:
       x-go-type-import: *acquisitionPackage
       required: [serviceProfile, deliveryItems, version]
       properties:
+        template: { $ref: '#/components/schemas/DeliveryTemplate' }
         serviceProfile: { $ref: '#/components/schemas/ServiceProfile' }
         deliveryItems: { type: array, items: { $ref: '#/components/schemas/Delivery' } }
         version: { $ref: '#/components/schemas/Version' }
@@ -6887,6 +7124,9 @@ components:
         - properties: { studentChoice: { enum: [existing] } }
           required: [studentId]
       properties:
+        template: { $ref: '#/components/schemas/DeliveryTemplate' }
+        plan: { $ref: '#/components/schemas/PlanInput' }
+        collection: { $ref: '#/components/schemas/SalesCollection' }
         expectedVersion: { $ref: '#/components/schemas/Version' }
         studentChoice: { type: string, enum: [new, existing] }
         studentId: { $ref: '#/components/schemas/Id' }
@@ -6922,6 +7162,13 @@ components:
       description: Academic handoff. Financial facts and original file references are never included.
       required: [id, studentId, customerName, serviceProfile, deliveryItems, assignedStaff]
       properties:
+        customerNumber: { type: string }
+        salesName: { type: string }
+        project: { type: string }
+        schoolMajor: { type: string }
+        phone: { type: string }
+        nickname: { type: string }
+        note: { type: string }
         direct: { type: boolean, description: 直接建档而非销售签约 }
         id: { $ref: '#/components/schemas/Id' }
         studentId: { $ref: '#/components/schemas/Id' }
@@ -6937,6 +7184,10 @@ components:
       description: Finance handoff. originalFileRef is a file ID, not a storage URL.
       required: [id, contractId, studentId, customerName, source, project, schoolMajor, salesId, amount, currency, originalFileRef, signedOn, receiptStatus]
       properties:
+        template: { $ref: '#/components/schemas/DeliveryTemplate' }
+        collection: { $ref: '#/components/schemas/SalesCollection' }
+        submittedAt: { type: string, format: date-time }
+        evidenceName: { type: string }
         contractNumber: {type: string}
         id: { $ref: '#/components/schemas/Id' }
         contractId: { $ref: '#/components/schemas/Id' }

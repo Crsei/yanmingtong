@@ -165,7 +165,7 @@ func TestB6Journey(t *testing.T) {
 		percent := 40
 		l := decodeB1[teaching.Receipt](t, teacher.call(t, "POST", base+"/lessons", teaching.LessonInput{
 			Percent: &percent, Content: "仅内部评语", Remark: "仅内部核算", ServiceProgress: "完成论文初稿", OccurredOn: week,
-			StartedAt: week + "T10:00:00Z", Minutes: 90, Category: "论文", ProofFileID: proofFile, AttendanceFileID: attendance}, nil, 201))
+			StartedAt: week + "T10:00:00Z", Minutes: 90, ActualHours: "1.50", Category: "论文", ProofFileID: proofFile, AttendanceFileID: attendance}, nil, 201))
 		lesson = l.ID
 		task := decodeB1[teaching.Task](t, teacher.call(t, "GET", base, nil, nil, 200))
 		if len(task.Progress) != 1 || task.Progress[0].Percent != 40 {

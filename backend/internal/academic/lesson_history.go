@@ -24,6 +24,7 @@ type LessonHistory struct {
 	Content           string      `json:"content"`
 	ProofFileID       *string     `json:"proofFileId,omitempty"`
 	ProofURL          *string     `json:"proofUrl,omitempty"`
+	HasProofPassword  bool        `json:"hasProofPassword,omitempty"`
 	AttendancePending bool        `json:"attendancePending"`
 	Cost              *LessonCost `json:"cost,omitempty"`
 }
@@ -43,10 +44,10 @@ type LessonHistoryPage struct {
 // Being responsible for a different plan of the same student is not a grant.
 const lessonPlanScope = `SELECT p.lead_id,p.student_id,
  (b.role='advisor' AND EXISTS(SELECT FROM edu_advisor_access a WHERE a.binding_id=b.id AND a.capability='feeView' AND a.enabled)) can_see_cost
- FROM edu_plans p
+ FROM edu_visible_plans p
  JOIN edu_active_bindings b ON b.id=$4 AND b.department_id=p.department_id AND b.role=$3
  AND (b.major_id IS NULL OR b.major_id=p.major_id)
- WHERE p.lead_id=$1 AND p.department_id=$2
+ WHERE p.department_id=$2
  AND (b.role IN ('academic','director') OR (b.role='advisor' AND p.advisor_binding_id=b.id))`
 
 // A business read does not confer attachment access. These are the existing
@@ -65,7 +66,7 @@ func PlanLessons(ctx context.Context, s *domain.Store, a core.Actor, lead, curso
 		if limit < 1 || limit > 100 {
 			return LessonHistoryPage{}, domain.Invalid("limit")
 		}
-		page, err := domain.ScanJSON[LessonHistoryPage](tx.QueryRow(ctx, `WITH plan AS (`+lessonPlanScope+`),
+		page, err := domain.ScanJSON[LessonHistoryPage](tx.QueryRow(ctx, `WITH plan AS (`+lessonPlanScope+` AND p.lead_id=$1),
  lessons AS NOT MATERIALIZED (SELECT l.id,l.delivery_id,l.student_id,l.teacher_id,l.occurred_on,l.started_at,l.ended_at,
  l.minutes,l.units,l.category,l.entry_category,l.progress_id,l.proof_file_id,l.proof_url,l.created_at,
  l.entry_category IS NOT NULL AND l.attendance_file_id IS NULL AS needs_proof,l.entry_fee,p.can_see_cost
@@ -82,6 +83,7 @@ func PlanLessons(ctx context.Context, s *domain.Store, a core.Actor, lead, curso
  'cost',CASE WHEN l.can_see_cost AND coalesce(c.amount,l.entry_fee) IS NOT NULL THEN
  jsonb_build_object('amount',coalesce(c.amount,l.entry_fee)::text,'currency',coalesce(c.currency,'CNY'),'verified',c.id IS NOT NULL) END,
  'proofFileId',CASE WHEN `+lessonProofVisible+` THEN l.proof_file_id END,
+ 'hasProofPassword',$3 IN ('academic','advisor') AND EXISTS(SELECT FROM edu_lesson_facts x WHERE x.id=l.id AND x.proof_password IS NOT NULL),
  'proofUrl',CASE WHEN $3 IN ('academic','advisor') THEN l.proof_url END))
  ORDER BY l.occurred_on DESC,l.created_at DESC,l.id DESC)
  FROM page l JOIN users u ON u.id=l.teacher_id JOIN edu_progress_facts p ON p.id=l.progress_id
@@ -96,5 +98,25 @@ func PlanLessons(ctx context.Context, s *domain.Store, a core.Actor, lead, curso
 			page.NextCursor = page.Items[limit-1].ID
 		}
 		return page, nil
+	})
+}
+
+// Read the secret on explicit request only. Recheck the current assignment,
+// plan or submitted claim instead of trusting possession of a lesson ID.
+func LessonProofPassword(ctx context.Context, s *domain.Store, a core.Actor, id string) (string, error) {
+	return domain.Run(ctx, s, a, []string{"teacher", "academic", "advisor", "finance"}, func(tx pgx.Tx) (string, error) {
+		var password string
+		err := tx.QueryRow(ctx, `SELECT x.proof_password
+   FROM edu_recorded_lessons l JOIN edu_lesson_facts x ON x.id=l.id
+   JOIN edu_services d ON d.id=l.delivery_id
+   WHERE l.id=$1 AND x.proof_password IS NOT NULL AND (
+     ($3='teacher' AND l.recorded_by_teacher=$4 AND edu_task_access(l.delivery_id,$4))
+     OR ($3 IN ('academic','advisor') AND EXISTS(`+lessonPlanScope+` AND p.lead_id=d.lead_id AND p.student_id=l.student_id))
+     OR ($3='finance' AND EXISTS(SELECT FROM fin_claims c WHERE c.kind='lesson' AND c.source_id=l.id
+        AND c.department_id=$2 AND c.state<>'draft')))`, id, a.DepartmentID, a.Role, a.BindingID).Scan(&password)
+		if err != nil {
+			return "", err
+		}
+		return password, domain.Audit(ctx, tx, a, "teaching.lesson.password.read", "lesson", id, "", 1)
 	})
 }

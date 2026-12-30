@@ -21,6 +21,8 @@ const unitsQuery = `SELECT json_build_object('id',d.id,'code',d.code,'name',d.na
  'financeDepartment',d.finance_department,
  'members',(SELECT count(DISTINCT user_id) FROM edu_active_bindings WHERE department_id=d.id),
  'directors',(SELECT string_agg(u.display_name,'、' ORDER BY u.display_name) FROM edu_active_bindings b JOIN users u ON u.id=b.user_id WHERE b.department_id=d.id AND b.role='director'),
+ 'academics',ARRAY(SELECT json_build_object('id',b.id,'name',u.display_name) FROM edu_active_bindings b JOIN users u ON u.id=b.user_id WHERE b.department_id=d.id AND b.role='academic' ORDER BY u.display_name,b.id),
+ 'heads',coalesce((SELECT json_object_agg(h.track,h.binding_id) FROM edu_major_heads h WHERE h.department_id=d.id),'{}'),
  'majors',ARRAY(SELECT json_build_object('code',m.code,'name',m.name) FROM majors m WHERE m.department_id=d.id ORDER BY m.code))
  FROM departments d WHERE $1='' OR d.id=nullif($1,'')::uuid ORDER BY d.code`
 
@@ -100,6 +102,8 @@ func (s *Service) Read(ctx context.Context, session identity.Session, view strin
 			return err
 		}
 		switch view {
+		case "deliveryTemplates", "deliveryPrices":
+			items, err = deliveryRuleRows(ctx, tx, view, scope.code, q)
 		case "offers", "offerResources":
 			if !session.SystemAdmin {
 				return outsideDepartment()

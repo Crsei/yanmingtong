@@ -71,7 +71,7 @@ func lockSelection(ctx context.Context, tx pgx.Tx, dept string, items []BulkTarg
 	if write {
 		lock = ` FOR SHARE OF p FOR UPDATE OF d`
 	}
-	rows, err := tx.Query(ctx, `SELECT d.id::text,d.version FROM edu_plans p JOIN edu_services d USING(lead_id)
+	rows, err := tx.Query(ctx, `SELECT d.id::text,d.version FROM edu_visible_plans p JOIN edu_services d USING(lead_id)
  WHERE p.department_id=$1 AND d.id=ANY($2::uuid[]) ORDER BY d.id`+lock, dept, ids)
 	if err != nil {
 		return nil, err
@@ -94,7 +94,7 @@ func lockSelection(ctx context.Context, tx pgx.Tx, dept string, items []BulkTarg
 
 // A binding must cover the intersection of all selected majors and service
 // kinds. Eligibility is unique per (binding, kind), so each match counts once.
-const bulkTeacherMatches = ` FROM edu_services d JOIN edu_plans p USING(lead_id)` + qualifiedTeacher + `
+const bulkTeacherMatches = ` FROM edu_services d JOIN edu_visible_plans p USING(lead_id)` + qualifiedTeacher + `
  WHERE d.id=ANY($1::uuid[]) AND e.kind=d.kind`
 
 func ListBulkTeachers(ctx context.Context, s *domain.Store, a core.Actor, in BulkSelection) (BulkTeachers, error) {

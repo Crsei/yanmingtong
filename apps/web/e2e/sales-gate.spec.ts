@@ -12,6 +12,6 @@ test('@sales-gate 销售从正式工作台进入本人客户列表和详情', as
   await expect(page).toHaveURL(url => url.pathname === `${salesPath}/${lead.id}`);
   await page.reload();
   const detail = page.getByRole('dialog', { name: `${lead.customerName} · 客户详情` });
-  await expect(detail.getByRole('heading', { name: '基本信息', exact: true })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '基本信息', exact: true, pressed: true })).toBeVisible();
   await expect(detail.getByRole('button', { name: '学生服务初始信息' })).toBeVisible();
 });

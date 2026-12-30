@@ -7,12 +7,13 @@ import (
 	"yanmingtong/backend/internal/domain"
 )
 
-const deliveryJSON = `jsonb_strip_nulls(jsonb_build_object('id',d.id,'kind',d.kind,'content',d.content,'target',d.target,'status',d.status,'deadline',d.deadline,'teacherId',d.teacher_id,'alert',edu_delivery_alert(d.id,statement_timestamp())))`
-const teacherDeliveryJSON = `(` + deliveryJSON + ` || jsonb_build_object('studentId',d.student_id,'studentName',s.customer_name,'classType',coalesce(p.class_type,'')))`
+const deliveryJSON = `jsonb_strip_nulls(jsonb_build_object('id',d.id,'kind',d.kind,'category',CASE WHEN d.kind='other' THEN (SELECT nullif(o.category,'') FROM acq_deliveries o WHERE o.id=d.id) END,'content',d.content,'target',d.target,'status',d.status,'deadline',d.deadline,'teacherId',d.teacher_id,'alert',edu_delivery_alert(d.id,statement_timestamp())))`
+const teacherDeliveryJSON = `(` + deliveryJSON + ` || jsonb_build_object('projectOnly',EXISTS(SELECT FROM fin_delivery_methods m WHERE m.delivery_id=d.id AND m.method='project'),'studentId',d.student_id,'studentName',s.customer_name,'classType',coalesce(p.class_type,'')))`
 const progressJSON = `jsonb_build_object('id',f.id,'teacherId',f.teacher_id,'percent',f.percent,'description',f.description,'serviceProgress',f.service_progress,'createdAt',f.created_at)`
 const lessonJSON = `jsonb_strip_nulls(jsonb_build_object('id',l.id,'teacherId',l.teacher_id,'progressId',l.progress_id,'occurredOn',l.occurred_on,'startedAt',l.started_at,'endedAt',l.ended_at,'minutes',l.minutes,
  'units',CASE WHEN l.entry_binding_id IS NULL THEN l.units::text ELSE round(l.units,2)::text END,
  'category',l.category,'entryCategory',l.entry_category,'adminEntered',l.entry_binding_id IS NOT NULL,'proofFileId',l.proof_file_id,'proofUrl',l.proof_url,
+ 'hasProofPassword',l.recorded_by_teacher=$2 AND EXISTS(SELECT FROM edu_lesson_facts x WHERE x.id=l.id AND x.proof_password IS NOT NULL),
  'quote',CASE WHEN l.recorded_by_teacher=$2 THEN l.teacher_quote END,'remark',CASE WHEN l.recorded_by_teacher=$2 THEN l.teacher_note END,
  'attendanceFileId',CASE WHEN l.recorded_by_teacher=$2 THEN l.attendance_file_id END))`
 const weeklyJSON = `jsonb_build_object('id',w.id,'actorId',w.actor_id,'occurredOn',w.occurred_on,'weekStart',w.week_start,'contactResult',w.contact_result,'output',w.output,'feedback',w.feedback,'teacherProgress',w.teacher_progress,'issue',w.issue,'riskLevel',w.risk_level,'risk',w.risk)`

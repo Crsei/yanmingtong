@@ -122,7 +122,7 @@ func sources(ctx context.Context, s *domain.Store, a core.Actor, q Filter, roles
  SELECT jsonb_build_object('items',coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
  'id',x.id,'kind',x.kind,'category',x.category,'occurredOn',x.occurred_on,'payeeId',x.payee_id,'studentId',x.student_id,
  'currency',x.currency,'basis',x.basis::text,'description',x.description,
- 'lesson',(SELECT jsonb_build_object(`+lessonFields+`,'entryCategory',CASE WHEN l.entry_binding_id IS NOT NULL THEN l.entry_category END,'quote',(SELECT jsonb_strip_nulls(jsonb_build_object('rate',q.rate::text,'amount',q.amount::text,'currency',q.currency,'version',q.version,'units',q.units::text,'minutesPerUnit',q.minutes_per_unit,'message',q.message)) FROM (`+lessonPricingSQL+`)q WHERE q.id=l.id))`+lessonTables+`WHERE x.kind='lesson' AND l.id=x.id AND st.department_id=x.department_id
+ 'lesson',(SELECT jsonb_build_object(`+lessonFields+`,'entryCategory',CASE WHEN l.entry_binding_id IS NOT NULL THEN l.entry_category END,'quote',(SELECT jsonb_strip_nulls(jsonb_build_object('manualHours',l.teacher_quote @> '{"manualHours":true}','rate',q.rate::text,'amount',q.amount::text,'currency',q.currency,'version',q.version,'units',q.units::text,'minutesPerUnit',q.minutes_per_unit,'message',q.message)) FROM (`+lessonPricingSQL+`)q WHERE q.id=l.id))`+lessonTables+`WHERE x.kind='lesson' AND l.id=x.id AND st.department_id=x.department_id
  AND (NOT $2 OR edu_task_access(l.delivery_id,$6)))
  )) ORDER BY x.id),'[]')) FROM page x`, a.DepartmentID, own, a.UserID, q.Cursor, q.limit(), a.BindingID))
 	})

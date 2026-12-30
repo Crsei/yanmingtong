@@ -72,7 +72,7 @@ func requestDigest(f File, digest []byte, target uploadTarget) []byte {
 	// An empty lead denotes a teaching material. Keep its exact B0 digest
 	// so a replay (including a reclaimed upload) survives the B1 migration.
 	if target.leadID != "" {
-		fmt.Fprintf(h, "\x00contract_original\x00%s", target.leadID)
+		fmt.Fprintf(h, "\x00%s\x00%s", target.purpose, target.leadID)
 	} else if target.resourceID != "" {
 		fmt.Fprintf(h, "\x00%s\x00%s", target.purpose, target.resourceID)
 	}

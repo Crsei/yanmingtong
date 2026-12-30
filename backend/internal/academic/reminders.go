@@ -122,7 +122,7 @@ func DeliveryReminders(ctx context.Context, s *domain.Store, a core.Actor, id st
 			return DeliveryReminderHistory{}, domain.Invalid("id")
 		}
 		var scoped string
-		if err := tx.QueryRow(ctx, `SELECT d.id::text FROM edu_services d JOIN edu_plans p USING(lead_id) WHERE d.id=$1 AND p.department_id=$2`, id, a.DepartmentID).Scan(&scoped); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT d.id::text FROM edu_services d JOIN edu_visible_plans p USING(lead_id) WHERE d.id=$1 AND p.department_id=$2`, id, a.DepartmentID).Scan(&scoped); err != nil {
 			return DeliveryReminderHistory{}, err
 		}
 		rows, err := tx.Query(ctx, `SELECT `+reminderFields+` FROM edu_delivery_reminders WHERE delivery_id=$1 ORDER BY created_at DESC,id DESC`, scoped)

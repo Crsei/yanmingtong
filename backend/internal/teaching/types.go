@@ -70,6 +70,7 @@ type Lesson struct {
 	StartedAt        string               `json:"startedAt,omitempty"`
 	EndedAt          string               `json:"endedAt,omitempty"`
 	EntryCategory    string               `json:"entryCategory,omitempty"`
+	HasProofPassword bool                 `json:"hasProofPassword,omitempty"`
 	AdminEntered     bool                 `json:"adminEntered,omitempty"`
 	Quote            *finance.LessonQuote `json:"quote,omitempty"`
 	Remark           string               `json:"remark,omitempty"`
@@ -119,6 +120,8 @@ type Ticket struct {
 }
 
 type Delivery struct {
+	ProjectOnly bool    `json:"projectOnly,omitempty"`
+	Category    string  `json:"category,omitempty"`
 	ID          string  `json:"id"`
 	StudentID   string  `json:"studentId,omitempty"`
 	StudentName string  `json:"studentName,omitempty"`

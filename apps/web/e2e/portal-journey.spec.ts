@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { components } from '@yanmingtong/api-client';
-import { bindPortalStudent, grantAdmission, loginPortal, portalEnv, portalPDF, portalPhoto, privateUpload, result } from './portal-fixture';
+import { configureJourneyHeads, bindPortalStudent, grantAdmission, loginPortal, portalEnv, portalPDF, portalPhoto, privateUpload, result } from './portal-fixture';
 
 type Schema = components['schemas'];
 type Scope = Page | Locator;
@@ -47,24 +47,31 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
   const lead = await test.step('销售明确选择转介并保留依据', async () => {
     await loginPortal(page, 'sales'); await page.goto('/sales/leads');
     await button(page, '新增客户').click();
-    const form = page.getByRole('dialog', { name: '新增客户' });
+    const form = page.locator('#customer-editor');
+    await form.locator('summary').click();
     await field(form, '创建方式').selectOption('blogger');
-    await fill(form, { 客户姓名: customer, 客户网名: nick, 日期: today(), 来源: '验收咨询', 项目: '论文指导', 院校专业: '示例院校工科', 报价金额: '1400.00' });
+    await fill(form, { 客户姓名: customer, '微信名 / 网名': nick, 登记日期: today(), 来源: '验收咨询', 项目: '论文指导', 院校专业: '示例院校工科', 意向金额: '1400.00' });
     await field(form, '候选姓名或微信名').fill(nick); await button(form, '查询候选').click();
     await button(form, `选择候选 ${nick} ${referral.id}`).click();
     await field(form, '确认依据').fill('已核对来访者微信名和转介日期');
     await portalPhoto(page, 'lead-entry');
-    const r = await result<'Lead'>(page, 'POST', '/sales/leads', 201, () => button(form, '保存客户').click());
+    const r = await result<'Lead'>(page, 'POST', '/sales/leads', 201, () => button(form, '保存').click());
     expect(r).toMatchObject({ referralId: referral.id, origin: 'blogger' });
+    await link(page,customer).click();
     await expect(link(page, '签单与初始服务')).toBeVisible();
     await portalPhoto(page, 'sales-customer');
     await link(page, '签单与初始服务').click();
     return r;
   });
   const record = await test.step('销售保存初始计划、上传独立 PDF 并正式签约', async () => {
-    await fill(page, { 目标学校: '售前示例院校', 届别: cohort, '所属专业 ID': portalEnv('E2E_MAJOR_ID'), 服务状态: 'active' });
+    const resetHeads=await configureJourneyHeads(page);
+    try {
+    await loginPortal(page,'sales');
+    await page.goto('/sales/contracts/'+lead.id);
+    await fill(page, { 目标学校: '售前示例院校', 届别: cohort, 班型:'精品班', 服务状态: 'active' });
+    await field(page, '专业').selectOption(portalEnv('E2E_MAJOR_ID'));
     await button(page, '添加交付').click();
-    await fill(page, { 交付内容: paper, 交付目标: '提交一版初稿', 交付截止日期: nextDay(), 当前状态: 'open' });
+    await fill(page, { 交付类目:'论文', 交付内容: paper, 交付目标: '提交一版初稿', 交付截止日期: nextDay(), 当前状态: 'open' });
     const plan = await result<'PlanView'>(page, 'PUT', `/sales/leads/${lead.id}/plan`, 200, () => button(page, '保存服务规划').click());
     await expect(page.getByText(/已保存服务规划，版本/)).toBeVisible();
     await page.goto(`/sales/contracts/${lead.id}#sign`);
@@ -75,16 +82,20 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
     await portalPhoto(page, 'contract-sign-narrow');
     await page.setViewportSize({ width: 1440, height: 900 });
     const original = await privateUpload(page, '合同原件', 'signed-portal-contract.pdf');
-    await field(page, '新建独立学生档案').check();
-    await fill(page, { 身份核对依据: '签署人已独立核验；建立新生档案', 实签金额: '1000.20', 签署日期: today() });
+    await privateUpload(page, '收款凭证', 'customer-payment.pdf');
+    await signing.getByLabel('合同金额').fill('1000.20');
+    await fill(page,{签署日期:today(),第1笔收款时间:today()+'T10:00',第1笔金额:'400.20',收款公司:'销售填报单位'});
+    await button(page,'＋ 添加收款 / 待收款').click();
+    await field(page,'第2笔收款时间').fill(nextDay()+'T10:00');
     await portalPhoto(page, 'contract-sign');
-    const signed = await result<'SignResult'>(page, 'POST', `/sales/leads/${lead.id}/sign`, 201, () => button(page, '确认签约').click());
-    await expect(page.getByText('签约回执', { exact: true })).toBeVisible();
+    const signed = await result<'SignResult'>(page, 'POST', `/sales/leads/${lead.id}/sign`, 201, () => button(page, '确认签单').click());
+    await expect(page.getByText('签单成功，学生档案已自动同步', { exact: true })).toBeVisible();
     await portalPhoto(page, 'contract-signed');
     bindPortalStudent(signed.studentId);
     const [delivery] = plan.deliveryItems;
     if (!delivery) throw new Error('No delivery returned for the signed plan.');
     return { ...signed, original: original.id, delivery: delivery.id };
+    } finally { resetHeads(); }
   });
   const intakeId = await test.step('教务收到同一学生及交付而非原件或金额；分配学管和教师', async () => {
     await loginPortal(page, 'academic'); await page.goto('/academic/students');
@@ -116,11 +127,12 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
     await field(custom, '交付状态').selectOption('done');
     await expect(custom).toContainText('完成后不再自动提醒');
     await field(custom, '交付状态').selectOption('open');
-    await expect(field(custom, '教师绑定编号')).toHaveCount(0);
+    await expect(field(custom, '教师绑定编号')).toBeVisible();
     await portalPhoto(page, 'academic-custom-service');
     await button(custom, '取消').click();
     await link(page, paper).click(); await button(page, '修改交付').click();
-    await field(page, '服务类别').selectOption('paper');
+    await expect(field(page, '服务类别')).toHaveValue('paper');
+    await field(page,'备注').fill('已核对合同服务类别');
     await portalPhoto(page, 'academic-delivery-drawer');
     await result<'B2Delivery'>(page, 'PATCH', `/academic/deliveries/${record.delivery}`, 200, () => button(page, '保存交付').click());
     await button(page, '完成').click();
@@ -130,7 +142,7 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
     await expect(deliveryCard).toContainText('待指派');
     await portalPhoto(page, 'assignment-student');
     await link(deliveryCard, '教师分配').click();
-    await field(page, '教师绑定编号').fill(portalEnv('E2E_TEACHER_BINDING'));
+    await field(page, '授课教师').selectOption(portalEnv('E2E_TEACHER_BINDING'));
     await portalPhoto(page, 'academic-assignment');
     await result<'B2Delivery'>(page, 'PUT', `/academic/deliveries/${record.delivery}/assignments`, 200, () => button(page, '指派老师').click());
     await page.goto('/academic/deliveries?assignment=missing');
@@ -260,7 +272,8 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
     const noRisk: Schema['B2Supervision'] = await supervision.json();
     expect(noRisk.riskStudents.find(s => s.studentId === record.studentId)?.reasons.some(r => r.kind === 'follow_up') ?? false).toBe(false);
     await fill(page, { ...weekly, 风险说明: privateRisk }); await field(page, '风险等级').selectOption('high');
-    await button(page, '提交周跟进').click(); await expect(page.getByText(privateRisk, { exact: true })).toBeVisible();
+    await result<'B3Receipt'>(page, 'POST', `/students/${record.studentId}/weekly-follow-ups`, 201, () => button(page, '提交周跟进').click());
+    await expect(page.getByText(privateRisk, { exact: true })).toBeVisible();
     await loginPortal(page, 'academic'); await page.goto('/academic/risks');
     const risk = page.getByRole('article').filter({ has: link(page, customer) }).filter({ hasText: privateRisk });
     await expect(risk).toContainText('高风险');
@@ -345,18 +358,18 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
     await expect(field(lessonDialog, '授课任务').locator('option:checked')).toContainText(paper);
     await expect(field(lessonDialog, '关联教学进度')).toHaveCount(0);
     const day = today();
-    await fill(lessonDialog, { 授课日期: day, 开始时间: '09:00', 实际分钟: '60', 课程内容: lessonContent, 学生可见进度: publicProgress, 完成百分比: '40', 内部备注: privateNote });
+    await fill(lessonDialog, { 授课日期: day, 开始时间: '09:00', 上课分钟: '60', 实际课时: '1.5', 课程内容: lessonContent, 学生可见进度: publicProgress, 完成百分比: '40', 内部备注: privateNote });
     await expect(field(lessonDialog, '结束时间')).toHaveValue('10:00');
     await field(lessonDialog, '结束时间').fill('10:45');
-    await expect(field(lessonDialog, '实际分钟')).toHaveValue('60');
-    await field(lessonDialog, '实际分钟').fill('90');
+    await expect(field(lessonDialog, '上课分钟')).toHaveValue('60');
+    await field(lessonDialog, '上课分钟').fill('90');
     await expect(field(lessonDialog, '结束时间')).toHaveValue('10:45');
     const quote = await result<'B3LessonQuote'>(page, 'GET', `/teaching/tasks/${record.delivery}/lesson-quote`, 200,
       () => field(page, '课程类别').selectOption('论文'));
     expect(Number(quote.units)).toBe(1.5);
     expect(quote.rate).toMatch(/^80(?:\.0+)?$/);
     expect(quote.amount).toMatch(/^120(?:\.0+)?$/);
-    await expect(field(page, '自动折算课时')).toHaveText('1.50 课时');
+    await expect(field(page, '实际课时')).toHaveValue('1.5');
     await privateUpload(page, '私有课程凭证', 'test-lesson.pdf');
     const screenshot = await page.screenshot({ type: 'png' });
     const [attendancePut, attendanceCompleted] = await Promise.all([
@@ -373,7 +386,7 @@ test('@portal 博主归因、人工签约、收款与同一学生的履约投影
       page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === `/api/v1/teaching/tasks/${record.delivery}/lessons`),
       result<'B3Receipt'>(page, 'POST', `/teaching/tasks/${record.delivery}/lessons`, 201, () => button(page, '登记授课记录').click()),
     ]);
-    expect(lessonRequest.postDataJSON()).toMatchObject({ occurredOn: day, minutes: 90, category: '论文', content: lessonContent, attendanceFileId: attendance.id, remark: privateNote });
+    expect(lessonRequest.postDataJSON()).toMatchObject({ occurredOn: day, minutes: 90, actualHours: '1.5', category: '论文', content: lessonContent, attendanceFileId: attendance.id, remark: privateNote });
     expect(lessonRequest.postDataJSON()).not.toHaveProperty('units');
     expect(lessonRequest.postDataJSON()).not.toHaveProperty('progressId');
     const { startedAt, endedAt } = lessonRequest.postDataJSON();

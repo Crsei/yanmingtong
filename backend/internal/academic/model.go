@@ -65,6 +65,7 @@ type Assignment struct {
 }
 
 type Delivery struct {
+	Category         string  `json:"category,omitempty"`
 	ID               string  `json:"id"`
 	LeadID           string  `json:"leadId"`
 	StudentID        string  `json:"studentId"`

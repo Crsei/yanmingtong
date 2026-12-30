@@ -8,7 +8,7 @@ const button = (page: Page | Locator, name: string) => page.getByRole('button', 
 const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true });
 const nameFor = (prefix: string) => `${prefix}-${randomUUID().slice(0, 6)}`;
 async function fillCustomer(form: Locator, customer: string, nick: string, amount: string) {
-  for (const [field, value] of Object.entries({ 客户姓名: customer, 客户网名: nick, 日期: '2026-09-08', 来源: '验收咨询会', 项目: '作品集咨询', 院校专业: '视觉传达', 报价金额: amount })) {
+  for (const [field, value] of Object.entries({ 客户姓名: customer, '微信名 / 网名': nick, 登记日期: '2026-09-08', 来源: '验收咨询会', 项目: '作品集咨询', 院校专业: '视觉传达', 意向金额: amount })) {
     await label(form, field).fill(value);
   }
 }
@@ -36,22 +36,24 @@ test.describe('@sales real sales workspace', () => {
     await expect(page.getByRole('heading', { name: '销售获客列表', exact: true })).toBeVisible();
     await options(label(page, '跟进状态'), [...openStatuses, '已签单']);
     await button(page, '新增客户').click();
-    const form = page.getByRole('dialog', { name: '新增客户' });
+    const form = page.locator('#customer-editor');
     const customer = nameFor('验收客户'), nick = nameFor('云舟');
     await fillCustomer(form, customer, nick, '0.00');
     const created = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === salesApi);
-    await button(form, '保存客户').click();
+    await button(form, '保存').click();
     const response = await created;
     expect(response.status()).toBe(201);
     const lead: Lead = await response.json();
     expect(lead).toMatchObject({ customerName: customer, nickname: nick, origin: 'sales', status: '待接待', currency: 'CNY' });
     expect(lead.quotedAmount).toMatch(/^0(?:\.0+)?$/);
+    await link(page, customer).click();
     await expect(page).toHaveURL(url => url.pathname === `${salesPath}/${lead.id}`);
     await expect(page.getByText(customer, { exact: true }).first()).toBeVisible();
-    const details = page.getByRole('heading', { name: '基本信息', exact: true });
+    const details = button(page, '基本信息');
     await expect(details).toBeVisible();
     await evidence(page, 'sales-detail', () => details.scrollIntoViewIfNeeded());
 
+    await button(page, '跟进记录').click();
     await button(page, '新增跟进').click();
     const select = label(page, '跟进状态');
     await options(select, openStatuses);
@@ -62,8 +64,9 @@ test.describe('@sales real sales workspace', () => {
     await button(page, '保存跟进').click();
     await expect(page.getByText(note, { exact: true })).toBeVisible();
     await page.reload();
+    await button(page, '跟进记录').click();
     await expect(page.getByText(note, { exact: true })).toBeVisible();
-    await link(page, '返回销售获客列表').click();
+    await button(page, '关闭').click();
     const row = page.getByRole('row').filter({ has: link(page, customer) });
     await expect(row).toContainText('一咨');
     await expect(row).toContainText(/0(?:\.0+)?\s*CNY/);
@@ -102,7 +105,7 @@ test.describe('@sales real sales workspace', () => {
     await result.click();
     await expect(page).toHaveURL(url => url.pathname === `${salesPath}/${target.id}`);
     await assertPrivateURL(page, [group]);
-    await link(page, '返回销售获客列表').click();
+    await button(page, '关闭').click();
     await expect(page).toHaveURL(paged);
     await expect(label(page, '客户姓名或网名')).toHaveValue(group);
     await expect(result).toBeVisible();
@@ -135,7 +138,7 @@ test.describe('@sales real sales workspace', () => {
     expect(new URL(scoped).searchParams.get('origin')).toBe('blogger');
     await result.click();
     await assertPrivateURL(page, [group, target.nickname]);
-    await link(page, '返回销售获客列表').click();
+    await button(page, '关闭').click();
     await expect(page).toHaveURL(scoped);
     await expect(status).toHaveValue('逼单');
     await expect(origin).toHaveValue('blogger');
@@ -147,6 +150,7 @@ test.describe('@sales real sales workspace', () => {
     const headers = await loginAPI(page.request, 'OWNER');
     const lead = await createLead(page.request, headers, nameFor('并发验收'), '浮舟');
     await page.goto(`${salesPath}/${lead.id}`);
+    await button(page, '跟进记录').click();
     await button(page, '新增跟进').click();
     const note = '保留未提交的草稿，核对后再发送。';
     const input = label(page, '跟进内容'), save = button(page, '保存跟进');
@@ -173,6 +177,7 @@ test.describe('@sales real sales workspace', () => {
     await save.click();
     await expect(page.getByText(note, { exact: true })).toBeVisible();
     await page.reload();
+    await button(page, '跟进记录').click();
     await expect(page.getByText('另一窗口已确认初步意向。', { exact: true })).toBeVisible();
     await expect(page.getByText(note, { exact: true })).toHaveCount(1);
     expect((await readLead(page.request, lead.id)).status).toBe('方案沟通第一轮');
@@ -182,6 +187,7 @@ test.describe('@sales real sales workspace', () => {
     const headers = await loginAPI(page.request, 'OWNER');
     const lead = await createLead(page.request, headers, nameFor('断线回读'), '飞云');
     await page.goto(`${salesPath}/${lead.id}`);
+    await button(page, '跟进记录').click();
     await button(page, '新增跟进').click();
     const note = '已发出作品集安排，请以服务端记录为准。';
     await label(page, '跟进内容').fill(note);
@@ -200,6 +206,7 @@ test.describe('@sales real sales workspace', () => {
     await expect(button(page, '已核对，使用当前版本')).toHaveCount(0);
     await button(page, '关闭草稿').click();
     await page.reload();
+    await button(page, '跟进记录').click();
     await expect(page.getByText(note, { exact: true })).toHaveCount(1);
     expect((await readLead(page.request, lead.id)).version).toBe(lead.version + 1);
     expect(writes).toBe(1);
@@ -213,6 +220,7 @@ test.describe('@sales real sales workspace', () => {
     const other = await referral(request, blogger, customer, '同名北岸');
     const chosen = await referral(request, blogger, customer, '同名南岸');
     await page.goto(`${salesPath}/${lead.id}`);
+    await button(page, '跟进记录').click();
     await button(page, '补关联博主转介').click();
     await label(page, '候选姓名或微信名').fill(customer);
     await button(page, '查询候选').click();
@@ -229,6 +237,7 @@ test.describe('@sales real sales workspace', () => {
     await button(page, '保存关联').click();
     await expect(page.getByText(/转介已关联/).first()).toBeVisible();
     await page.reload();
+    await button(page, '跟进记录').click();
     await expect(page.getByText(reason, { exact: true })).toBeVisible();
     expect(await readLead(page.request, lead.id)).toMatchObject({ origin: 'blogger', referralId: chosen.id, matchReason: reason });
     const offers = await page.request.get('/api/v1/sales/referrals', { params: { q: customer } });
@@ -238,9 +247,10 @@ test.describe('@sales real sales workspace', () => {
 
     // The remaining offer can be explicitly claimed while creating another customer;
     // a matching name alone must not merge the two customer records.
-    await link(page, '返回销售获客列表').click();
+    await button(page, '关闭').click();
     await button(page, '新增客户').click();
-    const form = page.getByRole('dialog', { name: '新增客户' });
+    const form = page.locator('#customer-editor');
+    await form.locator('summary').click();
     await label(form, '创建方式').selectOption('blogger');
     await fillCustomer(form, customer, other.wechatName, '987.1201');
     await label(form, '候选姓名或微信名').fill(customer);
@@ -251,13 +261,14 @@ test.describe('@sales real sales workspace', () => {
     const otherReason = '客户已单独确认北岸网名，与同名客户无关。';
     await label(form, '确认依据').fill(otherReason);
     const receipt = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === salesApi);
-    await button(form, '保存客户').click();
+    await button(form, '保存').click();
     const created = await receipt;
     expect(created.status()).toBe(201);
     const separate: Lead = await created.json();
     expect(separate.id).not.toBe(lead.id);
+    await page.getByRole('row').filter({hasText:other.wechatName}).getByText('详情').click();
     await expect(page).toHaveURL(url => url.pathname === `${salesPath}/${separate.id}`);
-    await expect(page.getByText('987.1201 CNY', { exact: true })).toBeVisible();
+    await expect(label(page,'意向金额')).toHaveValue('987.1201');
     expect(await readLead(page.request, separate.id)).toMatchObject({ origin: 'blogger', referralId: other.id, matchReason: otherReason });
   });
 
@@ -265,6 +276,7 @@ test.describe('@sales real sales workspace', () => {
     const owner = await loginAPI(page.request, 'OWNER');
     const lead = await createLead(page.request, owner, nameFor('专属验收'), '测试网名');
     await page.goto(`${salesPath}/${lead.id}`);
+    await button(page, '跟进记录').click();
     await button(page, '新增跟进').click();
     const draft = '另一身份不应看到这份尚未提交的跟进。';
     await label(page, '跟进内容').fill(draft);
@@ -284,9 +296,12 @@ test.describe('@sales real sales workspace', () => {
     await expect(label(page, '跟进内容')).toHaveCount(0);
     await expect(button(page, '新增跟进')).toHaveCount(0);
     await button(page, '退出登录').click();
-    await loginForm(page, 'OWNER');
+    await expect(page).toHaveURL(url => url.pathname === '/login');
+    const [login] = await Promise.all([page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/sessions'), loginForm(page, 'OWNER')]);
+    expect(login.status()).toBe(200);
     await expect(button(page, '退出登录')).toBeVisible();
     await page.goto(`${salesPath}/${lead.id}`);
+    await button(page, '跟进记录').click();
     await button(page, '新增跟进').click();
     await expect(label(page, '跟进内容')).toHaveValue('');
   });
@@ -305,5 +320,31 @@ test.describe('@sales real sales workspace', () => {
     await expect(page.getByText(lead.customerName, { exact: true })).toHaveCount(0);
     expect(reads).toEqual([]);
     expect((await page.request.get(`${salesApi}/${lead.id}`)).status()).toBe(403);
+  });
+});
+
+test('@sales 改状态同时移交负责人，原销售失去该客户的访问权', async ({ page, request }) => {
+  const owner = await loginAPI(page.request, 'OWNER');
+  await loginAPI(request, 'PEER');
+  const lead = await createLead(page.request, owner, nameFor('移交客户'), '原网名');
+  await page.goto(`${salesPath}/${lead.id}#follow`);
+  const editor = page.locator('#customer-editor');
+  await editor.locator('[name=responsibleId]').selectOption({ label: '验收销售乙' });
+  await editor.locator('[name=source]').fill('线下活动');
+  await editor.locator('[name=project]').fill('研究计划');
+  await editor.locator('[name=schoolMajor]').fill('本科 / 法学');
+  await editor.locator('[name=nickname]').fill('新网名');
+  await editor.locator('[name=quotedAmount]').fill('3456.78');
+  await editor.locator('[name=date]').fill('2026-12-01');
+  await editor.locator('[name=note]').fill('确认移交');
+  await button(page, '方案沟通第二轮').click();
+  const saved = page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname === `${salesApi}/${lead.id}`);
+  await button(editor, '保存').click();
+  expect((await saved).status()).toBe(200);
+  await expect(page).toHaveURL(url => url.pathname === salesPath);
+  expect((await page.request.get(`${salesApi}/${lead.id}`)).status()).toBe(404);
+  expect(await readLead(request, lead.id)).toMatchObject({
+    responsibleName: '验收销售乙', source: '线下活动', project: '研究计划', schoolMajor: '本科 / 法学', nickname: '新网名',
+    quotedAmount: '3456.78', date: '2026-12-01', note: '确认移交', status: '方案沟通第二轮',
   });
 });

@@ -174,19 +174,22 @@ test('@portal 教师任务筛选、局部失败恢复、历史空态及窄屏授
   await expect(lesson.getByLabel('关联教学进度')).toHaveCount(0);
   const day = new Date().toISOString().slice(0, 10);
   await lesson.getByLabel('授课日期').fill(day);
-  await lesson.getByLabel('实际分钟').fill('90');
+  await lesson.getByLabel('上课分钟').fill('90');
+  await expect(lesson.getByLabel('实际课时')).toHaveValue('');
+  await lesson.getByLabel('实际课时').fill('1.25');
   await lesson.getByLabel('课程内容').fill('作品目录与选题指导');
   await lesson.getByLabel('学生可见进度', { exact: true }).fill('请确认作品目录');
   await lesson.getByLabel('完成百分比').fill('0');
   await lesson.getByLabel('内部备注').fill('需内部复核目录版本');
   const quote = await result<'B3LessonQuote'>(page, 'GET', `/teaching/tasks/${deliveryId}/lesson-quote`, 200,
     () => lesson.getByLabel('课程类别').selectOption('作品集'));
-  expect(Number(quote.units)).toBe(1.5);
-  await expect(lesson.getByLabel('自动折算课时')).toHaveText('1.50 课时');
+  expect(Number(quote.units)).toBe(1.25);
+  await expect(lesson.getByLabel('实际课时')).toHaveValue('1.25');
   await expect(lesson.getByLabel('课程类别').locator('option')).toHaveText([
     '选择本次实际类别', '作品集', '夏令营预推免', '论文', '专利', '竞赛', '绩点辅导', '聊单咨询', '试听课', '讲座课', '南网', '实习', '英语课', '报销', '奖金', '工资', '其他', '设计软件', '自定义',
   ]);
   await lesson.getByLabel('外部录屏链接').fill('https://example.invalid/lesson');
+  await lesson.getByLabel('录屏密码').fill('sample-code');
   const proof = lesson.getByLabel('私有课程凭证');
   await proof.setInputFiles({ name: 'invalid.txt', mimeType: 'text/plain', buffer: Buffer.from('invalid') });
   const submit = lesson.getByRole('button', { name: '登记授课记录' });
@@ -198,7 +201,8 @@ test('@portal 教师任务筛选、局部失败恢复、历史空态及窄屏授
   await expect(proof).toHaveValue('');
   await expect(lesson.getByRole('alert')).toHaveCount(0);
   await expect(lesson.getByLabel('课程内容')).toHaveValue('作品目录与选题指导');
-  await expect(submit).toBeEnabled();
+  await expect(submit).toBeDisabled();
+  await expect(lesson.getByLabel('参会时间截图', { exact: true })).toHaveAttribute('required', '');
   const screenshot = await page.screenshot({ type: 'png' });
   const [put, completed] = await Promise.all([
     page.waitForResponse(r => r.request().method() === 'PUT' && new URL(r.url()).pathname.startsWith('/ymt-private/staging/')),
@@ -218,7 +222,7 @@ test('@portal 教师任务筛选、局部失败恢复、历史空态及窄屏授
     result<'B3Receipt'>(page, 'POST', `/teaching/tasks/${deliveryId}/lessons`, 201, () => submit.click()),
   ]);
   expect(request.postDataJSON()).toMatchObject({
-    occurredOn: day, minutes: 90, category: '作品集', content: '作品目录与选题指导',
+    occurredOn: day, minutes: 90, actualHours: '1.25', proofPassword: 'sample-code', category: '作品集', content: '作品目录与选题指导',
     serviceProgress: '请确认作品目录', percent: 0, attendanceFileId: attendance.id, remark: '需内部复核目录版本',
   });
   expect(request.postDataJSON()).not.toHaveProperty('progressId');
@@ -227,7 +231,11 @@ test('@portal 教师任务筛选、局部失败恢复、历史空态及窄屏授
   expect(request.postDataJSON()).not.toHaveProperty('startedAt');
   await expect(lesson).toHaveCount(0);
   await expect(main.getByRole('table', { name: '授课记录', exact: true })).toContainText('本人登记');
-  await expect(main.getByRole('table', { name: '授课记录', exact: true })).toContainText('1.50 课时');
+  await expect(main.getByRole('table', { name: '授课记录', exact: true })).toContainText('1.25 小时');
+  await main.getByRole('button', { name: '查看录屏密码' }).click();
+  await expect(main.getByText('sample-code')).toBeVisible();
+  await main.getByRole('button', { name: '隐藏录屏密码' }).click();
+  await expect(main.getByText('sample-code')).toHaveCount(0);
   await expect(main.getByRole('table', { name: '授课记录', exact: true })).toContainText('内部备注：需内部复核目录版本');
   await main.getByRole('button', { name: '查看参会时间截图', exact: true }).click();
   const image = page.getByRole('dialog', { name: '资料预览 · 参会时间截图' });
@@ -248,7 +256,7 @@ test('@portal 教师任务筛选、局部失败恢复、历史空态及窄屏授
   await fitsViewport(main);
 });
 
-test('@portal 教师跨日授课按实际分钟登记自定义类别，不填链接和截图', async ({ page }) => {
+test('@portal 教师跨日授课独立登记上课分钟和实际课时，必填截图、选填录屏', async ({ page }) => {
   const { deliveryId } = await signedDelivery(page, 'paper');
   await loginPortal(page, 'teacher');
   await page.goto(`/teaching/tasks/${deliveryId}`);
@@ -261,8 +269,12 @@ test('@portal 教师跨日授课按实际分钟登记自定义类别，不填链
   await lesson.getByLabel('课程内容').fill('讨论文献引用规范');
   await lesson.getByLabel('开始时间').fill('23:30');
   await lesson.getByLabel('结束时间').fill('00:30');
-  await expect(lesson.getByLabel('实际分钟')).toHaveValue('60');
-  await lesson.getByLabel('实际分钟').fill('45');
+  await expect(lesson.getByLabel('上课分钟')).toHaveValue('60');
+  await lesson.getByLabel('上课分钟').fill('45');
+  await lesson.getByLabel('实际课时').fill('1.2');
+  const screenshot = await page.screenshot({ type: 'png' });
+  await lesson.getByLabel('参会时间截图', { exact: true }).setInputFiles({ name: 'attendance.png', mimeType: 'image/png', buffer: screenshot });
+  await expect(lesson.getByText('已确认：attendance.png')).toBeVisible();
   await expect(lesson.getByLabel('结束时间')).toHaveValue('00:30');
   const submit = lesson.getByRole('button', { name: '登记授课记录' });
   await lesson.getByLabel('课程类别').selectOption('工资');
@@ -280,7 +292,7 @@ test('@portal 教师跨日授课按实际分钟登记自定义类别，不填链
   const category = '文献研读 · 入门';
   const quote = await result<'B3LessonQuote'>(page, 'GET', `/teaching/tasks/${deliveryId}/lesson-quote`, 200,
     () => custom.fill(`  ${category}  `));
-  expect(Number(quote.units)).toBe(0.75);
+  expect(Number(quote.units)).toBe(1.2);
   const url = lesson.getByLabel('外部录屏链接');
   await url.fill('https://user:password@example.invalid/lesson');
   await submit.click();
@@ -292,7 +304,7 @@ test('@portal 教师跨日授课按实际分钟登记自定义类别，不填链
   ]);
   const { startedAt, endedAt, ...other } = request.postDataJSON();
   expect(Date.parse(endedAt) - Date.parse(startedAt)).toBe(60 * 60_000);
-  expect(other).toEqual({ occurredOn: day, minutes: 45, category, content: '讨论文献引用规范' });
+  expect(other).toEqual({ occurredOn: day, minutes: 45, actualHours: '1.2', attendanceFileId: expect.any(String), category, content: '讨论文献引用规范' });
   await expect(lesson).toHaveCount(0);
   await page.reload();
   const history = page.getByRole('table', { name: '授课记录', exact: true });
@@ -301,6 +313,6 @@ test('@portal 教师跨日授课按实际分钟登记自定义类别，不填链
   await row.getByText('详情', { exact: true }).click();
   await expect(row).toContainText('结束时间');
   await expect(row).toContainText('45 分钟');
-  await expect(row).toContainText('0.75 课时');
+  await expect(row).toContainText('1.20 小时');
   await expect(row).toContainText('未提供');
 });

@@ -105,11 +105,11 @@ func (s *server) StartUpload(ctx context.Context, req StartUploadRequestObject) 
 	a := state(ctx).session.Actor
 	var u files.Upload
 	var err error
-	if b.Purpose != nil && *b.Purpose == "contract_original" {
+	if b.Purpose != nil && (*b.Purpose == "contract_original" || *b.Purpose == "sales_receipt") {
 		if b.LeadId == nil {
 			return nil, invalidInput()
 		}
-		u, err = s.files.StartContract(ctx, a, *b.LeadId, b.DepartmentId, b.Filename, string(b.ContentType), b.Sha256, b.Size, req.Params.IdempotencyKey)
+		u, err = s.files.StartContract(ctx, a, string(*b.Purpose), *b.LeadId, b.DepartmentId, b.Filename, string(b.ContentType), b.Sha256, b.Size, req.Params.IdempotencyKey)
 	} else if b.ResourceId != nil && b.Purpose != nil {
 		u, err = s.files.StartWorkflow(s.fileContext(ctx), a, string(*b.Purpose), *b.ResourceId, b.DepartmentId, b.Filename, string(b.ContentType), b.Sha256, b.Size, req.Params.IdempotencyKey)
 	} else {

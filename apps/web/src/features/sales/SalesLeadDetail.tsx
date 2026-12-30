@@ -9,9 +9,10 @@ import { PageLink } from '../../ui/Business';
 import { workspaceAvailable } from '../portal/availability';
 import { salesKeys, useSalesTerms, type SalesSearch } from './model';
 import { CustomerBackdrop } from './SalesLeads';
+import { CustomerEditor } from './CreateSalesLead';
 import { LeadBadge } from './Presentation';
 import { candidateRead, followRead, inaccessible, leadRead } from './detailReads';
-import { CandidateRecords, DetailPager, FollowRecords, ImportedContractFacts, LeadFacts } from './DetailRecords';
+import { CandidateRecords, DetailPager, FollowRecords, ImportedContractFacts } from './DetailRecords';
 import { LeadCommandForm, type DetailDraft, type Review } from './LeadCommandForm';
 import styles from './SalesLeadDetail.module.css';
 
@@ -37,7 +38,7 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
   const { lastLeadLink } = useSalesTerms();
   const [previous] = useState(() => lastLeadLink.current?.id === id ? lastLeadLink.current.items : null);
   const hash = useLocation({ select: location => location.hash });
-  const quickFollow = useRef(hash === 'follow');
+
   const [section, select] = useState<'facts' | 'contract' | 'fees' | 'plan' | 'history'>('facts');
   const body = useRef<HTMLDivElement>(null);
   const client = useQueryClient();
@@ -63,23 +64,17 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
   const referralButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  useEffect(() => {
-    if (!lead || !quickFollow.current) return;
-    quickFollow.current = false;
-    if (!lead.signed && lead.status !== '已签单') {
-      setDraft({ kind: 'follow', expectedVersion: lead.version, status: lead.status, note: '' });
-      select('history');
-    }
-  }, [lead]);
   const back = <Link className="text-action" to="/sales/leads" search={search}>返回销售获客列表</Link>;
   const accessError = denied || [detail.error, history.error, showCandidates && candidates.error].find(inaccessible);
   if (accessError) return <>{back}<Failure error={accessError} retry={reopen}/></>;
   if (detail.isError) return <>{back}<Failure error={detail.error} retry={() => { void detail.refetch(); }}/></>;
   if (!lead) return <>{back}<Loading>正在获取客户详情…</Loading></>;
   const signed = lead.signed || lead.status === '已签单';
+  if (hash==='follow' && !signed) return <CustomerEditor lead={lead} close={()=>void navigate({to:'/sales/leads',search})}/>;
   const linkable = !signed && lead.origin === 'sales' && !lead.referralId;
 
   function jump(target: typeof section) {
+    setNotice('');
     select(target);
     body.current?.scrollTo({ top: 0 });
   }
@@ -207,13 +202,13 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
         <header className={styles.top}>
           <div className="sales-dialog-title">
             <Dialog.Title asChild><h1><span>{lead.customerName}</span> · 客户详情</h1></Dialog.Title>
-            <LeadBadge status={lead.status}/>
+            {signed && !imported ? <span className="badge" data-tone="blue">✓ 已同步教务 · {lead.customerNumber}</span> : <LeadBadge status={lead.status}/>}
             <Dialog.Close asChild><button type="button" disabled={busy} className="sales-close" aria-label="关闭客户详情">×</button></Dialog.Close>
           </div>
           {!imported && <nav aria-label="客户详情分组" className="biz-tabs">
             <button type="button" disabled={!!draft} aria-pressed={section === 'facts'} onClick={() => jump('facts')}>基本信息</button>
             {fullWorkspace && signed && <button type="button" disabled={!!draft} aria-pressed={section === 'contract'} onClick={() => jump('contract')}>合同收款</button>}
-            {fullWorkspace && signed && lead.studentId && <button type="button" disabled={!!draft} aria-pressed={section === 'fees'} onClick={() => jump('fees')}>支出</button>}
+            {fullWorkspace && signed && lead.studentId && lead.salesId===session.userId && <button type="button" disabled={!!draft} aria-pressed={section === 'fees'} onClick={() => jump('fees')}>支出</button>}
             {fullWorkspace && <button type="button" disabled={!!draft} aria-pressed={section === 'plan'} onClick={() => jump('plan')}>学生服务初始信息</button>}
             <button type="button" disabled={!!draft} aria-pressed={section === 'history'} onClick={() => jump('history')}>跟进记录</button>
           </nav>}
@@ -224,8 +219,11 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
       <ImportedContractFacts lead={lead} className="sales-facts"/>
     </section> : <>
     {section === 'facts' && <>
-    <LeadFacts lead={lead} owner={lead.salesId === session.userId ? session.displayName : lead.salesId}/>
+    <CustomerEditor key={lead.version} lead={lead} compact close={()=>void navigate({to:'/sales/leads',search})} onSaved={setNotice}/>
     {fullWorkspace && signed && lead.studentId && <Suspense fallback={<Loading/>}><LeadPanels lead={lead} section="facts"/></Suspense>}
+    {lead.updatedAt && <p className="customer-modified">最近修改　　{lead.updatedBy} · {new Date(lead.updatedAt).toLocaleString('zh-CN',{hour12:false})}</p>}
+    </>}
+    {section==='history' && <>
     <section className="sales-panel" aria-labelledby="detail-source"><div className="panel-heading"><h2 tabIndex={-1} id="detail-source">来源与转介</h2>
       {linkable && !draft && <button ref={referralButton} className="button outline" type="button" onClick={() => openDraft({ kind: 'referral', offer: null, reason: '', expectedVersion: lead.version })}>补关联博主转介</button>}
     </div><dl className="sales-facts">
@@ -244,9 +242,9 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
     </>}
     {fullWorkspace && section !== 'facts' && section !== 'history' &&
       <Suspense fallback={<Loading/>}><LeadPanels lead={lead} section={section}/></Suspense>}
-    {(section === 'facts' || section === 'history') && <section className="sales-panel" aria-labelledby="detail-history"><div className="panel-heading">
+    {section === 'history' && <section className="sales-panel" aria-labelledby="detail-history"><div className="panel-heading">
       <h2 id="detail-history">跟进记录 {history.data && <span className="badge" data-tone="blue">本页 {history.data.items.length}</span>}</h2>
-      {section === 'history' && newFollow}
+      {newFollow}
     </div>
       {signed && <p className="sales-note">客户已签单，跟进记录仅供查看。</p>}
       {history.isError ? <Failure error={history.error} retry={() => { void history.refetch(); }}/> : !history.data ? <Loading>正在获取跟进记录…</Loading> : <>
@@ -258,9 +256,12 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
         </div>
         {notice && <p className={styles.receipt} role="status">{notice}</p>}
         <footer className={styles.footer}>
-          {back}
-          {fullWorkspace && !draft && <PageLink className="button outline" to={`/sales/contracts/${id}`}>{imported ? '查看导入合同' : '签单与初始服务'}</PageLink>}
-          {section !== 'history' && newFollow}
+          {fullWorkspace && !draft && <PageLink className="text-action" to={`/sales/contracts/${id}`}>{imported ? '查看导入合同' : signed ? '查看签单结果' : '签单与初始服务'}</PageLink>}
+          <Dialog.Close asChild><button type="button" className="button outline" disabled={busy}>关闭</button></Dialog.Close>
+          {!imported && section==='facts' && <button className="sales-primary" type="submit" form="customer-editor" disabled={session.systemPreview}>保存客户信息</button>}
+          {section==='contract' && lead.signed && <>
+            <button type="submit" form="collection-editor" className="button outline" disabled={session.systemPreview}>保存</button>
+            <button type="submit" form="collection-editor" value="submit" className="sales-primary" disabled={session.systemPreview}>提交审核</button></>}
         </footer>
       </Dialog.Content>
     </Dialog.Portal>

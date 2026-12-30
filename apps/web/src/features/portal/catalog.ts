@@ -32,6 +32,7 @@ export const pages: readonly PortalPage[] = [
   ]),
   ...group('payroll',['teacher'],[['/teaching/settlements','teacherStatements','个人财务中心'],['/teaching/settlements/$id','teacherStatement','个人结算详情']]),
   ...group('cases',delivery,[['/competitions','competitions','竞赛交付'],['/competitions/$id','competition','竞赛详情'],['/patents','patents','专利交付'],['/patents/$id','patent','专利详情']]),
+  ...group('payroll',['director'],[['/management/lesson-rates','directorRates','教师单价']]),
   ...group('payroll',['finance'],[
     ['/finance/lessons','financeLessons','授课核对'], ['/finance/categories','categories','费用类别'], ['/finance/reviews','reviews','费用核验'], ['/finance/reviews/$id','review','核验详情'],
     ['/finance/settlements','settlements','月度结算'], ['/finance/settlements/$id','settlement','结算与发放'],

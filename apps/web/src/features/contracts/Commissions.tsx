@@ -64,8 +64,8 @@ export function SignedLeadPicker() {
             {lead.contractNumber && <small>{lead.contractNumber}</small>}</th><td>{lead.project}
             {lead.businessDepartment && <small>{lead.businessDepartment} · {lead.signedOn}</small>}</td>
             <td>{lead.contractAmount ? money(lead.contractAmount, lead.currency) : lead.quotedAmount ? `报价 ${money(lead.quotedAmount, lead.currency)}` : '—'}</td>
-            <td>{lead.salesId === session.userId ? session.displayName : lead.salesId}</td><td><LeadBadge status={lead.status}/></td>
-            <td><PageLink to={`/sales/contracts/${lead.id}${lead.signed ? '' : '#sign'}`}>{lead.businessDepartment ? '查看导入合同' : lead.signed ? '查看签约回执' : '确认签单 / 修改'}</PageLink></td>
+            <td>{lead.responsibleName || (lead.salesId === session.userId ? session.displayName : lead.salesId)}</td><td><LeadBadge status={lead.status}/></td>
+            <td><PageLink to={`/sales/contracts/${lead.id}${lead.signed ? '' : '#sign'}`}>{lead.businessDepartment ? '查看导入合同' : lead.signed ? '签单详情' : '确认签单 / 修改'}</PageLink></td>
             <td><PageLink to={`/sales/leads/${lead.id}`}>查看</PageLink></td>
           </tr>)}</tbody>
         </table></div> : <Empty title="没有匹配的客户">请调整查询条件，或在客户跟进中登记新客户。</Empty>}

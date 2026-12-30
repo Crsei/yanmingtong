@@ -7,6 +7,7 @@ import formStyles from '../../../../../backend/cmd/import-data/web/admin.css?inl
 import { ApiFailure, explain, type Problem } from '../../lib/api';
 import { logout, refreshSession } from '../../lib/session';
 import { WorkspaceProvider } from '../../lib/workspace';
+import ContractRules from './ContractRules';
 import DirectEntry from './DirectEntry';
 import OfferDesk from './OfferDesk';
 import ManagerImport from './ManagerImport';
@@ -63,7 +64,7 @@ function ManagementForms({ section, session }: { section: AdminSection; session:
   return <div ref={host} />;
 }
 
-function Registration({ session, section }: { session: Session; section: 'entry' | 'offers' | 'import' }) {
+function Registration({ session, section }: { session: Session; section: 'entry' | 'offers' | 'import' | 'templates' | 'prices' }) {
   const [request, setRequest] = useState<ReturnType<typeof adminRequest>>();
   useLayoutEffect(() => {
     const controller = new AbortController();
@@ -73,8 +74,19 @@ function Registration({ session, section }: { session: Session; section: 'entry'
   return <WorkspaceProvider session={session} watchNotifications={false}>
     {request && (section === 'entry' ? <DirectEntry request={request} />
       : section === 'import' ? <ManagerImport request={request} csrfToken={session.csrfToken} departmentName={session.departmentAdmin ? session.departmentName : undefined} />
-      : <OfferDesk request={request} />)}
+      : section === 'offers' ? <OfferDesk request={request} /> : <ContractRules request={request} prices={section==='prices'}/>)}
   </WorkspaceProvider>;
+}
+
+function Rules({session}:{session:Session}){
+  const [tab,select]=useState<'rules'|'templates'|'prices'>('rules');
+  return <>
+    <nav className="rule-tabs" aria-label="业务规则设置">
+      {([['rules','常规业务规则'],['templates','合同交付规则'],['prices','教师结算']] as const).map(([key,title])=>
+        <button type="button" key={key} aria-pressed={tab===key} onClick={()=>select(key)}>{title}</button>)}
+    </nav>
+    {tab==='rules' ? <ManagementForms section="rules" session={session}/> : <Registration session={session} section={tab} key={session.csrfToken} />}
+  </>;
 }
 
 export default function SystemAdmin({ session }: { session: Session }) {
@@ -103,7 +115,7 @@ export default function SystemAdmin({ session }: { session: Session }) {
       </nav>
       {section === 'overview' ? <SystemOverview session={session} />
         : section === 'entry' || section === 'offers' || section === 'import' ? <Registration session={session} section={section} key={session.csrfToken} />
-        : <ManagementForms section={section} session={session} />}
+        : section === 'rules' ? <Rules session={session}/> : <ManagementForms section={section} session={session} />}
     </main>
   </div>;
 }

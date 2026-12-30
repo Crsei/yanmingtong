@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"strings"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -18,17 +20,19 @@ type LessonQuote struct {
 	Currency       string `json:"currency,omitempty"`
 	Version        string `json:"version,omitempty"`
 	Units          string `json:"units"`
+	ManualHours    bool   `json:"manualHours,omitempty"`
 	Message        string `json:"message,omitempty"`
 	MinutesPerUnit int    `json:"minutesPerUnit,omitempty"`
 }
 
-// Legacy facts retain their original source-unit ceiling. Teacher form facts
-// carry a non-null snapshot and are billed from actual minutes, not that display.
+// Manual hours survive repricing. Older teacher snapshots use exact minutes,
+// and pre-snapshot or imported facts retain their original unit ceiling.
 const lessonPricingSQL = `SELECT l.id,d.department_id,l.student_id,l.teacher_id,l.category,l.occurred_on,
  q.policy_id,q.rate_id,q.rate,q.currency,q.version,q.minutes_per_unit,q.message,b.units,
  CASE WHEN l.teacher_quote IS NULL THEN fin_amount('lesson',b.units,q.rate,p.digits,p.rounding) ELSE q.amount END amount
  FROM edu_recorded_lessons l JOIN edu_delivery_scope d ON d.id=l.delivery_id AND d.student_id=l.student_id
- CROSS JOIN LATERAL fin_lesson_quote(d.department_id,l.teacher_id,l.category,l.occurred_on,l.minutes) q
+ CROSS JOIN LATERAL fin_price_lesson(d.department_id,l.teacher_id,l.category,l.occurred_on,l.minutes,
+ CASE WHEN l.teacher_quote @> '{"manualHours":true}' THEN l.units END,l.entry_category) q
  LEFT JOIN fin_policies p ON p.id=q.policy_id
  CROSS JOIN LATERAL(SELECT CASE WHEN l.teacher_quote IS NULL THEN least(trunc(l.units,8),q.units) ELSE q.units END units)b`
 
@@ -52,7 +56,7 @@ func draftLesson(ctx context.Context, tx pgx.Tx, a core.Actor, in ClaimInput) (s
 	return id, check(err)
 }
 
-// QuoteLesson uses the same exact-minute calculation as claim generation.
+// QuoteLesson preserves the original minute-based rules for historical records.
 // Missing or ambiguous configuration is deliberately a normal, readable result.
 func QuoteLesson(ctx context.Context, tx pgx.Tx, departmentID, teacherID, category, occurredOn string, minutes int) (LessonQuote, error) {
 	if !lessonCategory(category) || !day(occurredOn) || minutes < 1 {
@@ -61,7 +65,21 @@ func QuoteLesson(ctx context.Context, tx pgx.Tx, departmentID, teacherID, catego
 	return domain.ScanJSON[LessonQuote](tx.QueryRow(ctx, `SELECT jsonb_strip_nulls(jsonb_build_object('rate',rate::text,'amount',amount::text,'currency',currency,'version',version,'units',units::text,'minutesPerUnit',minutes_per_unit,'message',message)) FROM fin_lesson_quote($1::uuid,$2::uuid,$3,$4::date,$5)`, departmentID, teacherID, category, occurredOn, minutes))
 }
 
+var lessonHoursPattern = regexp.MustCompile(`^(0\.(0[1-9]|[1-9][0-9]?)|([1-9]|1[0-9]|2[0-3])(\.[0-9]{1,2})?|24(\.0{1,2})?)$`)
+
+// The caller validates clock minutes independently. They never set the billable quantity.
+func QuoteLessonHours(ctx context.Context, tx pgx.Tx, departmentID, teacherID, category, occurredOn, hours, course string) (LessonQuote, error) {
+	if !lessonCategory(category) || !day(occurredOn) || !lessonHoursPattern.MatchString(hours) {
+		return LessonQuote{}, core.Fail(422, "invalid_input", "实际课时请填写 0.01 至 24 小时，最多保留两位小数。")
+	}
+	return domain.ScanJSON[LessonQuote](tx.QueryRow(ctx, `SELECT jsonb_strip_nulls(jsonb_build_object(
+ 'manualHours',true,'rate',rate::text,'amount',amount::text,'currency',currency,'version',version,
+ 'units',units::text,'minutesPerUnit',minutes_per_unit,'message',message))
+ FROM fin_price_lesson($1::uuid,$2::uuid,$3,$4::date,NULL,$5::numeric,$6)`, departmentID, teacherID, category, occurredOn, hours, course))
+}
+
 type LessonRateInput struct {
+	CourseLabel string `json:"courseLabel,omitempty"`
 	TeacherID   string `json:"teacherId"`
 	PolicyID    string `json:"policyId"`
 	Version     string `json:"version"`
@@ -75,6 +93,7 @@ type LessonRateReviewInput struct {
 	Reason   string `json:"reason"`
 }
 type LessonRate struct {
+	CourseLabel    string `json:"courseLabel,omitempty"`
 	ID             string `json:"id"`
 	TeacherID      string `json:"teacherId"`
 	TeacherName    string `json:"teacherName"`
@@ -124,39 +143,43 @@ type LessonRateOptions struct {
 	Teachers []LessonRateTeacher `json:"teachers"`
 }
 
-const rateJSON = `jsonb_strip_nulls(jsonb_build_object('id',r.id,'teacherId',r.teacher_id,'teacherName',u.display_name,'policyId',p.id,'policyVersion',p.version,'category',p.category,'currency',p.currency,'minutesPerUnit',p.minutes_per_unit,'version',r.version,'validFrom',r.valid_from,'validUntil',r.valid_until,'rate',r.rate::text,'approvalRef',r.approval_ref,'creatorId',r.creator_id,'createdAt',r.created_at,'state',coalesce(v.decision,'pending'),'canReview',v.rate_id IS NULL AND r.creator_id<>$2::uuid AND r.teacher_id<>$2::uuid,'reviewerId',v.reviewer_id,'reviewedAt',v.created_at,'reason',v.reason))`
+const rateJSON = `jsonb_strip_nulls(jsonb_build_object('id',r.id,'courseLabel',r.course_label,'teacherId',r.teacher_id,'teacherName',u.display_name,'policyId',p.id,'policyVersion',p.version,'category',p.category,'currency',p.currency,'minutesPerUnit',p.minutes_per_unit,'version',r.version,'validFrom',r.valid_from,'validUntil',r.valid_until,'rate',r.rate::text,'approvalRef',r.approval_ref,'creatorId',r.creator_id,'createdAt',r.created_at,'state',coalesce(v.decision,'pending'),'canReview',$3::boolean AND v.rate_id IS NULL AND r.creator_id<>$2::uuid AND r.teacher_id<>$2::uuid,'reviewerId',v.reviewer_id,'reviewedAt',v.created_at,'reason',v.reason))`
 const rateTables = ` FROM fin_lesson_rates r JOIN fin_policies p ON p.id=r.policy_id JOIN users u ON u.id=r.teacher_id LEFT JOIN fin_lesson_rate_reviews v ON v.rate_id=r.id `
 
 func rateRecord(ctx context.Context, tx pgx.Tx, a core.Actor, id string) (LessonRate, error) {
-	return domain.ScanJSON[LessonRate](tx.QueryRow(ctx, `SELECT `+rateJSON+rateTables+` WHERE r.department_id=$1 AND r.id=$3`, a.DepartmentID, a.UserID, id))
+	return domain.ScanJSON[LessonRate](tx.QueryRow(ctx, `SELECT `+rateJSON+rateTables+` WHERE r.department_id=$1 AND r.id=$4`, a.DepartmentID, a.UserID, a.Role == "finance", id))
 }
 func RateOptions(ctx context.Context, s *domain.Store, a core.Actor) (LessonRateOptions, error) {
-	return domain.Run(ctx, s, a, financeRoles, func(tx pgx.Tx) (LessonRateOptions, error) {
+	return domain.Run(ctx, s, a, readers, func(tx pgx.Tx) (LessonRateOptions, error) {
 		return domain.ScanJSON[LessonRateOptions](tx.QueryRow(ctx, `SELECT jsonb_build_object(
    'teachers',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',u.id,'name',u.display_name) ORDER BY u.display_name,u.id),'[]') FROM fin_payees y JOIN users u ON u.id=y.user_id AND u.disabled_at IS NULL WHERE y.department_id=$1 AND y.kind='teacher'),
    'policies',(`+lessonPoliciesSQL+`))`, a.DepartmentID))
 	})
 }
 func ListLessonRates(ctx context.Context, s *domain.Store, a core.Actor, q Filter) (LessonRates, error) {
-	return domain.Run(ctx, s, a, financeRoles, func(tx pgx.Tx) (LessonRates, error) {
+	return domain.Run(ctx, s, a, readers, func(tx pgx.Tx) (LessonRates, error) {
 		if err := q.valid(); err != nil {
 			return LessonRates{}, err
 		}
-		return domain.ScanJSON[LessonRates](tx.QueryRow(ctx, `SELECT jsonb_build_object('items',coalesce(jsonb_agg(x.item ORDER BY x.id),'[]')) FROM (SELECT r.id,`+rateJSON+` item`+rateTables+` WHERE r.department_id=$1 AND (nullif($3,'')::uuid IS NULL OR r.id>nullif($3,'')::uuid) ORDER BY r.id LIMIT $4)x`, a.DepartmentID, a.UserID, q.Cursor, q.limit()))
+		return domain.ScanJSON[LessonRates](tx.QueryRow(ctx, `SELECT jsonb_build_object('items',coalesce(jsonb_agg(x.item ORDER BY x.id),'[]')) FROM (SELECT r.id,`+rateJSON+` item`+rateTables+` WHERE r.department_id=$1 AND (nullif($4,'')::uuid IS NULL OR r.id>nullif($4,'')::uuid) ORDER BY r.id LIMIT $5)x`, a.DepartmentID, a.UserID, a.Role == "finance", q.Cursor, q.limit()))
 	})
 }
 
 var lessonRatePattern = regexp.MustCompile(`^[0-9]{1,18}(\.[0-9]{1,8})?$`)
 
 func ProposeLessonRate(ctx context.Context, s *domain.Store, a core.Actor, in LessonRateInput) (LessonRate, error) {
-	return domain.Run(ctx, s, a, financeRoles, func(tx pgx.Tx) (LessonRate, error) {
+	return domain.Run(ctx, s, a, readers, func(tx pgx.Tx) (LessonRate, error) {
 		var z LessonRate
+		in.CourseLabel = strings.TrimSpace(in.CourseLabel)
+		if in.CourseLabel != "" && (in.CourseLabel == "其他" || LessonPricingCategory(in.CourseLabel) != "other" || !validText(in.CourseLabel, 32) || strings.IndexFunc(in.CourseLabel, unicode.IsControl) >= 0) {
+			return z, domain.Invalid("courseLabel")
+		}
 		if !validText(in.Version, 120) || !validText(in.ApprovalRef, 256) || !day(in.ValidFrom) || !day(in.ValidUntil) || in.ValidFrom >= in.ValidUntil || !lessonRatePattern.MatchString(in.Rate) {
 			return z, domain.Invalid("lessonRate")
 		}
 		var id string
-		err := tx.QueryRow(ctx, `INSERT INTO fin_lesson_rates(department_id,teacher_id,policy_id,version,valid_from,valid_until,rate,approval_ref,creator_id,creator_binding_id)
-   SELECT $1,$2,p.id,$4,$5::date,$6::date,$7::numeric,$8,$9,$10 FROM fin_policies p WHERE p.id=$3 AND p.department_id=$1 AND p.kind='lesson' AND p.valid_from<=$5::date AND p.valid_until>=$6::date AND EXISTS(SELECT FROM fin_payees y JOIN users u ON u.id=y.user_id AND u.disabled_at IS NULL WHERE y.department_id=$1 AND y.user_id=$2 AND y.kind='teacher') RETURNING id`, a.DepartmentID, in.TeacherID, in.PolicyID, in.Version, in.ValidFrom, in.ValidUntil, in.Rate, in.ApprovalRef, a.UserID, a.BindingID).Scan(&id)
+		err := tx.QueryRow(ctx, `INSERT INTO fin_lesson_rates(department_id,teacher_id,policy_id,version,valid_from,valid_until,rate,approval_ref,creator_id,creator_binding_id,course_label)
+   SELECT $1,$2,p.id,$4,$5::date,$6::date,$7::numeric,$8,$9,$10,nullif($11,'') FROM fin_policies p WHERE ($11='' OR p.category='other') AND p.id=$3 AND p.department_id=$1 AND p.kind='lesson' AND p.valid_from<=$5::date AND p.valid_until>=$6::date AND EXISTS(SELECT FROM fin_payees y JOIN users u ON u.id=y.user_id AND u.disabled_at IS NULL WHERE y.department_id=$1 AND y.user_id=$2 AND y.kind='teacher') RETURNING id`, a.DepartmentID, in.TeacherID, in.PolicyID, in.Version, in.ValidFrom, in.ValidUntil, in.Rate, in.ApprovalRef, a.UserID, a.BindingID, in.CourseLabel).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return z, policyGate()
 		}

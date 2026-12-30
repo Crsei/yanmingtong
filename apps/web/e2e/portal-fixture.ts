@@ -6,7 +6,7 @@ import type { components, Session } from '@yanmingtong/api-client';
 import { createLead } from './sales-fixture';
 
 type Schema = components['schemas'];
-export type PortalRole = Session['role'] | 'otherAcademic' | 'reviewer' | 'dispatchStudent';
+export type PortalRole = Session['role'] | 'designHead' | 'artsHead' | 'otherAcademic' | 'reviewer' | 'dispatchStudent';
 export function portalEnv(key: string) {
   const value = process.env[key];
   if (!value) throw new Error(`Use the isolated portal launcher (missing ${key}).`);
@@ -31,7 +31,7 @@ export async function loginPortal(page: Page, role: PortalRole): Promise<Session
   });
   expect(response.status()).toBe(200);
   const session: Session = await response.json();
-  expect(session.role).toBe(role === 'otherAcademic' ? 'academic' : role === 'reviewer' ? 'finance' : role === 'dispatchStudent' ? 'student' : role);
+  expect(session.role).toBe(['otherAcademic','designHead','artsHead'].includes(role) ? 'academic' : role === 'reviewer' ? 'finance' : role === 'dispatchStudent' ? 'student' : role);
   // Force a fresh app instance: React state/query caches must belong to this identity.
   await page.goto('/home', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('navigation', { name: '工作台导航' })).toBeVisible();
@@ -41,9 +41,9 @@ export function portalHeaders(session: Session) {
   return { Origin: portalEnv('WEB_ORIGIN'), 'X-CSRF-Token': session.csrfToken };
 }
 export async function portalPhoto(page: Page, name: string) {
-  await expect(page.locator('input[type=password], iframe')).toHaveCount(0);
+  await expect(page.locator('input[type=password]:not([name=proofPassword]), iframe')).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  await page.screenshot({ path: resolve(portalEnv('SCREENSHOT_DIR'), `portal-${name}.png`), animations: 'disabled' });
+  await page.screenshot({ path: resolve(portalEnv('SCREENSHOT_DIR'), `portal-${name}.png`), animations: 'disabled', mask: [page.locator('input[name=proofPassword]:not(:placeholder-shown)')] });
 }
 // A valid one-page PDF containing only a synthetic receipt title. No real names,
 // trackers, embedded files, remote resources or private fixtures.
@@ -145,4 +145,23 @@ export async function signedDelivery(page: Page, kind: 'competition' | 'patent' 
   expect((await page.request.put(`${task}/assignments`, { headers: auth, data: { expectedVersion: typed.version,
     teacherBindingId: portalEnv('E2E_TEACHER_BINDING') } })).status()).toBe(200);
   return { deliveryId, studentId: signed.studentId };
+}
+
+// Only the UI signing journey needs routing. Restore the isolated fixture's
+// department before running any legacy signing scenarios in the same suite.
+export async function configureJourneyHeads(page:Page) {
+  const sql=(input:string)=>execFileSync('docker',['exec','-i',portalEnv('E2E_PORTAL_PG'),'psql','-XqAt','-v','ON_ERROR_STOP=1','-U','postgres'],{input,encoding:'utf8'}).trim();
+  const major=portalEnv('E2E_MAJOR_ID');
+  const original=sql(`SELECT quote_literal(name) FROM majors WHERE id='${major}'`);
+  const reset=()=>{sql(`DELETE FROM edu_major_heads WHERE department_id=(SELECT id FROM departments WHERE code='E2EA');UPDATE majors SET name=${original} WHERE id='${major}';`);};
+  const director=await loginPortal(page,'director');
+  const [unit]=await (await page.request.get('/api/v1/system/admin/units')).json();
+  const head=(name:string)=>unit.academics.find((b:{name:string})=>b.name===name).id;
+  const heads={设计:head('设计验收教务'),理工:head('验收教务'),文科:head('文科验收教务')};
+  sql(`UPDATE majors SET name='理工' WHERE id='${major}'`);
+  try{
+    const res=await page.request.post('/api/v1/system/admin/academicHeads',{headers:portalHeaders(director),data:{data:{department:'E2EA',heads,previous:unit.heads}}});
+    expect(res.status()).toBe(204);
+    return reset;
+  }catch(e){reset();throw e;}
 }

@@ -61,7 +61,7 @@ test('@portal 负责人按姓名查看同一学生的学习、跟进、收款和
       attendanceId = attendance.id;
       await page.keyboard.press('Escape');
       expect((await page.request.post(`/api/v1${task}/lessons`, { headers, data: {
-        occurredOn: day, startedAt: `${day}T09:00:00+08:00`, minutes: 60, category: '论文',
+        occurredOn: day, startedAt: `${day}T09:00:00+08:00`, minutes: 60, actualHours: '1', category: '论文',
         content: lessonContent, serviceProgress, percent, attendanceFileId: attendance.id,
         remark: internal, proofUrl: 'https://example.invalid/private-lesson-proof',
       } satisfies Schema['B3LessonInput'] })).status()).toBe(201);

@@ -66,7 +66,7 @@ func (s *Service) Start(ctx context.Context, a core.Actor, deptID, filename, con
 
 // StartContract authorizes staging only; the lead association is usable for
 // signing after server-side verification in Complete.
-func (s *Service) StartContract(ctx context.Context, a core.Actor, leadID, deptID, filename, contentType, sha256hex string, size int64, idempotencyKey string) (Upload, error) {
+func (s *Service) StartContract(ctx context.Context, a core.Actor, purpose, leadID, deptID, filename, contentType, sha256hex string, size int64, idempotencyKey string) (Upload, error) {
 	if err := requireSales(a); err != nil {
 		return Upload{}, err
 	}
@@ -74,7 +74,10 @@ func (s *Service) StartContract(ctx context.Context, a core.Actor, leadID, deptI
 	if err != nil {
 		return Upload{}, notFound()
 	}
-	return s.start(ctx, a, uploadTarget{purpose: originalPurpose, leadID: id.String()}, deptID, filename, contentType, sha256hex, size, idempotencyKey)
+	if purpose != originalPurpose && purpose != receiptPurpose {
+		return Upload{}, notFound()
+	}
+	return s.start(ctx, a, uploadTarget{purpose: purpose, leadID: id.String()}, deptID, filename, contentType, sha256hex, size, idempotencyKey)
 }
 
 func (s *Service) start(ctx context.Context, a core.Actor, target uploadTarget, deptID, filename, contentType, sha256hex string, size int64, idempotencyKey string) (Upload, error) {
@@ -102,12 +105,12 @@ func (s *Service) start(ctx context.Context, a core.Actor, target uploadTarget, 
 	if err := core.CheckActive(ctx, tx, a); err != nil {
 		return Upload{}, err
 	}
-	if target.purpose == originalPurpose {
+	if target.purpose == originalPurpose || target.purpose == receiptPurpose {
 		signed, err := lockSalesLead(ctx, tx, a, target.leadID)
 		if err != nil {
 			return Upload{}, err
 		}
-		if signed {
+		if signed && target.purpose == originalPurpose {
 			return Upload{}, leadSigned()
 		}
 	} else if target.purpose == lessonEvidencePurpose {
@@ -186,7 +189,7 @@ func (s *Service) Complete(ctx context.Context, a core.Actor, id string) (File, 
 	switch target.purpose {
 	case materialPurpose:
 		err = requireAcademic(a)
-	case originalPurpose:
+	case originalPurpose, receiptPurpose:
 		signed, err = lockSalesLead(ctx, tx, a, target.leadID)
 	case lessonEvidencePurpose:
 		err = lockLessonEvidence(ctx, tx, a, target)
@@ -217,7 +220,7 @@ func (s *Service) Complete(ctx context.Context, a core.Actor, id string) (File, 
 	if ready {
 		return f, tx.Commit(ctx)
 	}
-	if signed {
+	if signed && target.purpose == originalPurpose {
 		return File{}, leadSigned()
 	}
 	if !live {
@@ -279,13 +282,12 @@ func (s *Service) Open(ctx context.Context, a core.Actor, id string) (File, io.R
 	switch target.purpose {
 	case materialPurpose:
 		err = requireAcademic(a)
-	case originalPurpose:
+	case originalPurpose, receiptPurpose:
 		if a.Role == "finance" {
-			// The exact verified original must be bound to this department's
-			// signed contract; other originals staged for the lead stay private.
+			// Only the signed original and the currently submitted receipt are shared.
 			var ok int
 			err = tx.QueryRow(ctx, `SELECT 1 FROM acq_contracts c JOIN acq_leads l ON l.id=c.lead_id
-				WHERE c.original_file_id=$1 AND c.department_id=$2 AND c.lead_id=$3
+				WHERE (c.original_file_id=$1 OR EXISTS(SELECT FROM acq_collections p WHERE p.lead_id=c.lead_id AND p.evidence_id=$1 AND p.submitted_at IS NOT NULL)) AND c.department_id=$2 AND c.lead_id=$3
 				AND l.status='已签单' AND l.department_id=c.department_id`, fileID, a.DepartmentID, target.leadID).Scan(&ok)
 			if errors.Is(err, pgx.ErrNoRows) {
 				err = notFound()
