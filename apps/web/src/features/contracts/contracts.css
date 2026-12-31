@@ -183,6 +183,15 @@
 .sign-categories button:is(:hover,[aria-label]) { background:#edf3ff; color:var(--primary); }
 .sign-categories button[aria-pressed=true] { color:white; background:#174bf5; font-weight:600; }
 .sign-selected { margin-top:9px; }
+.sign-services { display:grid; gap:12px; min-width:0; }
+.sign-service { min-width:0; }
+.sign-service + .sign-service { border-top:1px solid var(--line); padding-top:10px; }
+.sign-service-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:7px; font-size:12px; }
+.sign-service-heading strong { overflow-wrap:anywhere; }
+.sign-service-heading .text-action { flex:none; color:#bf5357; font-size:12px; }
+.sign-add-service { min-height:36px; border:1px dashed #abc3fa; border-radius:6px; color:var(--primary); background:#f6f9ff; font-size:13px; }
+.sign-add-service:hover:not(:disabled) { background:#edf3ff; border-color:var(--primary); }
+.sign-add-service:disabled { color:var(--muted); cursor:not-allowed; }
 .sign-identity label { display:block; }
 .sign-identity label:last-child { width:100%; }
 .collection-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:22px 0; }

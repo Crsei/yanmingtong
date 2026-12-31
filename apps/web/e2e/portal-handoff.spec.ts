@@ -19,6 +19,7 @@ test('@portal 客户资料、合同分期、专业交接与逐项派师', async 
   const student = '林一诺';
   const signPath = '/sales/contracts/';
   const next = '2027-10-10';
+  const secondDeadline = '2027-11-18';
   try {
     sql(`UPDATE majors SET name='理工' WHERE id='${major}'`);
     await loginPortal(page, 'director');
@@ -125,19 +126,39 @@ test('@portal 客户资料、合同分期、专业交接与逐项派师', async 
     await field('第2笔收款时间').fill('2026-11-10T18:00');
     await expect(field('第2笔金额')).toHaveValue('18000');
     await field('收款公司').fill('研明通教育科技有限公司');
-    for (const category of ['论文', '竞赛']) {
-      await dialog.locator('.sign-categories > div:first-of-type').getByText(category, { exact: true }).click();
-      await dialog.getByLabel('具体服务名称').fill(category === '论文' ? 'EI论文' : '竞赛指导');
-      await dialog.getByLabel('交付时间').fill(next);
-    }
+    const categories = dialog.locator('.sign-categories > div:first-of-type');
+    const papers = dialog.getByRole('group', { name: /^论文服务 / });
+    await categories.getByText('论文', { exact: true }).click();
+    await dialog.getByLabel('具体服务名称').fill('EI论文');
+    await dialog.getByLabel('交付时间').fill(next);
+    await btn('＋ 添加服务内容').click();
+    await papers.nth(1).getByLabel('具体服务名称').fill('临时服务');
+    await btn('＋ 添加服务内容').click();
+    await papers.nth(2).getByLabel('具体服务名称').fill('中文核心论文');
+    await btn('删除第 2 项服务').click();
+    await expect(papers).toHaveCount(2);
+    await expect(papers.nth(1).getByLabel('具体服务名称')).toHaveValue('中文核心论文');
+    await categories.getByText('竞赛', { exact: true }).click();
+    await dialog.getByLabel('具体服务名称').fill('竞赛指导');
+    await dialog.getByLabel('交付时间').fill(next);
     await btn('新增类目').click();
     await field('自定义类目').fill('科研辅导');
     await btn('添加类目').click();
     await dialog.getByLabel('具体服务名称').fill('科研选题辅导');
     await dialog.getByLabel('交付时间').fill(next);
+    // The second paper is incomplete and is not on screen. Submission must
+    // select that category without losing either service or issuing a sign.
+    await dialog.getByRole('button', { name: '确认签单', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('请补齐「论文」');
+    await expect(papers.first().getByLabel('交付时间')).toHaveValue(next);
+    await papers.nth(1).getByLabel('交付时间').fill(secondDeadline);
+    await expect(dialog.locator('.sign-selected').getByText(/论文 · 2 ✓/)).toHaveCount(1);
+    await expect(dialog.locator('.sign-categories small')).toContainText('论文、竞赛、科研辅导 · 共 4 项服务');
     await page.setViewportSize({ width: 375, height: 812 });
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.setViewportSize({ width: 1440, height: 1080 });
+    await dialog.locator('.sign-add-service').scrollIntoViewIfNeeded();
+    await portalPhoto(page, 'sign-multiple-services');
     await dialog.evaluate((el) => {
       (document.activeElement as HTMLElement)?.blur();
       el.scrollTop = 0;
@@ -219,7 +240,13 @@ test('@portal 客户资料、合同分期、专业交接与逐项派师', async 
       () => card.getByText('交接详情').click(),
     );
     expect(intake).toMatchObject({ phone: '13800002702', nickname: '小诺', customerNumber: lead.customerNumber, studentId: signed.studentId });
-    expect(intake.deliveryItems.map((d) => d.category)).toEqual(['论文', '竞赛', '科研辅导']);
+    expect(intake.deliveryItems.map((d) => [d.category, d.content, d.deadline])).toEqual([
+      ['论文', 'EI论文', next],
+      ['论文', '中文核心论文', secondDeadline],
+      ['竞赛', '竞赛指导', next],
+      ['科研辅导', '科研选题辅导', next],
+    ]);
+    expect(new Set(intake.deliveryItems.map((d) => d.id)).size).toBe(4);
     await expect
       .poll(() =>
         sql(
@@ -265,7 +292,7 @@ test('@portal 客户资料、合同分期、专业交接与逐项派师', async 
     expect((await page.request.get('/api/v1/academic/deliveries/' + intake.deliveryItems[1]!.id)).status()).toBe(404);
     await loginPortal(page, 'sales');
     await page.goto(signPath + lead.id);
-    await expect(page.getByText(/2 项交付待派师/)).toBeVisible();
+    await expect(page.getByText(/3 项交付待派师/)).toBeVisible();
   } catch (err) {
     if (!page.isClosed()) await portalPhoto(page, 'handoff-failure');
     throw err;

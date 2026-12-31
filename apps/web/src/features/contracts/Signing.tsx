@@ -14,6 +14,10 @@ import type { Schema } from './data';
 type Attempt = { key: string; body: Schema['SignInput']; fingerprint: string };
 const fixed = ['论文', '作品集', '文书', '竞赛', '专利'];
 type Item = Schema['DraftDelivery'];
+type ServiceRow = Item & { category: string; rowKey: string };
+const maxServices = 100;
+const blankService = (category: string): ServiceRow => ({ category, content: '', rowKey: crypto.randomUUID() });
+const incomplete = (row: ServiceRow) => !row.content.trim() || !row.deadline;
 export function Signing({
   lead,
   plan,
@@ -59,9 +63,10 @@ export function Signing({
     evidenceId: '',
     installments: [{ time: '', amount: '', received: true }],
   });
-  const [rows, setRows] = useState<Item[]>(() =>
+  const [rows, setRows] = useState<ServiceRow[]>(() =>
     plan.deliveryItems.map(({ id, category, content, target, notes, deadline }, i) => ({
       id,
+      rowKey: id,
       category: category || fixed.find((c) => content.includes(c)) || '交付 ' + (i + 1),
       content,
       target,
@@ -69,24 +74,41 @@ export function Signing({
       deadline,
     })),
   );
-  const [currentRow, setRow] = useState(0);
+  const [currentCategory, setCategory] = useState(rows[0]?.category ?? '');
+  const removed = useRef(new Map<string, ServiceRow[]>());
   const [custom, setCustom] = useState('');
   const [adding, setAdding] = useState(false);
-  const selected = rows[currentRow];
-  const labels = Array.from(new Set([...fixed, ...rows.map((r) => r.category!)]));
+  const categories = Array.from(new Set(rows.map((r) => r.category)));
+  const labels = Array.from(new Set([...fixed, ...categories]));
+  const selected = rows.filter((row) => row.category === currentCategory);
   function toggle(category: string) {
     if (!category) return;
-    if (rows.some((r) => r.category === category)) {
-      setRows(rows.filter((r) => r.category !== category));
-      setRow(0);
-    } else if (rows.length < 100) {
-      setRow(rows.length);
-      setRows([...rows, { category, content: '' }]);
+    if (categories.includes(category)) {
+      // A second click deselects the entire category. Restore its draft if reselected.
+      removed.current.set(category, rows.filter((r) => r.category === category));
+      const remaining = rows.filter((r) => r.category !== category);
+      setRows(remaining);
+      if (currentCategory === category) setCategory(remaining[0]?.category ?? '');
+    } else {
+      const services = removed.current.get(category) ?? [blankService(category)];
+      if (rows.length + services.length > maxServices) {
+        setError(`每份合同最多添加 ${maxServices} 项服务。`);
+        return;
+      }
+      setCategory(category);
+      setRows([...rows, ...services]);
     }
     setError('');
   }
-  function amend(patch: Partial<Item>) {
-    setRows(rows.map((r, i) => (i === currentRow ? { ...r, ...patch } : r)));
+  function amend(row: ServiceRow, patch: Partial<Pick<Item, 'content' | 'deadline'>>) {
+    setRows(rows.map((r) => (r.rowKey === row.rowKey ? { ...r, ...patch } : r)));
+    setError('');
+  }
+  function addService() {
+    if (!currentCategory || rows.length >= maxServices) return;
+    const at = rows.map((row) => row.category).lastIndexOf(currentCategory) + 1;
+    setRows([...rows.slice(0, at), blankService(currentCategory), ...rows.slice(at)]);
+    setError('');
   }
   const [date, setDate] = useState(localDate);
   const [busy, setBusy] = useState(false);
@@ -116,16 +138,16 @@ export function Signing({
         setError('每笔金额必须大于零，各笔之和必须等于合同总额。');
         return;
       }
-      const missing = rows.findIndex((r) => !r.content.trim() || !r.deadline);
+      const missing = rows.find(incomplete);
       if (template) {
         const issue = validateTerms(template.terms, true);
         if (issue || !major) {
           setError(issue || '请先在部门与专业中设置该专业的教务负责人。');
           return;
         }
-      } else if (!rows.length || missing !== -1) {
-        setRow(Math.max(missing, 0));
-        setError('请选择交付类目，并为每项服务填写名称和交付时间。');
+      } else if (!rows.length || missing) {
+        if (missing) setCategory(missing.category);
+        setError(missing ? `请补齐「${missing.category}」下的服务名称和交付时间。` : '请至少选择一个交付类目。');
         return;
       }
       const matched = candidates.data.items.length > 0 || !!cursor;
@@ -152,7 +174,7 @@ export function Signing({
         plan: {
           expectedVersion,
           serviceProfile: { ...profile, majorId: template ? major?.id : profile.majorId, majorName: undefined, advisorId: undefined },
-          deliveryItems: template ? [] : rows,
+          deliveryItems: template ? [] : rows.map(({ rowKey, ...item }) => item),
         },
       };
       const fingerprint = JSON.stringify(body);
@@ -306,7 +328,7 @@ export function Signing({
                 <h3>* 选择交付类目（同步至教务）</h3>
                 <div>
                   {labels.map((c) => (
-                    <button type="button" key={c} aria-pressed={rows.some((r) => r.category === c)} onClick={() => toggle(c)}>
+                    <button type="button" key={c} aria-pressed={categories.includes(c)} onClick={() => toggle(c)}>
                       {c}
                     </button>
                   ))}
@@ -330,29 +352,50 @@ export function Signing({
                     </button>
                   </div>
                 )}
-                <small>已选类目：{rows.map((r) => r.category).join('、') || '暂无'}</small>
-                {selected && (
+                <small>已选类目：{categories.join('、') || '暂无'} · 共 {rows.length} 项服务</small>
+                {currentCategory && (
                   <div className="sign-selected">
                     <h3>* 类目选择</h3>
-                    {rows.map((r, i) => (
-                      <button type="button" key={i} aria-pressed={i === currentRow} onClick={() => setRow(i)}>
-                        {r.category}
-                        {r.content && r.deadline ? ' ✓' : ''}
-                      </button>
-                    ))}
+                    {categories.map((category) => {
+                      const items = rows.filter((row) => row.category === category);
+                      return (
+                        <button type="button" key={category} aria-pressed={category === currentCategory} onClick={() => setCategory(category)}>
+                          {category} · {items.length}{items.some(incomplete) ? '' : ' ✓'}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
-              {selected && (
-                <div className="sign-grid" key={currentRow}>
-                  <label>
-                    * 具体服务名称（同步至教务）
-                    <input required maxLength={2048} value={selected.content} onChange={(e) => amend({ content: e.target.value })} />
-                  </label>
-                  <label>
-                    * 交付时间
-                    <input type="date" required value={selected.deadline ?? ''} onChange={(e) => amend({ deadline: e.target.value })} />
-                  </label>
+              {currentCategory && (
+                <div className="sign-services">
+                  {selected.map((row, i) => (
+                    <div key={row.rowKey} role="group" aria-label={`${currentCategory}服务 ${i + 1}`} className="sign-service">
+                      {selected.length > 1 && (
+                        <div className="sign-service-heading">
+                          <strong>{currentCategory} · 服务 {i + 1}</strong>
+                          <button type="button" className="text-action" aria-label={`删除第 ${i + 1} 项服务`}
+                            onClick={() => {
+                              setRows(rows.filter((r) => r.rowKey !== row.rowKey));
+                              setError('');
+                            }}>删除</button>
+                        </div>
+                      )}
+                      <div className="sign-grid">
+                        <label>
+                          * 具体服务名称（同步至教务）
+                          <input required maxLength={2048} value={row.content} onChange={(e) => amend(row, { content: e.target.value })} />
+                        </label>
+                        <label>
+                          * 交付时间
+                          <input type="date" required value={row.deadline ?? ''} onChange={(e) => amend(row, { deadline: e.target.value })} />
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                  <button type="button" className="sign-add-service" disabled={rows.length >= maxServices} onClick={addService}>
+                    {rows.length >= maxServices ? `已达 ${maxServices} 项服务上限` : '＋ 添加服务内容'}
+                  </button>
                 </div>
               )}
             </>
