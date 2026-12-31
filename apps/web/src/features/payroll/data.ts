@@ -21,7 +21,7 @@ const categories = {
   sales: '销售', blogger: '博主', consulting: '咨询', channel: '渠道', intermediary: '中介', operations: '运营', personnel: '人员',
   department_public: '部门公共支出', department_construction: '部门建设支出',
 };
-export const categoryName = (v: string) => Object.hasOwn(categories, v) ? categories[v as keyof typeof categories] : v;
+export const categoryName = (v: string) => v.startsWith('delivery:') ? v.slice(9) : Object.hasOwn(categories, v) ? categories[v as keyof typeof categories] : v;
 export const claimCategory = (row: Claim | Source) => row.lesson?.entryCategory ?? categoryName(row.category);
 export const states: Record<string, string> = { draft: '待提交', pending: '待财务审核', rejected: '已驳回', verified: '已核验', settling: '待结算', settled: '已结算' };
 export const stateName = (v: string) => Object.hasOwn(states, v) ? states[v] : v;

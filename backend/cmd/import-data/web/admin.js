@@ -63,10 +63,10 @@ export function table(labels, rows) {
   return wrapper;
 }
 
-export function createAdmin({ request, root, actor }) {
+export function createAdmin({ request, root, actor, ruleDepartment }) {
   const scoped = !!actor?.departmentAdmin;
   const canManage = user => !user.preview && !user.readOnly && !user.systemAdmin && user.id !== actor?.userId;
-  let section, units, generation = 0, activeDept = '', operator = '';
+  let section, units, generation = 0, activeDept = ruleDepartment?.current ?? '', operator = '';
   let query = {}, page = 0, cursors = [], reload;
   const box = (cls,...children) => { const x = node('div',undefined,cls); x.append(...children); return x; };
   const tag = text => node('span',text,'admin-tag');
@@ -456,10 +456,10 @@ export function createAdmin({ request, root, actor }) {
           else {
             if (!units.some(d=>d.code===activeDept)) activeDept=units[0].code;
             const dept=field(content,'选择部门','department',{choices:departmentChoices(),value:activeDept});
-            dept.onchange=()=>{activeDept=dept.value;reload();};
+            dept.onchange=()=>{activeDept=dept.value;if(ruleDepartment) ruleDepartment.current=activeDept;reload();};
             const [policies]=await read('rules',{department:activeDept});
             if (serial!==generation) return;
-            ruleDesk({content,dept:activeDept,policies,node,button,edit,field,detail,box,line,facts,tag,time,read,canManage});
+            ruleDesk({content,dept:activeDept,policies,scoped,node,button,edit,field,detail,box,line,facts,tag,time,read,canManage});
           }
         } else await list(content,serial);
       }

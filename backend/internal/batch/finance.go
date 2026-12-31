@@ -3,6 +3,7 @@ package batch
 import (
 	"errors"
 	"sort"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -221,18 +222,34 @@ func (r *run) financePayee(x *row) (string, error) {
 
 func (r *run) financePolicy(x *row) (string, error) {
 	kind := financeKinds[x.get("费用类型")]
-	category := financeCategory(kind, x.get("业务类别"))
+	name := x.get("业务类别")
+	category := financeCategory(kind, name)
+	track := map[string]string{"设计": "design", "理工": "engineering", "文科": "humanities"}[x.get("课时方向")]
+	if kind == "project" || kind == "lesson" && !finance.PermitsLessonCategory(track, category) {
+		// Resolve the server's category key from the published template or an
+		// existing assignment. Never accept another department's custom option.
+		var resolved string
+		err := r.tx.QueryRow(r.ctx, `SELECT category FROM fin_department_categories
+ WHERE department_id=$1 AND ($2='' OR track=$2) AND (category=$3 OR label=$3)
+ ORDER BY category=$3 DESC,category LIMIT 1`, r.dept, track, name).Scan(&resolved)
+		if err == nil {
+			category = resolved
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return "", err
+		} else if kind == "lesson" || strings.HasPrefix(name, "delivery:") {
+			return "", x.fail("业务类别", "请选择本部门当前方向下的交付类目或授课类别")
+		}
+	}
 	if category == "" {
 		return "", x.fail("业务类别", "请填写授课记录或签约计费中对应的类别")
 	}
-	track := map[string]string{"设计": "design", "理工": "engineering", "经管": "management"}[x.get("课时方向")]
 	for _, field := range []string{"课时方向", "标准分钟", "每课时单价"} {
 		if (kind == "lesson") != (x.get(field) != "") {
 			return "", x.fail(field, "课时费必须填写，非课时费须留空")
 		}
 	}
-	if kind == "lesson" && !finance.PermitsLessonCategory(track, category) {
-		return "", x.fail("课时方向", "作品集、设计软件仅适用设计方向，绩点仅适用理工、经管")
+	if kind == "lesson" && track == "" {
+		return "", x.fail("课时方向", "请选择设计、理工或文科")
 	}
 	if x.get("生效日") >= x.get("失效日") {
 		return "", x.fail("失效日", "失效日须晚于生效日")
@@ -244,14 +261,14 @@ func (r *run) financePolicy(x *row) (string, error) {
 		valid_from,valid_until,currency,rate,minutes_per_unit,digits,rounding,allow_partial,allow_cross_month)
 		SELECT $1,$2,$3,$4,$5,$6,$7::date,$8::date,$9,nullif($10,'')::numeric,nullif($11,'')::int,$12::text::int,$13,$14,$15
 		WHERE NOT EXISTS(SELECT FROM fin_policies WHERE department_id=$1 AND kind=$2
-		AND ((category=$3 AND ($2='lesson' OR currency=$9)) OR ($2='lesson' AND track<>$4))
+		AND category=$3 AND (($2='lesson' AND fin_track(track)=$4) OR ($2<>'lesson' AND currency=$9))
 		AND daterange(valid_from,valid_until,'[)') && daterange($7::date,$8::date,'[)'))
 		ON CONFLICT DO NOTHING RETURNING id::text`, r.dept, kind, category, track, x.get("版本编号"), x.get("审批依据"),
 		x.get("生效日"), x.get("失效日"), x.get("币种"), x.get("每课时单价"), x.get("标准分钟"), x.get("小数位"),
 		map[string]string{"四舍五入": "half_up", "向下截断": "down"}[x.get("舍入")], x.yes("允许部分付款"), x.yes("允许跨月")).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if kind == "lesson" {
-			return "", x.fail("版本编号", "课时费版本重复、同类别有效期重叠，或本部门同期已有其他课时方向")
+			return "", x.fail("版本编号", "同一方向、同一类别的课时费版本重复或有效期重叠")
 		}
 		return "", x.fail("版本编号", "费用标准版本重复或同一来源适用的有效期重叠")
 	}
@@ -282,6 +299,16 @@ func (r *run) financeBook(x *row) (string, error) {
 func (r *run) financeBudget(x *row) (string, error) {
 	kind := financeKinds[x.get("类型")]
 	category := financeCategory(kind, x.get("业务类别"))
+	if kind == "project" {
+		// Importers can still use the published label, or a historical
+		// literal project key. Prefer an existing exact match.
+		if err := r.tx.QueryRow(r.ctx, `SELECT coalesce((SELECT category FROM fin_policies
+ WHERE department_id=$1 AND kind='project' AND currency=$2 AND valid_from<=$3::date AND valid_until>$3::date
+ AND category IN ($4,fin_delivery_key($4)) ORDER BY category=$4 DESC LIMIT 1),$4)`,
+			r.dept, x.get("币种"), x.get("发生日"), category).Scan(&category); err != nil {
+			return "", err
+		}
+	}
 	direction := map[string]string{"支出": "out", "收回": "in"}[x.get("方向")]
 	if direction == "in" && kind != "correction" {
 		return "", x.fail("方向", "仅冲补差允许收回")

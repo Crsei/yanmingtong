@@ -2,7 +2,7 @@ const schedule=['周一','周二','周三','周四','周五','周六','周日'];
 const kinds={lesson:'课时费',frontend:'签约费用',fixed:'固定劳务',extra:'额外工作',project:'项目费',labor:'其他劳务',patent:'专利代理',expense:'其他支出',correction:'冲补差'};
 const lessonKinds={portfolio:'作品集',design_software:'设计软件课',gpa:'绩点课',paper:'论文',competition:'竞赛',patent:'专利',other:'其他'};
 const fees={intermediary:'中介',blogger:'博主',consulting:'咨询',channel:'渠道',sales:'销售',operations:'运营'};
-const tracks={design:'设计',engineering:'理工',management:'经管'};
+const tracks={design:'设计',engineering:'理工',humanities:'文科'};
 const origins={sales:'销售自建',blogger:'博主转介'};
 const groups={personnel:'人员',blogger:'博主',consulting:'销售咨询',operations:'运营'};
 const payees={seller:'本单销售',blogger:'转介博主',explicit:'指定人员'};
@@ -15,10 +15,14 @@ const currency={maxLength:3,pattern:'[A-Z]{3}',value:'CNY'};
 const version={maxLength:96,placeholder:'按核准件填写'};
 const show=(input,on)=>{input.parentElement.hidden=input.disabled=!on;};
 
-export function ruleDesk({content,dept,policies,node,button,edit,field,detail,box,line,facts,tag,time,read,canManage}) {
-  const {academic,fees:commissions,finance,lessonTracks}=policies;
+export function ruleDesk({content,dept,policies,scoped,node,button,edit,field,detail,box,line,facts,tag,time,read,canManage}) {
+  const {academic,fees:commissions,finance,lessonTracks,deliveryCategories=[]}=policies;
+  const labelFor=key=>deliveryCategories.find(c=>c.category===key)?.label ??
+    (key.startsWith('delivery:')?key.slice(9):lessonKinds[key]||fees[key]||key);
   function group(title, rows, add, render, intro) {
-    const pane=box('admin-unit',box('title',line(node('h2',title),tag(`${rows.length} 版`)),button('发布'+title,add)));
+    const header=box('title',line(node('h2',title),tag(`${rows.length} 版`)));
+    if(add) header.append(button('发布'+title,add));
+    const pane=box('admin-unit',header);
     if (intro) pane.append(intro);
     if (!rows.length) pane.append(node('p','本部门尚未发布此类规则。'));
     rows.forEach((row,i)=>pane.append(render(row,i))); content.append(pane);
@@ -43,7 +47,7 @@ export function ruleDesk({content,dept,policies,node,button,edit,field,detail,bo
     });
   }
   function expense(previous) {
-    edit('发布费用标准',`${dept} · 生效日含当天，失效日不含当天。同一类别的课时费不能重叠，同期须使用同一核准方向。发布新版不会改写原政策或申报。`,'policy',grid=>{
+    edit('发布费用标准',`${dept} · 生效日含当天，失效日不含当天。相同方向和业务类别的有效期不能重叠。`,'policy',grid=>{
       const add=(name,attrs={})=>field(grid,name,name,attrs);
       const choose=values=>({'':'请选择',...options(values)});
       add('版本编号',version);
@@ -54,23 +58,38 @@ export function ruleDesk({content,dept,policies,node,button,edit,field,detail,bo
       const minutes=add('标准分钟',{type:'number',min:1,max:2147483647});
       const amount=add('每课时单价',{inputMode:'decimal',pattern:'[0-9]{1,18}(\\.[0-9]{1,8})?'});
       const approval=add('审批依据',{maxLength:256,placeholder:'批准件编号或审批依据'});
-      track.onchange=()=>{
+      const hint=node('p','','fee-hint');
+      grid.before(hint);
+      function categoryChoices(project) {
+        const linked=new Map(deliveryCategories.filter(c=>project||c.track===track.value).map(c=>[c.category,c.label]));
         const allowed=lessonTracks.find(t=>t.track===track.value)?.categories ?? [];
-        select.replaceChildren(new Option(track.value?'请选择授课类别':'请先选择课时方向',''),
-          ...allowed.map(code=>new Option(lessonKinds[code],code)));
-      };
+        select.replaceChildren(new Option(project?'请选择交付类目':'请选择授课类别',''));
+        const group=(title,entries)=>{
+          if(!entries.length)return;
+          const g=node('optgroup');g.label=title;
+          for(const [key,label] of entries)g.append(new Option(label,key));
+          select.append(g);
+        };
+        group('合同交付类目',Array.from(linked));
+        if(!project)group('其他授课类别',allowed.filter(c=>!linked.has(c)).map(c=>[c,lessonKinds[c]]));
+        hint.textContent=project?'交付类目已从本部门合同模板和现有任务同步。请选择对应类目，无需填写合同价或老师报酬。':
+          track.value?'已同步本方向交付类目。按标准分钟填写部门默认课时费，个人单价由负责人另行核定。':'选择课时方向后，系统自动列出对应的交付类目。';
+      }
+      track.onchange=()=>categoryChoices(false);
       kind.onchange=()=>{
-        const lesson=kind.value==='课时费', known=lesson || kind.value==='签约费用';
+        const lesson=kind.value==='课时费', project=kind.value==='项目费', known=lesson || project || kind.value==='签约费用';
+        hint.textContent='';
         for (const input of [track,minutes,amount,approval]) show(input,lesson);
         show(category,!known);show(select,known);
         if (lesson) track.onchange();
+        else if(project) categoryChoices(true);
         else if (known) select.replaceChildren(new Option('请选择费用类别',''),...Object.values(fees).map(v=>new Option(v,v)));
       };
       kind.onchange();
       if (previous) select.value=previous.category;
       add('生效日',{type:'date'}); add('失效日',{type:'date'});
-      add('币种',{maxLength:3,pattern:'[A-Z]{3}',placeholder:'三位大写币种代码'});
-      add('小数位',{type:'number',min:0,max:4});
+      add('币种',{maxLength:3,pattern:'[A-Z]{3}',placeholder:'三位大写币种代码',value:previous?.currency??'CNY'});
+      add('小数位',digits);
       add('舍入',{choices:choose(Object.values(rounding))});
       for (const name of ['允许部分付款','允许跨月']) add(name,{choices:choose(['否','是'])});
       return fields=>{
@@ -134,15 +153,15 @@ export function ruleDesk({content,dept,policies,node,button,edit,field,detail,bo
   group('签约计费',commissions,commission,p=>detail(`${p.version} · ${origins[p.origin]} · ${p.currency} · ${p.effective_from} 至 ${p.effective_until || '长期'}`,
     facts({'审批依据':p.approval_ref,'精度':`${rounding[p.rounding]} · ${p.precision_digits} 位小数`}),
     ...p.lines.map(l=>node('p',`${l.key} · ${fees[l.category]} / ${groups[l.group]} · ${payees[l.payee]} ${l.payeeId || ''} · ${bases[l.basis]} ${l.amount || '× '+l.rate}`))));
-  const permitted=Object.fromEntries(lessonTracks.map(t=>[tracks[t.track],t.categories.map(c=>lessonKinds[c]).join('、')]));
-  group('费用标准',finance,()=>expense(),p=>{
+  const permitted=Object.fromEntries(lessonTracks.map(t=>[tracks[t.track],[...new Set([...deliveryCategories.filter(c=>c.track===t.track).map(c=>c.label),...t.categories.map(c=>lessonKinds[c])])].join('、')]));
+  group('费用标准',finance,scoped?null:()=>expense(),p=>{
     const lesson=p.kind==='lesson';
-    const category=lesson?`${tracks[p.track]} / ${lessonKinds[p.category]}`:fees[p.category] || p.category;
+    const category=lesson?`${tracks[p.track]} / ${labelFor(p.category)}`:labelFor(p.category);
     const row=detail(`${p.version} · ${kinds[p.kind]} / ${category} · ${p.valid_from} 至 ${p.valid_until}（不含）`,
       facts({'审批依据':p.approval_ref,'币种':p.currency,'每课时分钟':p.minutes_per_unit,'单价':p.rate,'精度':`${rounding[p.rounding]} · ${p.digits} 位小数`,
         '允许部分付款':yesNo(p.allow_partial),'允许跨月':yesNo(p.allow_cross_month)}));
-    if (lesson) row.append(button('为此授课类别发布新版',()=>expense(p)));
+    if (lesson && !scoped) row.append(button('为此授课类别发布新版',()=>expense(p)));
     return row;
   },detail('授课类别配置 · 查看各方向许可范围',
-    node('p','请选择「发布费用标准」中的「课时费」，按批准件逐类发布。方向不根据部门名称推断，未发布的类别没有部门单价。'),facts(permitted)));
+    node('p',scoped?'部门默认课时费与结算规则由超级管理员发布。教务派师后请到「教师结算」核定老师报酬。':'合同模板类目已同步。选择「课时费」设置部门默认单价，选择「项目费」设置按项结算规则。'),facts(permitted)));
 }

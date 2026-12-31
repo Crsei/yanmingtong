@@ -9,7 +9,7 @@ import { categoryName } from './data';
 import './lesson-categories.css';
 
 type Catalogue = components['schemas']['B4LessonCategories'];
-const trackNames = { design: '设计', engineering: '理工', management: '经管' };
+const trackNames = { design: '设计', engineering: '理工', humanities: '文科' };
 
 function History({ tracks, policies }: Catalogue) {
   const [track, setTrack] = useState('');
@@ -46,7 +46,7 @@ function History({ tracks, policies }: Catalogue) {
     </Grid> : policies.length ? <Empty title="没有匹配的政策">请核对方向、授课类别及业务日期。未核价的授课仍可登记，暂不能申报。</Empty>
       : <Empty title="本部门尚未发布课时费政策">请由管理员依批准件配置类别、单价和有效期。未核价的授课仍可登记，暂不能申报。</Empty>}
     <h3>授课类别许可范围</h3>
-    <p className="biz-note">许可范围不代表已经核价。方向以批准件为准，不按部门名称推断。选择类别可核对相应版本。</p>
+    <p className="biz-note">已同步本部门合同交付类目。选择类别可查看已发布单价与历史版本。</p>
     <dl className="pay-facts">{tracks.map(t=><div className="lesson-track" key={t.track}>
       <dt>{trackNames[t.track]}方向</dt>
       <dd>{t.categories.map(c=><button type="button" key={c} aria-pressed={track===t.track && category===c}
@@ -58,7 +58,7 @@ function History({ tracks, policies }: Catalogue) {
 export function LessonCategories() {
   const query = useMoneyQuery(['lesson-categories'], async (api, signal) => dataOrThrow(await api.GET('/finance/lesson-categories', { signal })));
   return <Panel title="授课类别配置" actions={<PageLink to="/finance/lessons">教师个人核价与课时核验</PageLink>}>
-    <p className="biz-note">按授课日期计价，优先采用已核准的教师个人单价，否则须匹配唯一的部门政策。已生成的申报保留原计价依据。</p>
+    <p className="biz-note">按授课日匹配方向和类目，依次采用已核准的交付物专属价、教师通用价和部门默认价。已生成的申报保留原计价依据。</p>
     <QueryState query={query}>{data=><History {...data}/>}</QueryState>
     <p className="biz-note">财务仅可查阅部门政策。新增类别或调整单价，请由超级管理员在「系统管理 → 业务规则 → 发布费用标准」选择课时费，依据批准件发布新版本。</p>
   </Panel>;

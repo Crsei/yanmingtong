@@ -169,7 +169,7 @@ test('@portal 三份合同的计价、销售改价、按交付物派师、项目
     expect(complete.status(), await complete.text()).toBe(200);
     await loginPortal(page, 'teacher');
     const task = await get('/teaching/tasks/' + id);
-    expect(task.delivery.projectOnly).toBe(true);
+    expect(task.delivery).toMatchObject({ projectOnly: true, templatePriced: true, category: '专利' });
     const quote = await page.request.get(
       '/api/v1/teaching/tasks/' + id + '/lesson-quote?occurredOn=2026-12-30&category=专利&minutes=60&actualHours=1',
     );
@@ -227,7 +227,27 @@ test('@portal 三份合同的计价、销售改价、按交付物派师、项目
     await row.getByLabel('核价依据').fill('教研审批单 012');
     await admin('deliveryPrice', '保存教师结算');
     await expect(row.locator('summary')).toContainText('¥850');
-    await row.getByRole('combobox', { name: '项目费政策' }).selectOption({ label: '专利 · Vtemplate' });
+    const projectPolicy = row.getByRole('combobox', { name: '项目费政策' });
+    await expect(projectPolicy.locator('option:checked')).toHaveText('专利 · Vtemplate');
+    await expect(projectPolicy.locator('option')).toHaveCount(2);
+    const wrongPolicy = sql(
+      "SELECT p.id FROM fin_policies p JOIN departments d ON d.id=p.department_id WHERE d.code='E2EA' AND p.kind='project' AND p.category='paper' LIMIT 1",
+    );
+    const mismatched = await page.request.post('/api/v1/system/admin/deliveryBudget', {
+      headers: portalHeaders(director),
+      data: {
+        data: {
+          department: 'E2EA',
+          binding,
+          id,
+          version: assigned.version + 1,
+          revision: 1,
+          policyId: wrongPolicy,
+          occurredOn: new Date().toISOString().slice(0, 10),
+        },
+      },
+    });
+    expect(mismatched.status()).toBe(422);
     await portalPhoto(page, 'rule-teacher');
     await admin('deliveryBudget', '登记预算 ¥850');
     await expect(row).toContainText('已登记预算');

@@ -44,3 +44,9 @@
  .rule-tracks button { padding:10px; }
  .rule-tabs button { padding:7px; font-size:13px; }
 }
+.rule-standard { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:10px 12px; background:#eaf1ff; color:#194fae; border-radius:6px; }
+.rule-standard span { font-size:12px; }
+.rule-editor p a { color:var(--primary); }
+.rule-price .rule-editor { gap:14px; padding:18px; }
+.rule-price .rule-inputs { max-width:none; }
+.rule-price .rule-inputs:first-child label:last-child:not(:only-child) { flex-grow:2; }

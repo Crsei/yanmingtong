@@ -73,3 +73,10 @@
   .admin-dialog button { white-space:normal }
   #admin dl { grid-template-columns:84px minmax(0,1fr) }
 }
+.admin-dialog .fee-hint:not(:empty) { color:#526888; font-size:13px; line-height:1.6; margin:-6px 0 10px }
+.admin-dialog .fee-hint:empty { display:none }
+@media(min-width:940px) {
+ .admin-dialog:has(.fee-hint) { width:min(890px,94vw) }
+ .admin-dialog:has(.fee-hint) .columns { grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px 16px }
+ .admin-dialog:has(.fee-hint) .columns label:first-child { grid-column:span 2 }
+}

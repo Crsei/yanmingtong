@@ -538,7 +538,7 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     await expect(account).toHaveValue(id);
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith('/api/v1/sessions') && r.request().method() === 'POST', { timeout: 10_000 }),
-      password === initial || password === reset ? button('登录').click() : field('密码').press('Enter'),
+      button('登录').click(),
     ]);
     expect(response.status()).toBe(200);
     const session: Session = await response.json();
@@ -656,6 +656,46 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await save();
   await expect(page.getByText('1 版', { exact: true })).toBeVisible();
   await portalPhoto(page, 'admin-rules');
+  await button('合同交付规则').click();
+  await expect(page.getByRole('combobox',{name:'适用部门'})).toHaveValue('BRANCH');
+  await page.getByRole('button',{name:/文科 · 法学专项/}).click();
+  await page.getByRole('button',{name:/文书材料专项课/}).click();
+  await page.getByLabel('交付类目',{exact:true}).fill('法学材料');
+  await button('发布新版本').click();
+  await expect(page.getByRole('button',{name:/文科 · 法学专项/})).toContainText('V2');
+  await button('常规业务规则').click();
+  await expect(page.getByLabel('选择部门')).toHaveValue('BRANCH');
+  await button('发布费用标准').click();
+  const feeField = (name:string)=>dialog.getByRole('combobox',{name,exact:true});
+  await feeField('费用类型').selectOption('课时费');
+  await expect(feeField('课时方向').locator('option')).toHaveText(['按批准件选择','设计','理工','文科']);
+  await feeField('课时方向').selectOption('humanities');
+  await expect(feeField('业务类别').locator('option').filter({hasText:'论文'})).toHaveCount(1);
+  await expect(feeField('业务类别').locator('option').filter({hasText:'法学材料'})).toHaveCount(1);
+  await feeField('业务类别').selectOption({label:'实习'});
+  await dialog.getByLabel('版本编号').fill('HUM-01');
+  await dialog.getByLabel('标准分钟').fill('60');
+  await dialog.getByLabel('每课时单价').fill('150');
+  await dialog.getByLabel('审批依据').fill('验收批复 001');
+  await dialog.getByLabel('生效日').fill('2026-01-01');
+  await dialog.getByLabel('失效日').fill('2028-01-01');
+  await dialog.getByLabel('币种').fill('CNY');
+  await dialog.getByLabel('小数位').fill('2');
+  await feeField('舍入').selectOption('四舍五入');
+  await feeField('允许部分付款').selectOption('否');
+  await feeField('允许跨月').selectOption('是');
+  await page.setViewportSize({width:1440,height:1024});
+  await portalPhoto(page,'pricing-default');
+  await page.setViewportSize({width:1440,height:900});
+  const [published]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/admin/policy')),button('确认提交').click()]);
+  expect(published.status()).toBe(204);
+  await expect(page.getByText(/HUM-01 · 课时费 .*文科 .*实习/)).toBeVisible();
+  await button('发布费用标准').click();
+  await feeField('费用类型').selectOption('项目费');
+  await feeField('业务类别').selectOption({label:'专利'});
+  await expect(feeField('业务类别').locator('option').filter({hasText:'专利'})).toHaveCount(1);
+  await expect(dialog.getByLabel('每课时单价')).not.toBeVisible();
+  await button('取消').click();
   await button('游客商品').click();
   await expect(page.getByText('暂无商品版本')).toBeVisible();
   await button('登记商品版本').click();

@@ -132,7 +132,7 @@ func TestLessonSheetRejectsAmbiguousInput(t *testing.T) {
 		{"month for lesson", header + workbookRow(2, "2026-02", "甲", "答疑", "专利", "", "60"), ""},
 		{"missing student", header + workbookRow(2, "2026-02-02", "", "答疑", "专利", "", "60"), ""},
 		{"category control", header + workbookRow(2, "2026-02-02", "甲", "答疑", "专\n利", "", "60"), ""},
-		{"category too long", header + workbookRow(2, "2026-02-02", "甲", "答疑", strings.Repeat("新", 33), "", "60"), ""},
+		{"category too long", header + workbookRow(2, "2026-02-02", "甲", "答疑", strings.Repeat("新", 41), "", "60"), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rows, issues := ReadEntries(lessonWorkbook(t, true, tc.rows, tc.tail), "lessons")

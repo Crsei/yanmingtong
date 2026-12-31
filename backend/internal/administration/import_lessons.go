@@ -88,8 +88,8 @@ func (r *importRun) checkRows(rows []batch.EntryRow, blocked map[importPosition]
 		if !validText(v["老师登录标识"], 254) {
 			issue("老师登录标识", "请指定默认老师或员工，或按行填写唯一姓名、工号、手机号或邮箱。")
 		}
-		if !validText(v["类别"], 32) {
-			issue("类别", "请填写 1 至 32 个字符的类别，可直接输入自定义名称。")
+		if !validText(v["类别"], 40) {
+			issue("类别", "请填写 1 至 40 个字符的类别，可直接输入自定义名称。")
 		}
 		if v["课次编号"] != "" && !validText(v["课次编号"], 80) {
 			issue("课次编号", "课次编号最多 80 字。")

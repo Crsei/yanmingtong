@@ -45,7 +45,7 @@ type ImportQueueInput struct {
 // lesson's rounded display quantity. Rejected claims keep their locked quote.
 // Native claims otherwise leave this queue, including pre-upgrade submissions.
 const importReviewsSQL = `SELECT l.id,i.department_id,i.reference,l.student_id,s.customer_name,l.teacher_id,u.display_name,
- l.entry_binding_id,b.user_id creator_id,l.occurred_on,l.category,l.entry_category,l.minutes,l.entry_fee,l.attendance_file_id,g.description,
+ l.entry_binding_id,b.user_id creator_id,l.occurred_on,coalesce(c.category,matched.category,l.category) category,l.entry_category,l.minutes,l.entry_fee,l.attendance_file_id,g.description,
  l.proof_file_id IS NOT NULL OR l.proof_url IS NOT NULL AS has_proof,
  c.id claim_id,coalesce(c.revision,0) revision,v.reason,q.policy_id,q.rate_id,q.version,q.units,q.rate,
  approved.amount,approved.currency,
@@ -67,7 +67,8 @@ const importReviewsSQL = `SELECT l.id,i.department_id,i.reference,l.student_id,s
  LEFT JOIN fin_revisions r ON (r.claim_id,r.revision)=(c.id,c.revision)
  LEFT JOIN fin_reviews v ON (v.claim_id,v.revision)=(c.id,c.revision)
  LEFT JOIN fin_lesson_claim_quotes saved ON saved.claim_id=c.id
- LEFT JOIN LATERAL fin_lesson_quote(i.department_id,l.teacher_id,l.category,l.occurred_on,l.minutes) q ON c.id IS NULL
+ LEFT JOIN LATERAL fin_price_delivery_lesson(l.delivery_id,i.department_id,l.teacher_id,l.category,l.occurred_on,l.minutes,NULL,l.entry_category) q ON c.id IS NULL
+ LEFT JOIN fin_policies matched ON matched.id=q.policy_id
  CROSS JOIN LATERAL (SELECT coalesce(saved.amount,q.amount) amount,coalesce(c.currency,q.currency) currency) approved
  WHERE l.entry_fee>0 AND (c.id IS NULL OR (c.department_id=i.department_id AND c.state='rejected' AND r.import_submitter_id IS NOT NULL))`
 

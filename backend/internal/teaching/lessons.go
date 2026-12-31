@@ -38,8 +38,8 @@ func lessonCategory(day, label string, minutes int, allowPending bool) (string, 
 		return "", core.Fail(422, "invalid_input", "请选择授课日期，并填写 1 至 1440 的上课分钟数。")
 	}
 	label = strings.TrimSpace(label)
-	if label == "" || utf8.RuneCountInString(label) > 32 || strings.IndexFunc(label, unicode.IsControl) >= 0 {
-		return "", core.Fail(422, "invalid_input", "请填写 1 至 32 个字符的类别，不能包含换行或控制字符。")
+	if label == "" || utf8.RuneCountInString(label) > 40 || strings.IndexFunc(label, unicode.IsControl) >= 0 {
+		return "", core.Fail(422, "invalid_input", "请填写 1 至 40 个字符的类别，不能包含换行或控制字符。")
 	}
 	code := finance.LessonPricingCategory(label)
 	if code == "" {
@@ -86,13 +86,17 @@ func (in *LessonInput) Prepare(allowPending bool) (string, error) {
 	return code, nil
 }
 
-func requireHourlyDelivery(ctx context.Context, tx pgx.Tx, id string) error {
-	var project bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM fin_delivery_methods WHERE delivery_id=$1 AND method='project')`, id).Scan(&project); err != nil {
+func requireHourlyDelivery(ctx context.Context, tx pgx.Tx, id, category string) error {
+	var project, mismatch bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM fin_delivery_methods WHERE delivery_id=$1 AND method='project'),
+    EXISTS(SELECT FROM fin_task_categories WHERE delivery_id=$1 AND templated AND label<>$2)`, id, strings.TrimSpace(category)).Scan(&project, &mismatch); err != nil {
 		return err
 	}
 	if project {
 		return domain.Conflict("project_not_lesson", "本交付按项目结算，请登记交付进度，不重复计课时。")
+	}
+	if mismatch {
+		return core.Fail(422, "invalid_input", "请使用该交付物签约时的课程类别。")
 	}
 	return nil
 }
@@ -109,10 +113,10 @@ func GetLessonQuote(ctx context.Context, store *domain.Store, a core.Actor, deli
 		if !allowed {
 			return finance.LessonQuote{}, domain.NotFound()
 		}
-		if err = requireHourlyDelivery(ctx, tx, deliveryID); err != nil {
+		if err = requireHourlyDelivery(ctx, tx, deliveryID, label); err != nil {
 			return finance.LessonQuote{}, err
 		}
-		return finance.QuoteLessonHours(ctx, tx, a.DepartmentID, a.UserID, code, day, hours, strings.TrimSpace(label))
+		return finance.QuoteDeliveryLesson(ctx, tx, deliveryID, a.DepartmentID, a.UserID, code, day, hours, strings.TrimSpace(label))
 	})
 }
 
@@ -132,7 +136,7 @@ func RecordTeachingLesson(ctx context.Context, store *domain.Store, a core.Actor
 		if in.ProofPassword != "" && (in.ProofURL == "" || strings.TrimSpace(in.ProofPassword) == "" || utf8.RuneCountInString(in.ProofPassword) > 128 || strings.IndexFunc(in.ProofPassword, unicode.IsControl) >= 0) {
 			return Receipt{}, core.Fail(422, "invalid_input", "录屏密码需要对应的链接，最多 128 个字符，不能仅含空格或包含控制字符。")
 		}
-		quote, err := finance.QuoteLessonHours(ctx, tx, a.DepartmentID, a.UserID, code, in.OccurredOn, in.ActualHours, in.Category)
+		quote, err := finance.QuoteDeliveryLesson(ctx, tx, deliveryID, a.DepartmentID, a.UserID, code, in.OccurredOn, in.ActualHours, in.Category)
 		if err != nil {
 			return Receipt{}, err
 		}
@@ -206,7 +210,7 @@ func (in LessonInput) checkFiles(ctx context.Context, tx pgx.Tx, s LessonSource)
 // Both paths commit the lesson and its progress together. Never multiply a
 // rounded hour display by a rate, and never invent a clock time for a date.
 func (in LessonInput) Save(ctx context.Context, tx pgx.Tx, s LessonSource) (string, error) {
-	if err := requireHourlyDelivery(ctx, tx, s.DeliveryID); err != nil {
+	if err := requireHourlyDelivery(ctx, tx, s.DeliveryID, in.Category); err != nil {
 		return "", err
 	}
 	if err := in.checkFiles(ctx, tx, s); err != nil {

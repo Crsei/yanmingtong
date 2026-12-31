@@ -155,6 +155,9 @@ func checkDepartmentCommand(ctx context.Context, tx pgx.Tx, session identity.Ses
 		}
 		return checkDepartmentAccount(ctx, tx, a, in.ID, "")
 	case *ruleInput:
+		if in.Sheet == "费用标准" {
+			return outsideDepartment()
+		}
 		return checkDepartment(ctx, tx, session, in.Department)
 	case *commissionInput:
 		if err := checkDepartment(ctx, tx, session, in.Department); err != nil {

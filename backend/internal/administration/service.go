@@ -45,6 +45,9 @@ func (s *Service) Execute(ctx context.Context, session identity.Session, command
 		if err := s.auth.AuthorizeSystem(ctx, tx, session); err != nil {
 			return err
 		}
+		if (command == "deliveryPrice" || command == "deliveryBudget") && !session.DepartmentAdmin {
+			return outsideDepartment()
+		}
 		apply, ok := commands[command]
 		if !ok {
 			apply, ok = systemOnly[command]

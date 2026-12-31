@@ -120,19 +120,20 @@ type Ticket struct {
 }
 
 type Delivery struct {
-	ProjectOnly bool    `json:"projectOnly,omitempty"`
-	Category    string  `json:"category,omitempty"`
-	ID          string  `json:"id"`
-	StudentID   string  `json:"studentId,omitempty"`
-	StudentName string  `json:"studentName,omitempty"`
-	ClassType   *string `json:"classType,omitempty"`
-	Kind        string  `json:"kind"`
-	Content     string  `json:"content"`
-	Target      string  `json:"target"`
-	Status      string  `json:"status"`
-	Deadline    string  `json:"deadline,omitempty"`
-	TeacherID   string  `json:"teacherId,omitempty"`
-	Alert       string  `json:"alert,omitempty"`
+	TemplatePriced bool    `json:"templatePriced,omitempty"`
+	ProjectOnly    bool    `json:"projectOnly,omitempty"`
+	Category       string  `json:"category,omitempty"`
+	ID             string  `json:"id"`
+	StudentID      string  `json:"studentId,omitempty"`
+	StudentName    string  `json:"studentName,omitempty"`
+	ClassType      *string `json:"classType,omitempty"`
+	Kind           string  `json:"kind"`
+	Content        string  `json:"content"`
+	Target         string  `json:"target"`
+	Status         string  `json:"status"`
+	Deadline       string  `json:"deadline,omitempty"`
+	TeacherID      string  `json:"teacherId,omitempty"`
+	Alert          string  `json:"alert,omitempty"`
 }
 
 type Outcome struct {

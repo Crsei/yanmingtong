@@ -2,6 +2,7 @@ export type AdminSection = 'people' | 'units' | 'rules' | 'audit';
 
 export function createAdmin(options: {
   root: HTMLElement;
+  ruleDepartment?: {current:string};
   actor?: { userId: string; displayName: string; departmentAdmin?: boolean };
   request: (route: `admin/${string}`, body?: string) => Promise<Response>;
 }): (section: AdminSection | null) => void;

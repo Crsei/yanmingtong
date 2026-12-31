@@ -57,7 +57,9 @@ const rulesQuery = `WITH department AS (SELECT id FROM departments WHERE code=$1
  SELECT json_build_object('academic',ARRAY(SELECT to_json(p) FROM edu_policies p JOIN department d ON d.id=p.department_id ORDER BY version DESC),
  'fees',ARRAY(SELECT to_json(f) FROM acq_fee_policies f JOIN department d ON d.id=f.department_id ORDER BY effective_from DESC,origin,version),
  'lessonTracks',$2::jsonb,
- 'finance',ARRAY(SELECT to_jsonb(f)||jsonb_build_object('rate',f.rate::text) FROM fin_policies f JOIN department d ON d.id=f.department_id ORDER BY valid_from DESC,kind,version)) FROM department`
+ 'deliveryCategories',ARRAY(SELECT json_build_object('track',k.track,'category',k.category,'label',k.label)
+   FROM fin_department_categories k JOIN department d ON d.id=k.department_id ORDER BY k.track,k.label),
+ 'finance',ARRAY(SELECT to_jsonb(f)||jsonb_build_object('track',fin_track(f.track),'rate',f.rate::text) FROM fin_policies f JOIN department d ON d.id=f.department_id ORDER BY valid_from DESC,kind,version)) FROM department`
 
 // Use a keyset rather than an offset: a new login or file operation between
 // pages must not push an already viewed event onto the next page. The detail

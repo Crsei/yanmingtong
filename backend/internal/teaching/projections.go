@@ -8,7 +8,7 @@ import (
 )
 
 const deliveryJSON = `jsonb_strip_nulls(jsonb_build_object('id',d.id,'kind',d.kind,'category',CASE WHEN d.kind='other' THEN (SELECT nullif(o.category,'') FROM acq_deliveries o WHERE o.id=d.id) END,'content',d.content,'target',d.target,'status',d.status,'deadline',d.deadline,'teacherId',d.teacher_id,'alert',edu_delivery_alert(d.id,statement_timestamp())))`
-const teacherDeliveryJSON = `(` + deliveryJSON + ` || jsonb_build_object('projectOnly',EXISTS(SELECT FROM fin_delivery_methods m WHERE m.delivery_id=d.id AND m.method='project'),'studentId',d.student_id,'studentName',s.customer_name,'classType',coalesce(p.class_type,'')))`
+const teacherDeliveryJSON = `(` + deliveryJSON + ` || jsonb_build_object('category',(SELECT k.label FROM fin_task_categories k WHERE k.delivery_id=d.id AND (k.templated OR d.kind='other')),'templatePriced',EXISTS(SELECT FROM acq_priced_tasks pt WHERE pt.delivery_id=d.id),'projectOnly',EXISTS(SELECT FROM fin_delivery_methods m WHERE m.delivery_id=d.id AND m.method='project'),'studentId',d.student_id,'studentName',s.customer_name,'classType',coalesce(p.class_type,'')))`
 const progressJSON = `jsonb_build_object('id',f.id,'teacherId',f.teacher_id,'percent',f.percent,'description',f.description,'serviceProgress',f.service_progress,'createdAt',f.created_at)`
 const lessonJSON = `jsonb_strip_nulls(jsonb_build_object('id',l.id,'teacherId',l.teacher_id,'progressId',l.progress_id,'occurredOn',l.occurred_on,'startedAt',l.started_at,'endedAt',l.ended_at,'minutes',l.minutes,
  'units',CASE WHEN l.entry_binding_id IS NULL THEN l.units::text ELSE round(l.units,2)::text END,

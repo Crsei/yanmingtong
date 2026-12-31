@@ -41,7 +41,9 @@ function adminRequest(csrfToken: string, signal: AbortSignal) {
   };
 }
 
-function ManagementForms({ section, session }: { section: AdminSection; session: Session }) {
+type RuleDepartment = { ruleDepartment?: { current: string } };
+
+function ManagementForms({ section, session, ruleDepartment }: RuleDepartment & { section: AdminSection; session: Session }) {
   const host = useRef<HTMLDivElement>(null);
   const { csrfToken, userId, displayName, departmentAdmin } = session;
   useLayoutEffect(() => {
@@ -53,18 +55,18 @@ function ManagementForms({ section, session }: { section: AdminSection; session:
     root.id = 'admin';
     shadow.replaceChildren(style, root);
     const controller = new AbortController();
-    const open = createAdmin({ root, actor: { userId, displayName, departmentAdmin }, request: adminRequest(csrfToken, controller.signal) });
+    const open = createAdmin({ root, ruleDepartment, actor: { userId, displayName, departmentAdmin }, request: adminRequest(csrfToken, controller.signal) });
     open(section);
     return () => {
       controller.abort();
       open(null);
       shadow.replaceChildren();
     };
-  }, [section, csrfToken, userId, displayName, departmentAdmin]);
+  }, [section, csrfToken, userId, displayName, departmentAdmin, ruleDepartment]);
   return <div ref={host} />;
 }
 
-function Registration({ session, section }: { session: Session; section: 'entry' | 'offers' | 'import' | 'templates' | 'prices' }) {
+function Registration({ session, section, ruleDepartment }: RuleDepartment & { session: Session; section: 'entry' | 'offers' | 'import' | 'templates' | 'prices' }) {
   const [request, setRequest] = useState<ReturnType<typeof adminRequest>>();
   useLayoutEffect(() => {
     const controller = new AbortController();
@@ -74,18 +76,19 @@ function Registration({ session, section }: { session: Session; section: 'entry'
   return <WorkspaceProvider session={session} watchNotifications={false}>
     {request && (section === 'entry' ? <DirectEntry request={request} />
       : section === 'import' ? <ManagerImport request={request} csrfToken={session.csrfToken} departmentName={session.departmentAdmin ? session.departmentName : undefined} />
-      : section === 'offers' ? <OfferDesk request={request} /> : <ContractRules request={request} prices={section==='prices'}/>)}
+      : section === 'offers' ? <OfferDesk request={request} /> : <ContractRules request={request} ruleDepartment={ruleDepartment} prices={section==='prices'}/>)}
   </WorkspaceProvider>;
 }
 
 function Rules({session}:{session:Session}){
+  const department=useRef('');
   const [tab,select]=useState<'rules'|'templates'|'prices'>('rules');
   return <>
     <nav className="rule-tabs" aria-label="业务规则设置">
       {([['rules','常规业务规则'],['templates','合同交付规则'],['prices','教师结算']] as const).map(([key,title])=>
         <button type="button" key={key} aria-pressed={tab===key} onClick={()=>select(key)}>{title}</button>)}
     </nav>
-    {tab==='rules' ? <ManagementForms section="rules" session={session}/> : <Registration session={session} section={tab} key={session.csrfToken} />}
+    {tab==='rules' ? <ManagementForms ruleDepartment={department} section="rules" session={session}/> : <Registration ruleDepartment={department} session={session} section={tab} key={session.csrfToken} />}
   </>;
 }
 

@@ -13,6 +13,7 @@ type Rate = components['schemas']['B4LessonRate'];
 type Options = components['schemas']['B4LessonRateOptions'];
 const ratePattern = '[0-9]{1,18}(\\.[0-9]{1,8})?';
 const extraCourses = lessonCategories.filter(label => !nonHourlyOnly.includes(label) && !Object.values<string>(lessonKinds).includes(label));
+const direction = { design: '设计', engineering: '理工', humanities: '文科' };
 const stateLabel = { pending: '待独立审核', approve: '已核准', reject: '已驳回' };
 
 function Propose({ options, close }: { options: Options; close: () => void }) {
@@ -37,7 +38,7 @@ function Propose({ options, close }: { options: Options; close: () => void }) {
   return <form className="biz-fields pay-rate-form pay-lesson-rate" onSubmit={submit}>
     <p>选择老师和课程类别。财务独立核准后，从生效日开始使用，截止日当天不再使用。</p>
     <Field label="收款教师"><select required value={teacherId} onChange={e => setTeacher(e.target.value)} disabled={disabled}><option value="">请选择教师</option>{options.teachers.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
-    <Field label="课程类别与部门课时政策"><select required value={policyId} onChange={e => { const p = options.policies.find(x => x.id === e.target.value); setPolicy(e.target.value); setCourseLabel(''); setFrom(p?.validFrom ?? ''); setUntil(p?.validUntil ?? ''); }} disabled={disabled}><option value="">请选择已批准政策</option>{options.policies.map(p => <option key={p.id} value={p.id}>{categoryName(p.category)} · {p.version} · {p.validFrom} 至 {p.validUntil}</option>)}</select></Field>
+    <Field label="课程类别与部门课时政策"><select required value={policyId} onChange={e => { const p = options.policies.find(x => x.id === e.target.value); setPolicy(e.target.value); setCourseLabel(''); setFrom(p?.validFrom ?? ''); setUntil(p?.validUntil ?? ''); }} disabled={disabled}><option value="">请选择已批准政策</option>{options.policies.map(p => <option key={p.id} value={p.id}>{direction[p.track]} · {categoryName(p.category)} · {p.version} · {p.validFrom} 至 {p.validUntil}</option>)}</select></Field>
     {policy?.category === 'other' && <Field label="具体课程类别（选填）">
       <input list="rate-course-labels" value={courseLabel} disabled={disabled} maxLength={32} onChange={e => setCourseLabel(e.target.value)} placeholder="选择或输入类别，留空按其他通用价" />
       <datalist id="rate-course-labels">{extraCourses.map(name => <option key={name} value={name} />)}</datalist>
@@ -83,13 +84,13 @@ export function LessonRates() {
     return { items: rows.slice(0, 25), next: rows.length > 25 ? rows[24]!.id : undefined };
   } });
   return <Panel title={director ? '按教师和课程类别定价' : '教师个人单价核准'} actions={!preview && <button type="button" className="button outline" onClick={() => setCreating(v => !v)}>{creating ? '收起申请' : director ? '设置教师单价' : '提出个人核价'}</button>}>
-    <p>{session.departmentName}优先采用授课当天已核准的教师个人单价，其次采用唯一有效的部门单价。暂无单价时可以先登记，核价后再申报。 {!director && <PageLink to="/finance/categories">查看授课类别与政策版本</PageLink>}</p>
+    <p>{session.departmentName}按授课日依次匹配已核准的交付物专属价、教师通用价和部门默认价。暂无单价时可以先登记，核价后再申报。 {!director && <PageLink to="/finance/categories">查看授课类别与政策版本</PageLink>}</p>
     <QueryState query={options}>{o => <>{creating && (o.teachers.length && o.policies.length ? <Propose options={o} close={() => setCreating(false)}/> : <Empty title="暂不能提出核价">须先由获授权人员配置教师收款关系和部门课时政策。</Empty>)}
-      <details><summary>查看部门已批准课时政策</summary>{o.policies.length ? <ul className="money-records">{o.policies.map(p => <li key={p.id}><strong>{categoryName(p.category)} · {p.version}</strong><p>{p.rate} {p.currency} / {p.minutesPerUnit} 分钟 · {p.validFrom}（含）至 {p.validUntil}（不含）</p><p>审批依据：{p.approvalRef}</p></li>)}</ul> : <p>尚无部门课时政策。</p>}</details>
+      <details><summary>查看部门已批准课时政策</summary>{o.policies.length ? <ul className="money-records">{o.policies.map(p => <li key={p.id}><strong>{direction[p.track]} · {categoryName(p.category)} · {p.version}</strong><p>{p.rate} {p.currency} / {p.minutesPerUnit} 分钟 · {p.validFrom}（含）至 {p.validUntil}（不含）</p><p>审批依据：{p.approvalRef}</p></li>)}</ul> : <p>尚无部门课时政策。</p>}</details>
     </>}</QueryState>
     <QueryState query={rates}>{page => <>{page.items.length ? <ul className="money-records">{page.items.map(r => <li key={r.id}>
       <div className="page-heading"><strong>{r.teacherName} · {r.courseLabel || categoryName(r.category)} · {r.rate} {r.currency} / {r.minutesPerUnit} 分钟</strong><span>{stateLabel[r.state]}</span></div>
-      <p>{r.validFrom}（含）至 {r.validUntil}（不含） · 个人版本 {r.version} · 部门政策 {r.policyVersion}</p><p>审批依据：{r.approvalRef}</p>
+      <p>{r.validFrom}（含）至 {r.validUntil}（不含） · 个人版本 {r.version} · 部门政策 {r.policyVersion}</p>{r.deliveryId && <p>仅适用于交付物「{r.deliveryName}」 · {r.deliveryId}</p>}<p>审批依据：{r.approvalRef}</p>
       {r.reason && <p>审核意见：{r.reason} · {r.reviewedAt?.slice(0, 10)}</p>}
       {!preview && !director && r.canReview ? <details><summary>独立审核此单价</summary><Review rate={r}/></details> : r.state === 'pending' && <p>请由另一位非收款人的财务独立审核。</p>}
     </li>)}</ul> : <Empty title="暂无个人核价记录">尚未配置个人单价的教师仍按唯一有效的部门费率核算。</Empty>}<Pager cursor={cursor} next={page.next} onChange={setCursor}/></>}</QueryState>

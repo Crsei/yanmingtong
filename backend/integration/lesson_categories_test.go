@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"yanmingtong/backend/internal/acquisition"
 	"yanmingtong/backend/internal/finance"
 	"yanmingtong/backend/internal/identity"
 )
@@ -117,4 +118,50 @@ func TestB4LessonCategoryPublication(t *testing.T) {
 	if missing := quote("2027-01-01"); missing.Amount != "" || missing.Message == "" {
 		t.Fatal("expired publication supplied a default fee")
 	}
+	must(t, tx.Rollback(ctx))
+
+	// Publishing a template updates the choices, never a price or another department.
+	path := "/system/admin/deliveryTemplates?department=BRANCH"
+	templates := decodeB1[[]acquisition.DeliveryTemplate](t, admin.call(t, "GET", path, nil, nil, 200))
+	index := slices.IndexFunc(templates, func(v acquisition.DeliveryTemplate) bool { return v.Track == "文科" })
+	if index < 0 {
+		t.Fatal("missing humanities template")
+	}
+	custom := templates[index]
+	custom.Terms.Items[0].Tasks[0].Category = "文献综述"
+	custom.Terms.Items[0].Tasks[1].Category = "文献综述"
+	admin.call(t, "POST", "/system/admin/deliveryTemplate", body{"data": body{"department": "BRANCH", "template": custom}}, nil, 204)
+	has := func(m member, track string) bool {
+		for _, row := range read(m).Tracks {
+			if row.Track == track {
+				return slices.Contains(row.Categories, "delivery:文献综述")
+			}
+		}
+		return false
+	}
+	if !has(fin, "humanities") || has(fin, "design") || has(other, "humanities") || len(read(fin).Policies) != 2 {
+		t.Fatal("derived categories leaked or created a fee")
+	}
+	fields["业务类别"], fields["币种"], fields["版本编号"] = "delivery:文献综述", "CNY", "custom"
+	fields["课时方向"] = "理工"
+	publish(422)
+	fields["课时方向"] = "文科"
+	publish(204)
+	publish(422)
+	fields["版本编号"], fields["业务类别"] = "paper-1", "论文"
+	publish(204)
+	fields["课时方向"], fields["每课时单价"] = "设计", "88"
+	publish(204)
+	tx2, err := db.Begin(ctx)
+	must(t, err)
+	defer tx2.Rollback(ctx)
+	q, err := finance.QuoteLessonHours(ctx, tx2, teacher.dept, teacher.UserID, "other", "2026-06-01", "1.5", "文献综述")
+	must(t, err)
+	b4Amount(t, q.Amount, "225.97")
+	ambiguous, err := finance.QuoteLessonHours(ctx, tx2, teacher.dept, teacher.UserID, "paper", "2026-06-01", "1.5", "论文")
+	must(t, err)
+	if ambiguous.Rate != "" {
+		t.Fatal("unscoped ambiguous quote must not guess a direction")
+	}
+
 }

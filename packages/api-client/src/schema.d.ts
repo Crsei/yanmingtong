@@ -3573,8 +3573,10 @@ export interface components {
         };
         B3Delivery: {
             projectOnly?: boolean;
-            /** @description Sales label for a custom delivery. */
+            /** @description Sales label for the delivery. */
             category?: string;
+            /** @description Use the signed delivery category for teacher lesson pricing. */
+            templatePriced?: boolean;
             id: components["schemas"]["Id"];
             studentId?: components["schemas"]["Id"];
             /** @description Returned with the student ID and class for assigned teacher tasks and scoped cases. */
@@ -4017,6 +4019,8 @@ export interface components {
             teacherName: string;
             policyId: components["schemas"]["Id"];
             policyVersion: string;
+            deliveryId?: components["schemas"]["Id"];
+            deliveryName?: string;
             category: string;
             currency: string;
             minutesPerUnit: number;
@@ -4040,15 +4044,15 @@ export interface components {
         B4LessonCategories: {
             tracks: {
                 /** @enum {string} */
-                track: "design" | "engineering" | "management";
-                categories: ("portfolio" | "design_software" | "gpa" | "paper" | "patent" | "competition" | "other")[];
+                track: "design" | "engineering" | "humanities";
+                categories: string[];
             }[];
             policies: components["schemas"]["B4LessonRatePolicy"][];
         };
         B4LessonRatePolicy: {
             id: components["schemas"]["Id"];
             /** @enum {string} */
-            track: "design" | "engineering" | "management";
+            track: "design" | "engineering" | "humanities";
             category: string;
             digits: number;
             /** @enum {string} */

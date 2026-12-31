@@ -1820,7 +1820,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/ResourceId' }
         - { in: query, name: occurredOn, required: true, schema: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' } }
-        - { in: query, name: category, required: true, schema: { type: string, minLength: 1, maxLength: 32 } }
+        - { in: query, name: category, required: true, schema: { type: string, minLength: 1, maxLength: 40 } }
         - { in: query, name: minutes, required: true, schema: { type: integer, minimum: 1, maximum: 1440 } }
         - { in: query, name: actualHours, required: true, schema: { $ref: '#/components/schemas/LessonHours' } }
       responses:
@@ -4234,7 +4234,7 @@ components:
         minutes: { type: integer, minimum: 1, maximum: 1440 }
         actualHours: { $ref: '#/components/schemas/LessonHours' }
         proofPassword: { type: string, minLength: 1, maxLength: 128, writeOnly: true, description: 录屏或网盘访问密码，仅在提供链接时可填。 }
-        category: { type: string, minLength: 1, maxLength: 32, description: 课程类别可自定义，原文保留；未单独配置的自定义类别按其他核价。 }
+        category: { type: string, minLength: 1, maxLength: 40, description: 课程类别可自定义，原文保留；未单独配置的自定义类别按其他核价。 }
         content: { type: string, minLength: 1, maxLength: 2048 }
         percent: { type: integer, minimum: 0, maximum: 100 }
         serviceProgress: { type: string, maxLength: 2048, description: 留空时向学生展示授课内容 }
@@ -4460,7 +4460,8 @@ components:
       required: [id, kind, content, target, status]
       properties:
         projectOnly: { type: boolean }
-        category: { type: string, description: Sales label for a custom delivery. }
+        category: { type: string, description: Sales label for the delivery. }
+        templatePriced: {type: boolean, description: Use the signed delivery category for teacher lesson pricing.}
         id: { $ref: '#/components/schemas/Id' }
         studentId: { $ref: '#/components/schemas/Id' }
         studentName: { type: string, description: Returned with the student ID and class for assigned teacher tasks and scoped cases. }
@@ -5081,6 +5082,8 @@ components:
         teacherName: {type: string}
         policyId: { $ref: '#/components/schemas/Id' }
         policyVersion: {type: string}
+        deliveryId: { $ref: '#/components/schemas/Id' }
+        deliveryName: {type: string}
         category: {type: string}
         currency: {type: string}
         minutesPerUnit: {type: integer}
@@ -5118,10 +5121,10 @@ components:
             additionalProperties: false
             required: [track, categories]
             properties:
-              track: {type: string, enum: [design, engineering, management]}
+              track: {type: string, enum: [design, engineering, humanities]}
               categories:
                 type: array
-                items: {type: string, enum: [portfolio, design_software, gpa, paper, patent, competition, other]}
+                items: {type: string}
         policies: {type: array, items: { $ref: '#/components/schemas/B4LessonRatePolicy' }}
     B4LessonRatePolicy:
       type: object
@@ -5131,7 +5134,7 @@ components:
       required: [id, track, category, version, approvalRef, validFrom, validUntil, currency, rate, minutesPerUnit, digits, rounding, allowPartial, allowCrossMonth]
       properties:
         id: { $ref: '#/components/schemas/Id' }
-        track: {type: string, enum: [design, engineering, management]}
+        track: {type: string, enum: [design, engineering, humanities]}
         category: {type: string}
         digits: {type: integer, minimum: 0, maximum: 4}
         rounding: {type: string, enum: [half_up, down]}

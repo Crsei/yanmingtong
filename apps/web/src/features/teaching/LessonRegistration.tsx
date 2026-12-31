@@ -25,7 +25,7 @@ function LessonFields({ delivery, action, done }: { delivery: Schema['B3Delivery
   const [occurredOn, setOccurredOn] = useState(localDay);
   const timing = useLessonTime(occurredOn);
   const [hours, setHours] = useState('');
-  const [category, setCategory] = useState('');
+  const [category, setCategory] = useState(delivery.category ?? '');
   const [proof, setProof] = useState<Schema['FileView'] | null>(null);
   const [attendance, setAttendance] = useState<Schema['FileView'] | null>(null);
   const [proofPending, setProofPending] = useState(false);
@@ -76,7 +76,7 @@ function LessonFields({ delivery, action, done }: { delivery: Schema['B3Delivery
     <fieldset className="biz-fields" disabled={action.disabled}>
       <legend className="sr-only">本次授课</legend>
       <label className="biz-field">授课日期<input name="occurredOn" type="date" required value={occurredOn} onChange={e => setOccurredOn(e.target.value)} /></label>
-      <LessonCategory value={category} onChange={setCategory} />
+      {delivery.templatePriced ? <label className="biz-field">课程类别<input name="category" value={category} readOnly/><small>已从合同交付物带入</small></label> : <LessonCategory value={category} onChange={setCategory} />}
       {nonHourly && <p className="error-panel teacher-field-wide" role="alert">「{category}」不计课时，请改用页面的「非课时记录」登记。</p>}
       <label className="biz-field teacher-field-wide">课程内容<textarea name="content" required maxLength={2048} placeholder="填写本次实际指导内容" /></label>
       <p className="biz-note teacher-field-wide">时间段选填，结束早于开始按次日计算。上课分钟可由时段算出，也可手动调整。费用按下方手填的实际课时计算。</p>

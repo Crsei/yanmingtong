@@ -40,7 +40,9 @@ const registrationQuery = `WITH page AS (
  'plans',ARRAY(SELECT jsonb_build_object('id',p.lead_id,'major',coalesce(m.code,''),'advisorId',CASE WHEN p.advisor_id IS NOT NULL THEN p.advisor_binding_id END,
  'advisorName',advisor.display_name,'serviceStatus',p.service_status,'classType',p.class_type,'targetSchool',p.target_school,
  'version',p.version,'level',p.level,'destination',p.destination,'entryDate',p.entry_date,'cohort',p.cohort,
- 'deliveries',ARRAY(SELECT jsonb_build_object('id',d.id,'teacherId',d.teacher_binding_id,'teacherName',teacher.display_name,'kind',d.kind,'content',d.content)
+ 'deliveries',ARRAY(SELECT jsonb_build_object('id',d.id,'teacherId',d.teacher_binding_id,'teacherName',teacher.display_name,'kind',d.kind,'content',d.content,
+ 'contractCategory',(SELECT k.label FROM fin_task_categories k WHERE k.delivery_id=d.id AND k.templated),
+ 'projectOnly',EXISTS(SELECT FROM fin_delivery_methods m WHERE m.delivery_id=d.id AND m.method='project'))
  FROM edu_delivery_scope d JOIN users teacher ON teacher.id=d.teacher_id WHERE d.lead_id=p.lead_id ORDER BY d.deadline NULLS LAST,d.id))
  FROM edu_plan_scope p LEFT JOIN majors m ON m.id=p.major_id LEFT JOIN users advisor ON advisor.id=p.advisor_id
  WHERE p.student_id=s.id AND p.department_id=s.department_id ORDER BY p.lead_id)))

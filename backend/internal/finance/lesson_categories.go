@@ -24,11 +24,17 @@ type LessonCategories struct {
 var lessonTracks = []LessonTrack{
 	{"design", []string{"portfolio", "design_software", "paper", "patent", "competition", "other"}},
 	{"engineering", []string{"gpa", "paper", "patent", "competition", "other"}},
-	{"management", []string{"gpa", "paper", "patent", "competition", "other"}},
+	{"humanities", []string{"gpa", "paper", "patent", "competition", "other"}},
 }
 
 // LessonTracks returns the read-only publication choices shared by both desks.
-func LessonTracks() []LessonTrack { return lessonTracks }
+func LessonTracks() []LessonTrack {
+	tracks := slices.Clone(lessonTracks)
+	for i := range tracks {
+		tracks[i].Categories = slices.Clone(tracks[i].Categories)
+	}
+	return tracks
+}
 
 func PermitsLessonCategory(track, category string) bool {
 	for _, t := range lessonTracks {
@@ -51,7 +57,7 @@ func lessonCategory(category string) bool {
 // Both category history and personal-rate proposals reference the very same
 // immutable records used by fin_lesson_quote, including expired versions.
 const lessonPoliciesSQL = `SELECT coalesce(jsonb_agg(jsonb_build_object(
- 'id',p.id,'track',p.track,'category',p.category,'version',p.version,'approvalRef',p.approval_ref,
+ 'id',p.id,'track',fin_track(p.track),'category',p.category,'version',p.version,'approvalRef',p.approval_ref,
  'validFrom',p.valid_from,'validUntil',p.valid_until,'currency',p.currency,'rate',p.rate::text,
  'minutesPerUnit',p.minutes_per_unit,'digits',p.digits,'rounding',p.rounding,
  'allowPartial',p.allow_partial,'allowCrossMonth',p.allow_cross_month)
@@ -61,7 +67,28 @@ const lessonPoliciesSQL = `SELECT coalesce(jsonb_agg(jsonb_build_object(
 func ListLessonCategories(ctx context.Context, s *domain.Store, a core.Actor) (LessonCategories, error) {
 	return domain.Run(ctx, s, a, financeRoles, func(tx pgx.Tx) (LessonCategories, error) {
 		policies, err := domain.ScanJSON[[]LessonRatePolicy](tx.QueryRow(ctx, lessonPoliciesSQL, a.DepartmentID))
-		return LessonCategories{Tracks: lessonTracks, Policies: policies}, err
+		if err != nil {
+			return LessonCategories{}, err
+		}
+		tracks := LessonTracks()
+		rows, err := tx.Query(ctx, `SELECT track,category FROM fin_department_categories WHERE department_id=$1
+ UNION SELECT fin_track(track),category FROM fin_policies WHERE department_id=$1 AND kind='lesson' ORDER BY 1,2`, a.DepartmentID)
+		if err != nil {
+			return LessonCategories{}, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var track, key string
+			if err := rows.Scan(&track, &key); err != nil {
+				return LessonCategories{}, err
+			}
+			for i := range tracks {
+				if tracks[i].Track == track && !slices.Contains(tracks[i].Categories, key) {
+					tracks[i].Categories = append(tracks[i].Categories, key)
+				}
+			}
+		}
+		return LessonCategories{Tracks: tracks, Policies: policies}, rows.Err()
 	})
 }
 

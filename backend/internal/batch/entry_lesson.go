@@ -142,8 +142,8 @@ func (w *workbookReader) lessonRow(layout lessonLayout, line int, cells []xlsxCe
 		case "日期":
 			value, msg = w.lessonDate(c)
 		case "类别":
-			if utf8.RuneCountInString(value) > 32 || strings.IndexFunc(value, unicode.IsControl) >= 0 {
-				msg = "类别限 1 至 32 个字符，不可包含控制字符。"
+			if utf8.RuneCountInString(value) > 40 || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+				msg = "类别限 1 至 40 个字符，不可包含控制字符。"
 			}
 		case "时间段":
 			start, end, msg = lessonClocks(value, c.kind == "n" || c.kind == "")

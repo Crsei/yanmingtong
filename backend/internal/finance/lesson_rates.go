@@ -27,11 +27,11 @@ type LessonQuote struct {
 
 // Manual hours survive repricing. Older teacher snapshots use exact minutes,
 // and pre-snapshot or imported facts retain their original unit ceiling.
-const lessonPricingSQL = `SELECT l.id,d.department_id,l.student_id,l.teacher_id,l.category,l.occurred_on,
+const lessonPricingSQL = `SELECT l.id,d.department_id,l.student_id,l.teacher_id,p.category,l.occurred_on,
  q.policy_id,q.rate_id,q.rate,q.currency,q.version,q.minutes_per_unit,q.message,b.units,
  CASE WHEN l.teacher_quote IS NULL THEN fin_amount('lesson',b.units,q.rate,p.digits,p.rounding) ELSE q.amount END amount
  FROM edu_recorded_lessons l JOIN edu_delivery_scope d ON d.id=l.delivery_id AND d.student_id=l.student_id
- CROSS JOIN LATERAL fin_price_lesson(d.department_id,l.teacher_id,l.category,l.occurred_on,l.minutes,
+ CROSS JOIN LATERAL fin_price_delivery_lesson(l.delivery_id,d.department_id,l.teacher_id,l.category,l.occurred_on,l.minutes,
  CASE WHEN l.teacher_quote @> '{"manualHours":true}' THEN l.units END,l.entry_category) q
  LEFT JOIN fin_policies p ON p.id=q.policy_id
  CROSS JOIN LATERAL(SELECT CASE WHEN l.teacher_quote IS NULL THEN least(trunc(l.units,8),q.units) ELSE q.units END units)b`
@@ -69,13 +69,17 @@ var lessonHoursPattern = regexp.MustCompile(`^(0\.(0[1-9]|[1-9][0-9]?)|([1-9]|1[
 
 // The caller validates clock minutes independently. They never set the billable quantity.
 func QuoteLessonHours(ctx context.Context, tx pgx.Tx, departmentID, teacherID, category, occurredOn, hours, course string) (LessonQuote, error) {
+	return QuoteDeliveryLesson(ctx, tx, "", departmentID, teacherID, category, occurredOn, hours, course)
+}
+
+func QuoteDeliveryLesson(ctx context.Context, tx pgx.Tx, deliveryID, departmentID, teacherID, category, occurredOn, hours, course string) (LessonQuote, error) {
 	if !lessonCategory(category) || !day(occurredOn) || !lessonHoursPattern.MatchString(hours) {
 		return LessonQuote{}, core.Fail(422, "invalid_input", "实际课时请填写 0.01 至 24 小时，最多保留两位小数。")
 	}
 	return domain.ScanJSON[LessonQuote](tx.QueryRow(ctx, `SELECT jsonb_strip_nulls(jsonb_build_object(
  'manualHours',true,'rate',rate::text,'amount',amount::text,'currency',currency,'version',version,
  'units',units::text,'minutesPerUnit',minutes_per_unit,'message',message))
- FROM fin_price_lesson($1::uuid,$2::uuid,$3,$4::date,NULL,$5::numeric,$6)`, departmentID, teacherID, category, occurredOn, hours, course))
+ FROM fin_price_delivery_lesson(nullif($7,'')::uuid,$1::uuid,$2::uuid,$3,$4::date,NULL,$5::numeric,$6)`, departmentID, teacherID, category, occurredOn, hours, course, deliveryID))
 }
 
 type LessonRateInput struct {
@@ -93,6 +97,8 @@ type LessonRateReviewInput struct {
 	Reason   string `json:"reason"`
 }
 type LessonRate struct {
+	DeliveryID     string `json:"deliveryId,omitempty"`
+	DeliveryName   string `json:"deliveryName,omitempty"`
 	CourseLabel    string `json:"courseLabel,omitempty"`
 	ID             string `json:"id"`
 	TeacherID      string `json:"teacherId"`
@@ -143,7 +149,7 @@ type LessonRateOptions struct {
 	Teachers []LessonRateTeacher `json:"teachers"`
 }
 
-const rateJSON = `jsonb_strip_nulls(jsonb_build_object('id',r.id,'courseLabel',r.course_label,'teacherId',r.teacher_id,'teacherName',u.display_name,'policyId',p.id,'policyVersion',p.version,'category',p.category,'currency',p.currency,'minutesPerUnit',p.minutes_per_unit,'version',r.version,'validFrom',r.valid_from,'validUntil',r.valid_until,'rate',r.rate::text,'approvalRef',r.approval_ref,'creatorId',r.creator_id,'createdAt',r.created_at,'state',coalesce(v.decision,'pending'),'canReview',$3::boolean AND v.rate_id IS NULL AND r.creator_id<>$2::uuid AND r.teacher_id<>$2::uuid,'reviewerId',v.reviewer_id,'reviewedAt',v.created_at,'reason',v.reason))`
+const rateJSON = `jsonb_strip_nulls(jsonb_build_object('id',r.id,'deliveryId',r.delivery_id,'deliveryName',(SELECT e.content FROM edu_services e WHERE e.id=r.delivery_id),'courseLabel',r.course_label,'teacherId',r.teacher_id,'teacherName',u.display_name,'policyId',p.id,'policyVersion',p.version,'category',p.category,'currency',p.currency,'minutesPerUnit',p.minutes_per_unit,'version',r.version,'validFrom',r.valid_from,'validUntil',r.valid_until,'rate',r.rate::text,'approvalRef',r.approval_ref,'creatorId',r.creator_id,'createdAt',r.created_at,'state',coalesce(v.decision,'pending'),'canReview',$3::boolean AND v.rate_id IS NULL AND r.creator_id<>$2::uuid AND r.teacher_id<>$2::uuid,'reviewerId',v.reviewer_id,'reviewedAt',v.created_at,'reason',v.reason))`
 const rateTables = ` FROM fin_lesson_rates r JOIN fin_policies p ON p.id=r.policy_id JOIN users u ON u.id=r.teacher_id LEFT JOIN fin_lesson_rate_reviews v ON v.rate_id=r.id `
 
 func rateRecord(ctx context.Context, tx pgx.Tx, a core.Actor, id string) (LessonRate, error) {
@@ -215,6 +221,8 @@ func ReviewLessonRate(ctx context.Context, s *domain.Store, a core.Actor, id str
 			var p *pgconn.PgError
 			if errors.As(err, &p) {
 				switch p.Code {
+				case "23514":
+					return z, domain.Conflict("lesson_rate_stale", "当前派师、收款资格或课时政策已变化，请核对后重新核价。")
 				case "23P01":
 					return z, domain.Conflict("lesson_rate_overlap", "该教师同类别的有效日期已存在核准单价，不能重叠核准。")
 				case "P0001":

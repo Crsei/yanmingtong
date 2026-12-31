@@ -12,7 +12,7 @@ export type Unit = { id: string; code: string; name: string; majors: { code: str
 export type Plan = {
   id: string; major: string; advisorName?: string; serviceStatus: string; classType: string; targetSchool: string;
   version: number; level: string; destination: string; entryDate?: string; cohort: string;
-  deliveries: { id: string; teacherId: string; teacherName: string; kind: string; content: string }[];
+  deliveries: { id: string; teacherId: string; teacherName: string; kind: string; content: string; contractCategory?:string; projectOnly?:boolean }[];
 };
 export type Lesson = {
   id: string; studentId: string; studentName: string; studentCode: string; teacherName: string;
@@ -189,7 +189,7 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
   const [attendancePending, setAttendancePending] = useState(false);
   const nonHourly = nonHourlyOnly.includes(category);
   const categoryKind = !category || nonHourly ? '' : Object.hasOwn(mappedKinds, category) ? mappedKinds[category as keyof typeof mappedKinds] : 'other';
-  const choices = assigned.filter(d => teacher?.qualifications.includes(d.kind) && (categoryKind === 'other' || d.kind === categoryKind));
+  const choices = assigned.filter(d => !d.projectOnly && (!d.contractCategory || d.contractCategory===category) && teacher?.qualifications.includes(d.kind) && (categoryKind === 'other' || d.kind === categoryKind));
   const task = choices.find(d => d.id === deliveryId);
   const kind = choices.length ? task?.kind ?? '' : categoryKind;
   const qualified = !!original || teacher?.qualifications.includes(kind);
@@ -213,10 +213,10 @@ function LessonFields({ unit, studentId, picker, teacher, assigned = [], deliver
     {original ? <p className={styles.warning}>仅更正这次课，教师和任务不变。原附件和截图保留在原记录中，新课次可按需重新上传。提交后新记录替代原课次参与统计与申报。</p>
       : <p className={`${styles.note} ${styles.wide}`}>不清楚上课时间和时长时可全部留空，保存后到「授课明细」补录。工资、奖金和报销请在「非课时记录」登记。</p>}
     {picker}
-    <LessonCategory label="课时类别" placeholder="请选择课时类别" className="" value={category} onChange={value => { setCategory(value); setDelivery?.(''); }} />
+    <LessonCategory extras={assigned.flatMap(d=>d.contractCategory && !d.projectOnly ? [d.contractCategory] : [])} label="课时类别" placeholder="请选择课时类别" className="" value={category} onChange={value => { setCategory(value); setDelivery?.(''); }} />
     {nonHourly && <p className={styles.warning} role="alert">「{category}」不计课时，请改用页面的「非课时记录」登记。</p>}
     {teacher && !category && assigned.length > 0 && <p className={`${styles.note} ${styles.wide}`}>
-      已指派：{[...new Set(assigned.map(d => kindName(d.kind)))].join('、')}。自定义类别可关联本人已有任务，核价和新派师资格按「其他」。
+      已指派：{[...new Set(assigned.map(d => (d.contractCategory || kindName(d.kind))+(d.projectOnly ? "（项目费）" : "")))].join('、')}。自定义类别可关联本人已有任务，核价和新派师资格按「其他」。
     </p>}
     {teacher && (choices.length ? <label className={styles.wide}>关联交付任务
       <select required name="deliveryId" value={task?.id ?? ''} onChange={e => setDelivery?.(e.target.value)}>
