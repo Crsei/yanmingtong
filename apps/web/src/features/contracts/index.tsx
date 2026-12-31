@@ -98,7 +98,7 @@ function Contract({ id }: { id: string }) {
   if (lead.businessDepartment) return <>
     <div className="page-heading"><PageTitle title="导入合同详情">历史签单记录仅供查看，收款以财务实际登记为准。</PageTitle>
       <PageLink className="button outline" to="/sales/contracts">返回签单管理</PageLink></div>
-    <Panel title={lead.customerName} actions={<LeadBadge status={lead.status}/>}>
+    <Panel title={lead.customerName} actions={<PageLink to={`/sales/leads/${id}`}>编辑客户资料</PageLink>}>
       <ImportedContractFacts lead={lead} className="biz-facts contract-profile"/>
     </Panel>
   </>;

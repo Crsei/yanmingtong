@@ -13,7 +13,7 @@ import (
 const salesLeadProjection = `SELECT l.id::text,l.sales_id::text,l.department_id::text,l.customer_name,l.nickname,l.business_date::text,
  l.source,l.project,l.school_major,coalesce(l.teacher_id::text,''),coalesce(trim_scale(l.quoted_amount)::text,''),l.currency,
  coalesce(l.referral_id::text,''),l.match_reason,CASE WHEN l.referral_id IS NULL AND i.blogger_binding_id IS NULL THEN 'sales' ELSE 'blogger' END,
- l.status,l.version,c.id IS NOT NULL,coalesce(trim_scale(c.amount)::text,''),
+ l.status,coalesce(sf.status,l.status),l.version,c.id IS NOT NULL,coalesce(trim_scale(c.amount)::text,''),
  coalesce((CASE WHEN i.contract_id IS NULL THEN c.student_id ELSE s.id END)::text,''),coalesce(c.id::text,''),
  coalesce((CASE WHEN l.department_id=a.department_id THEN c.original_file_id END)::text,''),coalesce(c.signed_on::text,''),
  coalesce(i.contract_number,''),coalesce(d.name,''),coalesce(u.display_name,''),coalesce(i.intermediary,''),coalesce(i.referrer,''),
@@ -31,6 +31,10 @@ const salesLeadProjection = `SELECT l.id::text,l.sales_id::text,l.department_id:
  LEFT JOIN acq_collections pay ON pay.lead_id=l.id AND l.department_id=a.department_id
  LEFT JOIN private_files proof ON proof.id=pay.evidence_id
  LEFT JOIN acq_contracts c ON c.lead_id=l.id
+ LEFT JOIN LATERAL (
+    SELECT f.status FROM acq_follows f WHERE f.lead_id=l.id AND f.version>c.signed_version
+    ORDER BY f.version DESC LIMIT 1
+ ) sf ON true
  LEFT JOIN private_files original ON original.id=c.original_file_id AND l.department_id=a.department_id
  LEFT JOIN acq_contract_imports i ON i.contract_id=c.id
  LEFT JOIN departments d ON i.contract_id IS NOT NULL AND d.id=c.department_id
@@ -45,7 +49,7 @@ func scanSalesLead(row pgx.Row) (Lead, error) {
 	var l Lead
 	err := row.Scan(&l.ID, &l.SalesID, &l.DepartmentID, &l.CustomerName, &l.Nickname, &l.Date, &l.Source, &l.Project,
 		&l.SchoolMajor, &l.TeacherID, &l.QuotedAmount, &l.Currency, &l.ReferralID, &l.MatchReason, &l.Origin,
-		&l.Status, &l.Version, &l.Signed, &l.ContractAmount, &l.StudentID, &l.ContractID, &l.OriginalFileID, &l.SignedOn,
+		&l.Status, &l.FollowStatus, &l.Version, &l.Signed, &l.ContractAmount, &l.StudentID, &l.ContractID, &l.OriginalFileID, &l.SignedOn,
 		&l.ContractNumber, &l.BusinessDepartment, &l.BloggerName, &l.Intermediary, &l.Referrer, &l.CustomerNumber, &l.Phone, &l.Note, &l.ResponsibleID, &l.ResponsibleName, &l.UpdatedAt, &l.UpdatedBy, &l.OriginalName, &l.AcademicHead, &l.Unassigned, &l.Collection, &l.SubmittedAt, &l.EvidenceName)
 	return l, err
 }
@@ -164,8 +168,8 @@ func (s *Service) Leads(ctx context.Context, a core.Actor, q LeadQuery) (Page[Le
    AND a.id=$3 AND l.id>$1
    AND ($4='' OR strpos(lower(l.customer_name),lower($4))>0 OR strpos(lower(l.nickname),lower($4))>0
      OR strpos(l.phone,$4)>0 OR strpos(lower('YMT-'||l.customer_number),lower($4))>0 OR strpos(lower(i.contract_number),lower($4))>0)
-   AND ($5='' OR l.status=$5) AND ($6='' OR (l.referral_id IS NULL AND i.blogger_binding_id IS NULL)=($6='sales'))
-   ORDER BY l.id LIMIT $2`, func(row pgx.CollectableRow) (Lead, error) { return scanSalesLead(row) }, func(l Lead) string { return l.ID }, a.BindingID, search, q.Status, q.Origin)
+   AND ($5='' OR (CASE WHEN $7 THEN coalesce(sf.status,l.status) ELSE l.status END)=$5) AND ($6='' OR (l.referral_id IS NULL AND i.blogger_binding_id IS NULL)=($6='sales'))
+   ORDER BY l.id LIMIT $2`, func(row pgx.CollectableRow) (Lead, error) { return scanSalesLead(row) }, func(l Lead) string { return l.ID }, a.BindingID, search, q.Status, q.Origin, q.FilterFollow)
 	})
 }
 

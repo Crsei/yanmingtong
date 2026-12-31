@@ -8,7 +8,7 @@ import { Empty } from '../../ui/Feedback';
 import { money } from '../sales/Presentation';
 import type { Lead } from '../sales/model';
 import { categories, contractRead, feeRead, planRead } from './data';
-import { PlanSummary } from './PlanEditor';
+import { PlanEditor, PlanSummary } from './PlanEditor';
 import { CollectionEditor,CollectionProgress } from './Collections';
 import { Progress } from './Commissions';
 import './contracts.css';
@@ -47,8 +47,11 @@ function Balances({ lead, student }: { lead: Lead; student: string }) {
 function Service({ lead }: { lead: Lead }) {
   const { api,session } = useWorkspace();
   const plan = useQuery(planRead(api, lead.id));
-  return <QueryState query={plan}>{data => <>
-    <Notice>{lead.signed ? '签约后的初始信息仅供查看，后续服务由教务维护。' : '在签单与初始服务中填写和保存服务规划。'}</Notice>
+  return <QueryState query={plan}>{data => !lead.signed
+    ? <PlanEditor id={lead.id} plan={data} locked={session.systemPreview || !!session.previewAdminBindingId}
+        reload={async()=>{await plan.refetch();}}/>
+    : <>
+    <Notice>签约后的初始信息仅供查看，后续服务由教务维护。</Notice>
     <div className="panel-heading"><h2>升学与服务信息</h2><span className="sales-note">{lead.customerName} · 版本 {data.version}</span></div>
     <PlanSummary plan={data}/>
     {data.template && <SignedTerms template={data.template}/>}

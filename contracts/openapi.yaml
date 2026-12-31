@@ -750,6 +750,7 @@ paths:
       parameters:
         - { in: query, name: q, description: Trimmed case-insensitive literal substring of customer name or nickname., schema: { type: string, maxLength: 128 } }
         - { in: query, name: status, schema: { $ref: '#/components/schemas/LeadStatus' } }
+        - { in: query, name: statusScope, description: Filter by customer follow-up stage instead of signing status., schema: { type: string, enum: [follow], x-go-type: string } }
         - { in: query, name: origin, schema: { $ref: '#/components/schemas/LeadOrigin' } }
         - { $ref: '#/components/parameters/AfterId' }
         - { $ref: '#/components/parameters/PageLimit' }
@@ -6897,6 +6898,7 @@ components:
       properties:
         expectedVersion: { $ref: '#/components/schemas/Version' }
         profile: { $ref: '#/components/schemas/LeadInput' }
+        followStatus: { $ref: '#/components/schemas/LeadStatus' }
     SalesCollection:
       type: object
       additionalProperties: false
@@ -6960,6 +6962,7 @@ components:
       x-go-type-import: *acquisitionPackage
       required: [customerName, date, source, project, schoolMajor, currency, id, salesId, departmentId, origin, status, signed, version]
       properties:
+        followStatus: { $ref: '#/components/schemas/LeadStatus' }
         phone: { type: string, maxLength: 32 }
         note: { $ref: '#/components/schemas/LongText' }
         responsibleId: { $ref: '#/components/schemas/Id' }

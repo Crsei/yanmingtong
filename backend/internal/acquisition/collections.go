@@ -80,6 +80,9 @@ func (s *Service) SaveCollection(ctx context.Context, a core.Actor, id string, i
 		if err != nil {
 			return Lead{}, err
 		}
+		if l.BusinessDepartment != "" {
+			return Lead{}, notFound()
+		}
 		if !l.Signed {
 			return Lead{}, invalid("collection")
 		}

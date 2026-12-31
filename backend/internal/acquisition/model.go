@@ -15,6 +15,7 @@ type PageQuery struct {
 type LeadQuery struct {
 	PageQuery
 	Search, Status, Origin string
+	FilterFollow           bool
 }
 type PromotionInput struct {
 	Platform string `json:"platform"`
@@ -72,10 +73,12 @@ type LeadInput struct {
 	MatchReason   string `json:"matchReason,omitempty"`
 }
 type LeadEdit struct {
+	FollowStatus    string    `json:"followStatus,omitempty"`
 	ExpectedVersion int64     `json:"expectedVersion"`
 	Profile         LeadInput `json:"profile"`
 }
 type Lead struct {
+	FollowStatus    string     `json:"followStatus,omitempty"`
 	CustomerNumber  string     `json:"customerNumber,omitempty"`
 	ResponsibleName string     `json:"responsibleName,omitempty"`
 	UpdatedAt       *time.Time `json:"updatedAt,omitempty"`

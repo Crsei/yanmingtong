@@ -39,6 +39,7 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
   const [previous] = useState(() => lastLeadLink.current?.id === id ? lastLeadLink.current.items : null);
   const hash = useLocation({ select: location => location.hash });
 
+  const [signing, setSigning] = useState(false);
   const [section, select] = useState<'facts' | 'contract' | 'fees' | 'plan' | 'history'>('facts');
   const body = useRef<HTMLDivElement>(null);
   const client = useQueryClient();
@@ -70,10 +71,11 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
   if (detail.isError) return <>{back}<Failure error={detail.error} retry={() => { void detail.refetch(); }}/></>;
   if (!lead) return <>{back}<Loading>正在获取客户详情…</Loading></>;
   const signed = lead.signed || lead.status === '已签单';
-  if (hash==='follow' && !signed) return <CustomerEditor lead={lead} close={()=>void navigate({to:'/sales/leads',search})}/>;
+  if (hash==='follow') return <CustomerEditor key={lead.version} lead={lead} close={()=>void navigate({to:'/sales/leads',search})}/>;
   const linkable = !signed && lead.origin === 'sales' && !lead.referralId;
 
   function jump(target: typeof section) {
+    setSigning(false);
     setNotice('');
     select(target);
     body.current?.scrollTo({ top: 0 });
@@ -214,13 +216,13 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
           </nav>}
         </header>
         <div className={styles.body} ref={body}>
-    {imported ? <section className="sales-panel">
-      <div className="panel-heading"><h2>导入合同</h2><span className="sales-note">仅供查看</span></div>
-      <ImportedContractFacts lead={lead} className="sales-facts"/>
-    </section> : <>
     {section === 'facts' && <>
-    <CustomerEditor key={lead.version} lead={lead} compact close={()=>void navigate({to:'/sales/leads',search})} onSaved={setNotice}/>
-    {fullWorkspace && signed && lead.studentId && <Suspense fallback={<Loading/>}><LeadPanels lead={lead} section="facts"/></Suspense>}
+    <CustomerEditor key={lead.version} lead={lead} compact close={()=>void navigate({to:'/sales/leads',search})} onSigningChange={setSigning} onEdit={()=>setNotice('')} onSaved={setNotice}/>
+    {imported && <section className="sales-panel">
+      <div className="panel-heading"><h2>导入合同</h2><span className="sales-note">原签约归属和财务记录保留</span></div>
+      <ImportedContractFacts lead={lead} className="sales-facts"/>
+    </section>}
+    {fullWorkspace && !imported && signed && lead.studentId && <Suspense fallback={<Loading/>}><LeadPanels lead={lead} section="facts"/></Suspense>}
     {lead.updatedAt && <p className="customer-modified">最近修改　　{lead.updatedBy} · {new Date(lead.updatedAt).toLocaleString('zh-CN',{hour12:false})}</p>}
     </>}
     {section==='history' && <>
@@ -252,13 +254,12 @@ function OwnedLead({ id, search, reopen }: { id: string; search: SalesSearch; re
       </>}
       {draft?.kind === 'follow' && form}
     </section>}
-    </>}
         </div>
         {notice && <p className={styles.receipt} role="status">{notice}</p>}
         <footer className={styles.footer}>
           {fullWorkspace && !draft && <PageLink className="text-action" to={`/sales/contracts/${id}`}>{imported ? '查看导入合同' : signed ? '查看签单结果' : '签单与初始服务'}</PageLink>}
           <Dialog.Close asChild><button type="button" className="button outline" disabled={busy}>关闭</button></Dialog.Close>
-          {!imported && section==='facts' && <button className="sales-primary" type="submit" form="customer-editor" disabled={session.systemPreview}>保存客户信息</button>}
+          {section==='facts' && <button className="sales-primary" type="submit" form="customer-editor" disabled={session.systemPreview || !!session.previewAdminBindingId}>{signing && !signed ? '保存并确认签单' : '保存客户信息'}</button>}
           {section==='contract' && lead.signed && <>
             <button type="submit" form="collection-editor" className="button outline" disabled={session.systemPreview}>保存</button>
             <button type="submit" form="collection-editor" value="submit" className="sales-primary" disabled={session.systemPreview}>提交审核</button></>}

@@ -48,7 +48,8 @@ function CustomerSwitches({ items, search, board, setBoard, apply }: {
   const { origin, status } = search;
   const counts = new Map<string, number>();
   for (const lead of items) {
-    counts.set(lead.status, (counts.get(lead.status) ?? 0) + 1);
+    const stage = lead.followStatus ?? lead.status;
+    counts.set(stage, (counts.get(stage) ?? 0) + 1);
     counts.set(lead.origin, (counts.get(lead.origin) ?? 0) + 1);
   }
   return <>
@@ -88,11 +89,11 @@ function CustomerResults({ items, search, board = false, order = '' }: { items: 
   function actions(lead: Lead) {
     return <div className="sales-row-actions">
       <Link to="/sales/leads/$leadId" params={{ leadId: lead.id }} search={search} onClick={e => open(e, lead.id)}>详情</Link>
-      {!lead.signed && <Link to="/sales/leads/$leadId" params={{ leadId: lead.id }} search={search} hash="follow" onClick={e => open(e, lead.id)}>改状态</Link>}
+      <Link to="/sales/leads/$leadId" params={{ leadId: lead.id }} search={search} hash="follow" onClick={e => open(e, lead.id)}>改状态</Link>
     </div>;
   }
   if (board) return <div className="sales-board" aria-label="本页客户看板" role="region" tabIndex={0}>{leadStatuses.map(status => {
-    const rows = ordered.filter(lead => lead.status === status);
+    const rows = ordered.filter(lead => (lead.followStatus ?? lead.status) === status);
     return rows.length > 0 && <section key={status}><h3><LeadBadge status={status}/> {rows.length}</h3>
       {rows.map(lead => <article key={lead.id}>{customer(lead)}<p>{lead.project} · {lead.schoolMajor}</p>
         <p className="sales-note">{lead.date} · {lead.source || '—'}</p>
@@ -110,7 +111,7 @@ function CustomerResults({ items, search, board = false, order = '' }: { items: 
     </div>
     <div className="table-scroll" role="region" aria-label="客户明细" tabIndex={0}>
     <table className="sales-table"><caption className="sr-only">当前页的销售客户，窄屏可横向滚动</caption>
-      <thead><tr>{['选择 / 客户', '登记日期', '销售负责人', '网名', '来源', '项目', '院校 / 专业', '金额', '是否签单', '签单状态', '操作'].map(heading => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>
+      <thead><tr>{['选择 / 客户', '登记日期', '销售负责人', '网名', '来源', '项目', '院校 / 专业', '金额', '是否签单', '跟进阶段', '操作'].map(heading => <th scope="col" key={heading}>{heading}</th>)}</tr></thead>
       <tbody>{ordered.map(lead => <tr key={lead.id} data-selected={selection.includes(lead.id)}>
         <th scope="row"><div className="sales-customer-cell"><input type="checkbox" aria-label={`选择客户 ${lead.customerName}`} checked={selection.includes(lead.id)}
           onChange={e => { if (!e.target.checked && selected.length === 1) showSelected(false); select(e.target.checked ? [...selection, lead.id] : selection.filter(id => id !== lead.id)); }}/>{customer(lead)}</div></th>
@@ -120,7 +121,7 @@ function CustomerResults({ items, search, board = false, order = '' }: { items: 
         <td>{lead.signed ? (lead.contractAmount ? money(lead.contractAmount, lead.currency) : '未登记')
           : lead.quotedAmount ? <span title="报价金额">{lead.quotedAmount} {lead.currency}</span> : '—'}</td>
         <td>{lead.signed ? '是' : '否'}{lead.contractNumber && <div className="sales-note">{lead.contractNumber}</div>}</td>
-        <td><LeadBadge status={lead.status}/></td><td>{actions(lead)}</td>
+        <td><LeadBadge status={lead.followStatus ?? lead.status}/></td><td>{actions(lead)}</td>
       </tr>)}</tbody>
     </table>
     </div>
@@ -156,7 +157,7 @@ function CustomerList({ search, home }: { search: SalesSearch; home?: boolean })
   const { cursor, status, origin } = scope;
   const query = useQuery({ queryKey: [...salesKeys.lists, { cursor, status, origin, q: term }], staleTime: 0, gcTime: 0,
     queryFn: async ({ signal }) => dataOrThrow(await api.GET('/sales/leads', {
-      params: { query: { cursor, status, origin, q: term || undefined, limit: 20 } }, signal,
+      params: { query: { cursor, status, statusScope: status ? 'follow' : undefined, origin, q: term || undefined, limit: 20 } }, signal,
     })),
   });
   useEffect(() => {

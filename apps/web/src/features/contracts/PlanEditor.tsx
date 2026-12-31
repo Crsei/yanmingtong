@@ -40,7 +40,7 @@ export function PlanSummary({ plan }: { plan: Schema['PlanView'] }) {
     <h3>交付清单</h3>{plan.deliveryItems.length ? <ol>{plan.deliveryItems.map(row => <li key={row.id}><strong>{row.category && row.category+' · '}{row.content}</strong>　{row.teacherName||'待派师'}<dl className="biz-facts">{rowFields.slice(1).map(([k, label]) => <div key={k}><dt>{label}</dt><dd>{row[k] || '未填写'}</dd></div>)}</dl></li>)}</ol> : <p>尚无交付条目。</p>}</>;
 }
 
-export function PlanEditor({ id, plan, locked, setDirty, reload }: { id: string; plan: Schema['PlanView']; locked: boolean; setDirty: (dirty: boolean) => void; reload: () => Promise<void> }) {
+export function PlanEditor({ id, plan, locked, setDirty, reload }: { id: string; plan: Schema['PlanView']; locked: boolean; setDirty?: (dirty: boolean) => void; reload: () => Promise<void> }) {
   const { api } = useWorkspace();
   const cache = useQueryClient();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -51,13 +51,13 @@ export function PlanEditor({ id, plan, locked, setDirty, reload }: { id: string;
   const inFlight = useRef(false);
   const needsReview = review || (!!draft && draft.version !== plan.version);
   const current = draft ?? fromPlan(plan);
-  function change(next: Draft) { setDraft(next); setDirty(true); setSaved(undefined); setError(''); }
+  function change(next: Draft) { setDraft(next); setDirty?.(true); setSaved(undefined); setError(''); }
   function move(i: number, step: number) {
     const rows = [...current.rows];
     [rows[i], rows[i + step]] = [rows[i + step]!, rows[i]!];
     change({ ...current, rows });
   }
-  function discard() { setDraft(null); setDirty(false); setReview(false); setError(''); }
+  function discard() { setDraft(null); setDirty?.(false); setReview(false); setError(''); }
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!draft || locked || needsReview || inFlight.current) return;

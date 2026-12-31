@@ -5262,6 +5262,7 @@ export interface components {
         LeadEdit: {
             expectedVersion: components["schemas"]["Version"];
             profile: components["schemas"]["LeadInput"];
+            followStatus?: components["schemas"]["LeadStatus"];
         };
         SalesCollection: {
             evidenceId: components["schemas"]["Id"];
@@ -5299,6 +5300,7 @@ export interface components {
             matchReason?: components["schemas"]["LongText"];
         };
         Lead: {
+            followStatus?: components["schemas"]["LeadStatus"];
             phone?: string;
             note?: components["schemas"]["LongText"];
             responsibleId?: components["schemas"]["Id"];
@@ -6887,6 +6889,8 @@ export interface operations {
                 /** @description Trimmed case-insensitive literal substring of customer name or nickname. */
                 q?: string;
                 status?: components["schemas"]["LeadStatus"];
+                /** @description Filter by customer follow-up stage instead of signing status. */
+                statusScope?: "follow";
                 origin?: components["schemas"]["LeadOrigin"];
                 /** @description Exclusive UUID cursor from nextCursor; results are in ascending ID order. */
                 cursor?: components["parameters"]["AfterId"];

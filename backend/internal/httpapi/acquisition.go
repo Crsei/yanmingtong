@@ -63,10 +63,11 @@ func (s *server) ListReferralOffers(ctx context.Context, req ListReferralOffersR
 
 func (s *server) ListSalesLeads(ctx context.Context, req ListSalesLeadsRequestObject) (ListSalesLeadsResponseObject, error) {
 	v, err := s.acquisition.Leads(ctx, state(ctx).session.Actor, acquisition.LeadQuery{
-		PageQuery: pageQuery(req.Params.Cursor, req.Params.Limit),
-		Search:    optionalString(req.Params.Q),
-		Status:    optionalString(req.Params.Status),
-		Origin:    optionalString(req.Params.Origin),
+		PageQuery:    pageQuery(req.Params.Cursor, req.Params.Limit),
+		Search:       optionalString(req.Params.Q),
+		Status:       optionalString(req.Params.Status),
+		FilterFollow: optionalString(req.Params.StatusScope) == "follow",
+		Origin:       optionalString(req.Params.Origin),
 	})
 	if err != nil {
 		return nil, err

@@ -64,9 +64,42 @@ test('@portal 客户资料、合同分期、专业交接与逐项派师', async 
     const edited = await result<'Lead'>(page, 'PUT', path, 200, () => btn('保存').click());
     expect(edited.status).toBe('逼单');
     await row.getByText('详情').click();
-    await page.locator('#customer-editor [name=phone]').fill('13800002702');
+    const editor = page.locator('#customer-editor');
+    const follow = editor.getByRole('combobox', { name: '跟进阶段' });
+    await expect(follow).toHaveValue('逼单');
+    for (const [name, value] of Object.entries({
+      phone: '13800002702',
+      date: '2026-10-20',
+      source: '公开课',
+      project: '论文与科研指导',
+      schoolMajor: '本科 / 计算机',
+      quotedAmount: '48000',
+      note: '本周完成签约，核对付款安排。',
+    }))
+      await editor.locator('[name=' + name + ']').fill(value);
+    await follow.selectOption('合同修改敲定');
+    await portalPhoto(page, 'edit-details');
     const updated = await result<'Lead'>(page, 'PUT', path, 200, () => btn('保存客户信息').click());
-    expect(updated.phone).toBe('13800002702');
+    expect(updated).toMatchObject({
+      phone: '13800002702',
+      date: '2026-10-20',
+      source: '公开课',
+      status: '合同修改敲定',
+      followStatus: '合同修改敲定',
+      project: '论文与科研指导',
+      schoolMajor: '本科 / 计算机',
+      quotedAmount: '48000',
+    });
+    await expect(page.getByText('客户信息已保存')).toBeVisible();
+    await page.reload();
+    await expect(follow).toHaveValue('合同修改敲定');
+    await expect(editor.locator('[name=note]')).toHaveValue('本周完成签约，核对付款安排。');
+    await btn('学生服务初始信息').click();
+    await page.getByLabel('目标学校', { exact: true }).fill('同济大学');
+    await result<'PlanView'>(page, 'PUT', path + '/plan', 200, () => btn('保存服务规划').click());
+    await page.reload();
+    await btn('学生服务初始信息').click();
+    await expect(page.getByLabel('目标学校', { exact: true })).toHaveValue('同济大学');
     const stale = await page.request.put('/api/v1' + path, {
       headers: portalHeaders(sales),
       data: {
@@ -121,8 +154,39 @@ test('@portal 客户资料、合同分期、专业交接与逐项派师', async 
     await expect(page.getByText('62.5%')).toBeVisible();
     await expect(page.locator('#customer-editor [name=phone]')).toHaveValue('13800002702');
     await portalPhoto(page, 'profile');
-    await page.locator('#customer-editor [name=nickname]').fill('小诺');
-    await result<'Lead'>(page, 'PUT', path, 200, () => btn('保存客户信息').click());
+    await editor.locator('[name=nickname]').fill('小诺');
+    await follow.selectOption('暂缓跟进');
+    const postSign = await result<'Lead'>(page, 'PUT', path, 200, () => btn('保存客户信息').click());
+    expect(postSign).toMatchObject({
+      signed: true,
+      status: '已签单',
+      followStatus: '暂缓跟进',
+      contractId: signed.contractId,
+      studentId: signed.studentId,
+    });
+    await btn('关闭').click();
+    await row.getByText('改状态').click();
+    await expect(follow).toHaveValue('暂缓跟进');
+    await expect(editor.locator('[name=nickname]')).toHaveValue('小诺');
+    await editor.locator('[name=note]').fill('签单后确认付款安排。');
+    await btn('一咨').click();
+    await portalPhoto(page, 'signed-edit');
+    const afterEdit = await result<'Lead'>(page, 'PUT', path, 200, () => btn('保存').click());
+    expect(afterEdit).toMatchObject({
+      signed: true,
+      status: '已签单',
+      followStatus: '一咨',
+      contractId: signed.contractId,
+      contractAmount: '48000',
+    });
+    await expect(page).toHaveURL(url => url.pathname === '/sales/leads' && !url.hash);
+    await page.reload();
+    await page.getByRole('combobox', { name:'跟进状态', exact: true }).selectOption('一咨');
+    await expect(page).toHaveURL(url => url.searchParams.get('status') === '一咨');
+    await expect(row).toContainText('一咨');
+    await row.getByText('详情').click();
+    await expect(follow).toHaveValue('一咨');
+    await expect(editor.locator('[name=note]')).toHaveValue('签单后确认付款安排。');
     await btn('合同收款').click();
     await expect(field('第2笔金额')).toHaveValue('18000');
     await portalPhoto(page, 'payments');

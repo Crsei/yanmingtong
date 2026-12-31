@@ -114,6 +114,21 @@ func TestB0ContractImports(t *testing.T) {
 	}
 	sales.call(t, "GET", "/sales/leads/"+plan, nil, nil, 200)
 	local.call(t, "GET", "/sales/leads/"+plan, nil, nil, 404)
+	// Historical sales grants may edit the customer, without transferring the
+	// contract or granting department access to another salesperson.
+	edit := acquisition.LeadEdit{ExpectedVersion: leads.Items[0].Version, FollowStatus: "暂缓跟进", Profile: leads.Items[0].LeadInput}
+	edit.Profile.Phone = "13800000123"
+	edit.Profile.Note = "约定下周回访"
+	local.call(t, "PUT", "/sales/leads/"+plan, edit, nil, 404)
+	updated := decodeB1[acquisition.Lead](t, sales.call(t, "PUT", "/sales/leads/"+plan, edit, nil, 200))
+	if !updated.Signed || updated.Status != "已签单" || updated.FollowStatus != "暂缓跟进" || updated.Phone != edit.Profile.Phone ||
+		updated.ContractNumber != "HT01" || updated.OriginalFileID != "" || updated.StudentID != "" {
+		t.Fatal("editing a historical customer changed contract access or lost the follow-up")
+	}
+	sales.call(t, "PUT", "/sales/leads/"+plan, edit, nil, 409)
+	edit.ExpectedVersion = updated.Version
+	edit.Profile.ResponsibleID = local.UserID
+	sales.call(t, "PUT", "/sales/leads/"+plan, edit, nil, 422)
 	sales.call(t, "GET", "/students/"+original+"/contracts", nil, nil, 404)
 	intakes := pageB1[acquisition.FinanceIntake](t, fin, "/finance/contract-intakes")
 	if len(intakes.Items) != 2 {

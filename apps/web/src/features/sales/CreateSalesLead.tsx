@@ -27,23 +27,30 @@ type Props = {
   close: () => void;
   reviewList?: (name: string) => Promise<void>;
   onSaved?: (message: string) => void;
+  onSigningChange?: (signing: boolean) => void;
+  onEdit?: () => void;
 };
 
-export function CustomerEditor({ lead, compact, close, reviewList, onSaved }: Props) {
+export function CustomerEditor({ lead, compact, close, reviewList, onSaved, onSigningChange, onEdit }: Props) {
   const { api, session } = useWorkspace();
   const navigate = useNavigate();
   const cache = useQueryClient();
   const choices = useSalesChoices();
   const [mode, setMode] = useState('sales');
   const [offer, setOffer] = useState<Schema['ReferralOffer'] | null>(null);
-  const [status, setStatus] = useState<LeadStatus>(lead?.status ?? '待接待');
+  const [status, setStatus] = useState<LeadStatus>(lead?.followStatus ?? lead?.status ?? '待接待');
+  const signed = !!lead?.signed;
+  function chooseStatus(next: LeadStatus) {
+    setStatus(next);
+    onSigningChange?.(!signed && next === '已签单');
+  }
   const [owner, setOwner] = useState(lead?.responsibleId || session.userId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [uncertain, setUncertain] = useState('');
   const lock = useRef(false);
-  const sign = !compact && status === '已签单';
-  const blocked = busy || !!uncertain || session.systemPreview;
+  const sign = !signed && status === '已签单';
+  const blocked = busy || !!uncertain || session.systemPreview || !!session.previewAdminBindingId;
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (blocked || lock.current) return;
@@ -70,7 +77,7 @@ export function CustomerEditor({ lead, compact, close, reviewList, onSaved }: Pr
       responsibleId: owner,
       note: text('note') || undefined,
       teacherId: lead?.teacherId || text('teacherId') || undefined,
-      initialStatus: compact || status === '已签单' ? undefined : status,
+      initialStatus: lead || status === '已签单' ? undefined : status,
       ...(mode === 'blogger' && offer ? { referralId: offer.id, matchReason: text('matchReason') } : {}),
     };
     if (!profile.customerName || !profile.source || !profile.project) {
@@ -83,10 +90,14 @@ export function CustomerEditor({ lead, compact, close, reviewList, onSaved }: Pr
     try {
       const saved = lead
         ? dataOrThrow(
-            await api.PUT('/sales/leads/{id}', { params: { path: { id: lead.id } }, body: { expectedVersion: lead.version, profile } }),
+            await api.PUT('/sales/leads/{id}', {
+              params: { path: { id: lead.id } },
+              body: { expectedVersion: lead.version, profile, followStatus: sign ? undefined : status },
+            }),
           )
         : dataOrThrow(await api.POST('/sales/leads', { body: profile }));
       const transferred = saved.salesId !== session.userId && saved.responsibleId !== session.userId;
+      await cache.cancelQueries({ queryKey: salesKeys.detail(saved.id) });
       if (!transferred) cache.setQueryData(salesKeys.detail(saved.id), saved);
       await Promise.all(
         [salesKeys.lists, salesKeys.offers, salesKeys.history(saved.id), ['portal']].map((queryKey) => cache.invalidateQueries({ queryKey })),
@@ -110,7 +121,12 @@ export function CustomerEditor({ lead, compact, close, reviewList, onSaved }: Pr
       setBusy(false);
     }
   }
-  const ownerField = (
+  const ownerField = lead?.businessDepartment ? (
+    <label className="sales-field">
+      <span>原签约销售</span>
+      <input readOnly value={lead.responsibleName || session.displayName} />
+    </label>
+  ) : (
     <label className="sales-field">
       <span>销售负责人</span>
       <select required name="responsibleId" value={owner} onChange={(e) => setOwner(e.target.value)}>
@@ -125,7 +141,7 @@ export function CustomerEditor({ lead, compact, close, reviewList, onSaved }: Pr
     </label>
   );
   const form = (
-    <form autoComplete="off" onSubmit={save} id="customer-editor">
+    <form autoComplete="off" onChange={onEdit} onSubmit={save} id="customer-editor">
       {!compact && (
         <header>
           <h2>{lead?.customerName || '新客户'} · 客户资料</h2>
@@ -134,11 +150,12 @@ export function CustomerEditor({ lead, compact, close, reviewList, onSaved }: Pr
       )}
       {compact && lead && (
         <div className="customer-tags">
-          <LeadBadge status={lead.status} />
+          <LeadBadge status={status} />
           {lead.schoolMajor && <span>{lead.schoolMajor}</span>}
-          {lead.signed && <small>已签单 · 自动同步教务学生档案，不可重复建档</small>}
+          {lead.signed && <small>已签单 · 调整跟进阶段保留原合同和收款记录</small>}
         </div>
       )}
+      {(session.systemPreview || session.previewAdminBindingId) && <p className="sales-note">当前为只读预览，请使用销售岗位登录后编辑客户。</p>}
       <fieldset disabled={blocked} className="sales-fields">
         <label className="sales-field">
           <span>客户姓名</span>
@@ -180,16 +197,14 @@ export function CustomerEditor({ lead, compact, close, reviewList, onSaved }: Pr
           <span>意向金额（{lead?.currency && lead.currency !== 'CNY' ? lead.currency : '元'}）</span>
           <input name="quotedAmount" inputMode="decimal" defaultValue={lead?.quotedAmount} placeholder="选填，最多四位小数" maxLength={30} />
         </label>
-        {!compact && (
-          <label className="sales-field sales-wide">
-            <span>跟进阶段</span>
-            <select required value={status} onChange={(e) => setStatus(e.target.value as LeadStatus)}>
-              {leadStatuses.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </label>
-        )}
+        <label className={compact ? 'sales-field' : 'sales-field sales-wide'}>
+          <span>跟进阶段</span>
+          <select name="followStatus" aria-label="跟进阶段" required value={status} onChange={(e) => chooseStatus(e.target.value as LeadStatus)}>
+            {leadStatuses.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
         <label className="sales-field sales-wide">
           <span>跟进备注</span>
           <textarea rows={3} name="note" defaultValue={lead?.note} maxLength={2048} />
@@ -232,6 +247,7 @@ export function CustomerEditor({ lead, compact, close, reviewList, onSaved }: Pr
           </details>
         )}
       </fieldset>
+      {compact && sign && <p className="sales-note">保存后进入签单确认，完成签约才会更新为已签单。</p>}
       {choices.isError && (
         <p role="alert">
           负责人列表加载失败。
@@ -290,16 +306,18 @@ export function CustomerEditor({ lead, compact, close, reviewList, onSaved }: Pr
           <ol>
             {leadStatuses.map((s) => (
               <li key={s} aria-current={status === s ? 'step' : undefined}>
-                <button type="button" disabled={blocked} aria-pressed={status === s} onClick={() => setStatus(s)}>
+                <button type="button" disabled={blocked} aria-pressed={status === s} onClick={() => chooseStatus(s)}>
                   {s}
                 </button>
               </li>
             ))}
           </ol>
           <p className="sales-note">
-            {sign
-              ? '请在下一步核对合同、收款和交付内容，确认签单后才会建档。'
-              : '当前选择「' + status + '」。本次只保存客户资料与跟进阶段，不提交审批。'}
+            {signed
+              ? '本次只更新客户资料和跟进阶段。原合同、收款和学生档案关联保持不变。'
+              : sign
+                ? '请在下一步核对合同、收款和交付内容，确认签单后才会建档。'
+                : '当前选择「' + status + '」。本次只保存客户资料与跟进阶段，不提交审批。'}
           </p>
         </aside>
       </div>

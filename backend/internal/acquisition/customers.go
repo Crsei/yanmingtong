@@ -41,9 +41,12 @@ func lockCustomer(ctx context.Context, tx pgx.Tx, a core.Actor, id string, versi
 		return Lead{}, invalid("expectedVersion")
 	}
 	var current int64
-	err := tx.QueryRow(ctx, `SELECT version FROM acq_leads l WHERE l.department_id=$1 AND (l.sales_id=$2 OR l.responsible_id=$2) AND l.id=$3
-  AND NOT EXISTS(SELECT FROM acq_contracts c JOIN acq_contract_imports i ON i.contract_id=c.id WHERE c.lead_id=l.id)
-  FOR UPDATE`, a.DepartmentID, a.UserID, id).Scan(&current)
+	err := tx.QueryRow(ctx, `SELECT version FROM acq_leads l WHERE l.id=$3 AND (
+    (l.department_id=$1 AND (l.sales_id=$2 OR l.responsible_id=$2)
+      AND NOT EXISTS(SELECT FROM acq_contracts c JOIN acq_contract_imports i ON i.contract_id=c.id WHERE c.lead_id=l.id))
+    OR EXISTS(SELECT FROM acq_contracts c JOIN acq_contract_imports i ON i.contract_id=c.id
+      WHERE c.lead_id=l.id AND c.sales_id=$2 AND c.binding_id=$4))
+  FOR UPDATE`, a.DepartmentID, a.UserID, id, a.BindingID).Scan(&current)
 	if err != nil {
 		return Lead{}, leadScopedError(err)
 	}
@@ -69,15 +72,32 @@ func (s *Service) UpdateLead(ctx context.Context, a core.Actor, id string, in Le
 		if p.ResponsibleID == "" {
 			p.ResponsibleID = old.ResponsibleID
 		}
-		if err = requireLeadStaff(ctx, tx, a.DepartmentID, p.ResponsibleID, "sales"); err != nil {
-			return Lead{}, err
+		// Imported records follow the original signing grant. Editing their
+		// contact fields must not transfer access or change historical attribution.
+		if old.BusinessDepartment != "" && p.ResponsibleID != old.ResponsibleID {
+			return Lead{}, invalid("responsibleId")
 		}
-		status := old.Status
-		if p.InitialStatus != "" {
+		if p.ResponsibleID != old.ResponsibleID {
+			if err = requireLeadStaff(ctx, tx, a.DepartmentID, p.ResponsibleID, "sales"); err != nil {
+				return Lead{}, err
+			}
+		}
+		status, stage := old.Status, old.FollowStatus
+		if in.FollowStatus != "" {
+			if p.InitialStatus != "" || !(validFollowStatus(in.FollowStatus) || (old.Signed && in.FollowStatus == "已签单")) {
+				return Lead{}, invalid("followStatus")
+			}
+			stage = in.FollowStatus
+		} else if p.InitialStatus != "" {
 			if old.Signed {
 				return Lead{}, conflict("lead_signed", "已签单客户不能退回未签单阶段")
 			}
-			status = p.InitialStatus
+			stage = p.InitialStatus
+		}
+		// After signing, the latest follow-up carries the editable stage.
+		// The signed lead itself must stay closed to signing and plan writes.
+		if !old.Signed {
+			status = stage
 		}
 		// Transfer open leads. Once signed, preserve the signer's immutable
 		// contract and commissions and change only ongoing customer responsibility.
@@ -100,11 +120,14 @@ func (s *Service) UpdateLead(ctx context.Context, a core.Actor, id string, in Le
 		if note == "" {
 			note = "更新客户资料"
 		}
-		if err = recordLeadFollow(ctx, tx, a, id, status, note, old.Version+1); err != nil {
+		if err = recordLeadFollow(ctx, tx, a, id, stage, note, old.Version+1); err != nil {
 			return Lead{}, err
 		}
 		if err = core.Audit(ctx, tx, a, "lead.update", "lead", id, "更新客户资料与跟进阶段，负责人 "+p.ResponsibleID, old.Version+1); err != nil {
 			return Lead{}, err
+		}
+		if old.Signed {
+			return ownedLead(ctx, tx, a, id)
 		}
 		return savedCustomer(ctx, tx, a, id)
 	})
