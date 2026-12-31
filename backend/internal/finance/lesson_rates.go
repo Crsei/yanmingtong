@@ -185,7 +185,7 @@ func ProposeLessonRate(ctx context.Context, s *domain.Store, a core.Actor, in Le
 		}
 		var id string
 		err := tx.QueryRow(ctx, `INSERT INTO fin_lesson_rates(department_id,teacher_id,policy_id,version,valid_from,valid_until,rate,approval_ref,creator_id,creator_binding_id,course_label)
-   SELECT $1,$2,p.id,$4,$5::date,$6::date,$7::numeric,$8,$9,$10,nullif($11,'') FROM fin_policies p WHERE ($11='' OR p.category='other') AND p.id=$3 AND p.department_id=$1 AND p.kind='lesson' AND p.valid_from<=$5::date AND p.valid_until>=$6::date AND EXISTS(SELECT FROM fin_payees y JOIN users u ON u.id=y.user_id AND u.disabled_at IS NULL WHERE y.department_id=$1 AND y.user_id=$2 AND y.kind='teacher') RETURNING id`, a.DepartmentID, in.TeacherID, in.PolicyID, in.Version, in.ValidFrom, in.ValidUntil, in.Rate, in.ApprovalRef, a.UserID, a.BindingID, in.CourseLabel).Scan(&id)
+   SELECT $1,$2,p.id,$4,$5::date,$6::date,$7::numeric,$8,$9,$10,nullif($11,'') FROM fin_effective_policies p WHERE ($11='' OR p.category='other') AND p.id=$3 AND p.department_id=$1 AND p.kind='lesson' AND p.valid_from<=$5::date AND p.valid_until>=$6::date AND EXISTS(SELECT FROM fin_payees y JOIN users u ON u.id=y.user_id AND u.disabled_at IS NULL WHERE y.department_id=$1 AND y.user_id=$2 AND y.kind='teacher') RETURNING id`, a.DepartmentID, in.TeacherID, in.PolicyID, in.Version, in.ValidFrom, in.ValidUntil, in.Rate, in.ApprovalRef, a.UserID, a.BindingID, in.CourseLabel).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return z, policyGate()
 		}

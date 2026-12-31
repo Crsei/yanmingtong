@@ -82,7 +82,12 @@ test('@portal 教务派师后负责人按交付物核价，财务复核不影响
   expect(denied.status()).toBe(403);
   await page.goto('/system');
   await btn('业务规则').click();
-  await expect(btn('发布教务统计')).toBeVisible();
+  await btn('修改教务统计').click();
+  const policy = page.getByRole('dialog', {name:'修改教务统计'});
+  await expect(policy.getByLabel('进行中状态集')).toHaveValue('open');
+  await expect(policy.getByLabel('已完成状态集')).toHaveValue('done');
+  await expect(policy.getByLabel('到期当日算逾期')).toHaveValue('否');
+  await policy.getByRole('button', {name:'取消'}).click();
   await expect(btn('发布费用标准')).toHaveCount(0);
   await btn('教师结算').click();
   const res = await page.request.get('/api/v1/system/admin/deliveryPrices?department=E2EA');

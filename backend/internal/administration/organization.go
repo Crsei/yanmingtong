@@ -290,6 +290,10 @@ func (s *Service) grant(ctx context.Context, tx pgx.Tx, in grantInput, reason st
 			return rejected("无法确定唯一在岗部门，请选择本次授权的部门。")
 		}
 	}
+	return s.addPosition(ctx, tx, in, reason)
+}
+
+func (s *Service) addPosition(ctx context.Context, tx pgx.Tx, in grantInput, reason string) error {
 	g, err := in.position.grant(ctx, tx)
 	if err != nil {
 		return err

@@ -69,10 +69,10 @@ func deliveryRuleRows(ctx context.Context, tx pgx.Tx, view, code string, q url.V
  'changed',m.teacher_binding_id IS NOT NULL AND m.teacher_binding_id IS DISTINCT FROM d.teacher_binding_id,
  'budgetId',m.budget_id,'recipient',original.display_name,
  'policies',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'category',p.category,'version',p.version,'from',p.valid_from,'until',p.valid_until) ORDER BY p.valid_from DESC),'[]')
-  FROM fin_policies p WHERE p.department_id=$1 AND p.kind='project' AND p.category IN (k.category,k.label) AND p.currency='CNY'),
+  FROM fin_effective_policies p WHERE p.department_id=$1 AND p.kind='project' AND p.category IN (k.category,k.label) AND p.currency='CNY'),
  'hourly',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'version',p.version,'from',p.valid_from,'until',p.valid_until,
     'track',fin_track(p.track),'rate',p.rate::text,'currency',p.currency,'minutes',p.minutes_per_unit) ORDER BY p.valid_from DESC),'[]')
-  FROM fin_policies p WHERE p.department_id=$1 AND p.kind='lesson' AND p.category=k.category
+  FROM fin_effective_policies p WHERE p.department_id=$1 AND p.kind='lesson' AND p.category=k.category
     AND (k.track IS NULL OR fin_track(p.track)=k.track)),
  'rates',(SELECT coalesce(jsonb_agg(jsonb_build_object('from',r.valid_from,'until',r.valid_until,'rate',r.rate::text,'minutes',p.minutes_per_unit,
      'currency',p.currency,'state',coalesce(v.decision,'pending'),'version',r.version,'reason',v.reason) ORDER BY r.created_at DESC),'[]')
@@ -215,7 +215,7 @@ func (s *Service) deliveryPrice(ctx context.Context, tx pgx.Tx, in deliveryPrice
         a.user_id,a.id,d.id,$3
  FROM edu_delivery_scope d JOIN fin_task_categories k ON k.delivery_id=d.id
  JOIN role_bindings a ON a.id=current_setting('ymt.system_binding')::uuid AND a.department_id=d.department_id AND a.role='director'
- JOIN fin_policies p ON p.id=$2 AND p.department_id=d.department_id AND p.kind='lesson' AND p.category=k.category
+ JOIN fin_effective_policies p ON p.id=$2 AND p.department_id=d.department_id AND p.kind='lesson' AND p.category=k.category
    AND (k.track IS NULL OR fin_track(p.track)=k.track) AND p.valid_from<=$4 AND p.valid_until>=$5
  JOIN fin_payees y ON y.department_id=d.department_id AND y.kind='teacher' AND y.user_id=d.teacher_id
  WHERE d.id=$1 AND NOT EXISTS (SELECT FROM fin_lesson_rates old JOIN fin_lesson_rate_reviews v ON v.rate_id=old.id
@@ -254,7 +254,7 @@ func (s *Service) deliveryBudget(ctx context.Context, tx pgx.Tx, in deliveryBudg
  'delivery:'||d.id::text,m.approval_ref,d.content
  FROM fin_delivery_methods m JOIN edu_delivery_scope d ON d.id=m.delivery_id
  JOIN fin_task_categories k ON k.delivery_id=d.id
- JOIN fin_policies p ON p.department_id=d.department_id AND p.id=$2 AND p.kind='project' AND p.currency='CNY'
+ JOIN fin_effective_policies p ON p.department_id=d.department_id AND p.id=$2 AND p.kind='project' AND p.currency='CNY'
    AND p.category IN (k.category,k.label)
  JOIN fin_payees y ON y.department_id=d.department_id AND y.user_id=d.teacher_id AND y.kind='teacher'
  WHERE d.id=$1 AND m.method='project' AND m.teacher_binding_id=d.teacher_binding_id AND m.price>0 AND d.completed

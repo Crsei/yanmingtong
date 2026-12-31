@@ -53,7 +53,7 @@ const importReviewsSQL = `SELECT l.id,i.department_id,i.reference,l.student_id,s
   CASE WHEN i.held THEN 'held' END,
   CASE WHEN y.user_id IS NULL THEN 'payee' END,
   CASE WHEN c.id IS NULL AND q.policy_id IS NULL AND (y.user_id IS NOT NULL OR NOT EXISTS (
-    SELECT FROM fin_policies p WHERE p.department_id=i.department_id AND p.kind='lesson' AND p.category=l.category
+    SELECT FROM fin_effective_policies p WHERE p.department_id=i.department_id AND p.kind='lesson' AND p.category=l.category
     AND l.occurred_on>=p.valid_from AND l.occurred_on<p.valid_until)) THEN 'policy' END,
   CASE WHEN approved.currency<>'CNY' THEN 'currency' END,
   CASE WHEN approved.amount<>l.entry_fee OR q.units<=0 THEN 'amount' END

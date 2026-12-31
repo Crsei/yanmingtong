@@ -115,7 +115,7 @@ export function createAdmin({ request, root, actor, ruleDepartment }) {
     const error = node('p',undefined,'error'); error.role='alert';
     const grid = box('columns');
     body.append(node('h2',title),node('p',help,'admin-note'),grid);
-    const get = setup(grid,body);
+    const get = setup(grid,body,{submit,error});
     const operatorRow=box('admin-operator');
     field(operatorRow,'经办人','operator',actor
       ? {value:actor.displayName,readOnly:true}
@@ -187,6 +187,18 @@ export function createAdmin({ request, root, actor, ruleDepartment }) {
     }
     return content;
   }
+  function lessonChoices() {
+    const qualifications=node('fieldset',undefined,'admin-qualifications');
+    qualifications.append(node('legend','授课资格（按核准范围勾选，未授予的类别不能派师）'));
+    const options=line();
+    for (const [kind,text] of Object.entries(lessons)) {
+      const item=node('label');
+      const check=node('input'); check.type='checkbox'; check.value=kind;
+      item.append(check,text); options.append(item);
+    }
+    qualifications.append(options);
+    return {qualifications,selected:()=>[...options.querySelectorAll('input:checked')].map(x=>x.value)};
+  }
   function position(grid, employee) {
     const departments=box('admin-choice');
     grid.append(departments);
@@ -212,15 +224,7 @@ export function createAdmin({ request, root, actor, ruleDepartment }) {
     grid.append(ranges);
     const major=field(ranges,'授权范围','major',{choices:{},optional:true});
     field(grid,'公司职务（可选）','title',{optional:true,maxLength:80,placeholder:'如 副主管、合同台账，不改变权限'});
-    const qualifications=node('fieldset',undefined,'admin-qualifications');
-    qualifications.append(node('legend','授课资格（按核准范围勾选，未授予的类别不能派师）'));
-    const options=line();
-    for (const [kind,text] of Object.entries(lessons)) {
-      const item=node('label');
-      const check=node('input'); check.type='checkbox'; check.value=kind;
-      item.append(check,text); options.append(item);
-    }
-    qualifications.append(options);
+    const {qualifications,selected}=lessonChoices();
     const advisorRights=node('fieldset',undefined,'admin-qualifications');
     advisorRights.append(node('legend','学管能力（分别授权，默认均关闭；仅限本人负责及授权专业）'));
     const advisorOptions=line();
@@ -260,9 +264,65 @@ export function createAdmin({ request, root, actor, ruleDepartment }) {
     grid.append(created,qualifications,advisorRights);
     field(grid,'失效时间（可选，本机时间）','until',{type:'datetime-local',optional:true});
     return ()=>({
-      qualifications:[...options.querySelectorAll('input:checked')].map(x=>x.value),
+      qualifications:selected(),
       advisorAccess:[...advisorOptions.querySelectorAll('input:checked')].map(x=>x.value),
     });
+  }
+  async function crossTeaching(u, trigger, message) {
+    trigger.disabled=true;
+    message.textContent='正在读取授课部门…';
+    try {
+      const targets=await read('teachingDepartments',{q:u.id});
+      if (!trigger.isConnected) return;
+      message.textContent='';
+      const help=`首个授课部门为${u.teachingHome}。授权后，教师可切换到授课部门工作。收款对象需按部门单独登记。`;
+      edit('跨部门授课 · '+u.name,help,'crossTeach',(grid,body,{submit,error})=>{
+        const existing=box('admin-qualifications');
+        for (const d of targets) for (const b of d.current) {
+          const revoke=button('撤销授课',()=>{
+            body.closest('dialog').close();
+            account('revoke',u,{...b,role:'teacher',departmentName:d.name});
+          });
+          existing.append(line(node('strong',d.name),node('span',b.major||'整个部门'),node('span',b.until?'至 '+time(b.until):'长期'),revoke));
+        }
+        if (existing.childElementCount) {
+          existing.prepend(node('p','已授权的其他部门'));
+          grid.append(existing);
+        }
+        const available=targets.filter(d=>!d.current.length);
+        if (!available.length) {
+          grid.append(node('p','暂无可新增的授课部门。','admin-qualifications'));
+          submit.hidden=true;
+          return ()=>{ throw Error('暂无可新增的授课部门。'); };
+        }
+        const choices=Object.fromEntries(available.map(d=>[d.code,d.name+' · '+d.code]));
+        const department=field(grid,'授课部门','department',{choices:{'':'请选择部门',...choices},value:''});
+        const major=field(grid,'授权范围','major',{choices:{},optional:true});
+        const {qualifications,selected}=lessonChoices();
+        const missingQualification='请至少选择一项授课资格。';
+        qualifications.onchange=()=>{
+          if (selected().length && error.textContent===missingQualification) error.textContent='';
+        };
+        grid.append(qualifications);
+        field(grid,'失效时间（可选，本机时间）','until',{type:'datetime-local',optional:true});
+        department.onchange=()=>{
+          const d=available.find(x=>x.code===department.value);
+          major.replaceChildren(new Option('整个部门',''));
+          major.disabled=!d;
+          for (const m of d?.majors??[]) major.add(new Option(m.name+' · '+m.code,m.code));
+        };
+        department.onchange();
+        return ({department,major,until})=>{
+          const kinds=selected();
+          if (!kinds.length) throw Error(missingQualification);
+          return {id:u.id,version:u.version,department,major,qualifications:kinds,until:until?new Date(until).toISOString():undefined};
+        };
+      });
+    } catch (error) {
+      message.textContent=error.message;
+    } finally {
+      trigger.disabled=false;
+    }
   }
   function account(action,u,b) {
     const titles={create:'新增员工',rename:'修改姓名',grant:'添加岗位',disable:'停用账号',enable:'重新启用',reset:'重置密码',revoke:'撤销岗位',payee:'登记收款对象'};
@@ -303,7 +363,7 @@ export function createAdmin({ request, root, actor, ruleDepartment }) {
       }
       if (action==='payee') {
         const options=Object.fromEntries(u.bindings.filter(x=>x.state==='current' && x.role in staff).map(x=>[x.department,x.departmentName]));
-        field(grid,'核准部门','department',{choices:options}); field(grid,'收款类别','kind',{choices:payees});
+        field(grid,'核准部门','department',{choices:options}); field(grid,'收款类别','kind',{choices:u.readOnly?{teacher:payees.teacher}:payees});
       }
       return ({confirm,until,...data})=>{
         if (data.password!==confirm) throw Error('两次输入的密码不一致。');
@@ -334,20 +394,29 @@ export function createAdmin({ request, root, actor, ruleDepartment }) {
     const x=node('details',undefined,'admin-person'); const head=node('summary');
     head.append(summary,node('small',current.map(b=>`${b.departmentName} · ${roles[b.role]}${b.title?' · '+b.title:''}${b.major?' / '+b.major:''}`).join('　') || '暂无有效岗位'));
     x.append(head,node('p','账号编号：'+u.id));
-    if (!editable) x.append(node('p','受保护账号，仅可查看。'));
-    else {
-      const actions=u.disabled?[button('重新启用',()=>account('enable',u))]:[
-        button('添加岗位',()=>account('grant',u)),button('修改姓名',()=>account('rename',u)),button('重置密码',()=>account('reset',u)),button('停用账号',()=>account('disable',u))];
-      if (!u.disabled && current.some(b=>b.role in staff)) actions.push(button('登记收款对象',()=>account('payee',u)));
-      x.append(line(...actions));
+    if (!editable) x.append(node('p',u.localTeaching
+      ? '跨部门账号。可管理本部门教师岗位、授课资格和教师收款关系。账号信息由超级管理员维护。'
+      : '受保护账号，仅可查看。'));
+    const actions=[];
+    if (editable) {
+      if (u.disabled) actions.push(button('重新启用',()=>account('enable',u)));
+      else actions.push(button('添加岗位',()=>account('grant',u)),button('修改姓名',()=>account('rename',u)),button('重置密码',()=>account('reset',u)),button('停用账号',()=>account('disable',u)));
     }
+    if (actor && u.teachingHome && (editable || u.localTeaching)) {
+      const message=node('span'); message.role='status';
+      const cross=button('跨部门授课',()=>crossTeaching(u,cross,message));
+      actions.push(cross,message);
+    }
+    if ((editable || u.localTeaching) && !u.disabled && current.some(b=>b.role in staff)) actions.push(button('登记收款对象',()=>account('payee',u)));
+    if (actions.length) x.append(line(...actions));
     if (u.payees.length) x.append(node('p','收款关系：'+u.payees.map(p=>p.department+' / '+payees[p.kind]).join('、')));
     for (const b of u.bindings) {
       const label = `${b.departmentName} · ${roles[b.role]} · ${b.major || '整个部门'}${b.title?' · '+b.title:''}`;
       const top = line(node('b',label),tag(({current:u.disabled?'暂停':'生效中',planned:'待生效',expired:'已失效'})[b.state]));
-      if (b.state==='current' && editable) top.append(button('撤销岗位',()=>account('revoke',u,b)));
+      const canEditJob=editable || (u.localTeaching && b.role==='teacher');
+      if (b.state==='current' && canEditJob) top.append(button('撤销岗位',()=>account('revoke',u,b)));
       const row=box('admin-binding',top,node('p',`${time(b.from)} 至 ${b.until?time(b.until):'长期'} · ${b.id}`));
-      if (b.role==='teacher' && b.state==='current' && !u.disabled && editable) {
+      if (b.role==='teacher' && b.state==='current' && !u.disabled && canEditJob) {
         const kinds=line(node('span','授课资格'));
         for (const [k,label] of Object.entries(lessons)) {
           const yes=b.qualifications.some(q=>q.kind===k && q.enabled);
@@ -412,7 +481,7 @@ export function createAdmin({ request, root, actor, ruleDepartment }) {
     if (people) {
       const add=button('新增员工',()=>account('create')); add.className='primary';
       if (scoped) {
-        head.append(add,node('p','只管理本部门员工。负责人、财务岗位、受保护账号和跨部门账号请联系超级管理员处理。','admin-note'));
+        head.append(add,node('p','首个授课部门可授权教师到其他部门授课。各部门管理本部门的授课资格和教师收款关系。跨部门账号的改密、停用请联系超级管理员。','admin-note'));
       } else {
         head.append(line(button('新建部门',()=>editUnit()),add));
         if (units.length<=1) head.append(node('p','下拉框只列出已建部门。可在新增员工时直接新建部门，无需退出表单。','admin-note'));

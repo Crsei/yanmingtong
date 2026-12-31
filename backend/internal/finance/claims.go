@@ -82,7 +82,7 @@ func draft(ctx context.Context, s *domain.Store, a core.Actor, in ClaimInput, ex
  WHERE s.id=$1 AND s.kind=$2 AND s.department_id=$3 AND s.eligible AND (NOT $4 OR s.payee_id=$5)),
  rules AS(SELECT p.*,s.student_id,s.payee_id,s.direction,s.occurred_on,s.basis,count(*) OVER() n,
  1::numeric billable_units
- FROM src s JOIN fin_policies p ON (p.department_id,p.kind,p.category)=(s.department_id,s.kind,s.category)
+ FROM src s JOIN fin_effective_policies p ON (p.department_id,p.kind,p.category)=(s.department_id,s.kind,s.category)
  AND (s.currency IS NULL OR s.currency=p.currency) AND s.occurred_on>=p.valid_from AND s.occurred_on<p.valid_until)
  INSERT INTO fin_claims(department_id,student_id,payee_id,creator_id,creator_binding_id,kind,category,source_id,policy_id,occurred_on,currency,direction,base_units,unit_rate)
  SELECT department_id,student_id,payee_id,$5,$7,kind,category,$1,id,occurred_on,currency,direction,billable_units,coalesce(nullif($6,'')::numeric,basis)

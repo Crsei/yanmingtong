@@ -54,15 +54,25 @@ func TestB0DepartmentAdmin(t *testing.T) {
 	write(head, "unit", fields{"code": "WEST", "oldName": units[0].Name, "name": "西部教学"}, 204)
 	write(head, "unit", fields{"parent": "WEST", "code": "ART", "name": "艺术"}, 204)
 	write(head, "unit", fields{"parent": "WEST", "code": "ART", "oldName": "艺术", "name": "设计艺术"}, 204)
-	policy := fields{"版本号": "1", "批准时间": "2024-01-02 10:30", "部门时区": "Asia/Shanghai", "每周首日": "周一", "到期当日算逾期": "否", "临期自然日": "3", "进行中状态集": "open", "已完成状态集": "done", "应跟进范围": "全部学生", "零样本显示": "显示为空"}
+	policy := fields{"部门时区": "Asia/Shanghai", "每周首日": "周一", "到期当日算逾期": "是", "临期自然日": "3", "进行中状态集": "open", "已完成状态集": "done", "应跟进范围": "全部学生", "零样本显示": "显示为空"}
 	write(head, "policy", fields{"department": "EAST", "sheet": "统计规则", "fields": policy}, 403)
-	write(head, "policy", fields{"department": "WEST", "sheet": "统计规则", "fields": policy}, 204)
+	form := fields{"department": "WEST", "sheet": "统计规则", "expectedVersion": 0, "fields": policy}
+	write(head, "policy", form, 204)
+	write(peer, "policy", form, 409)
+	form["expectedVersion"] = 1
+	policy["到期当日算逾期"] = "否"
+	write(head, "policy", form, 204)
 	if rows := decodeB1[[]struct {
 		Academic []struct {
 			DepartmentID string `json:"department_id"`
+			Version      int
+			Overdue      bool `json:"overdue_on_ddl"`
+			NearDays     int  `json:"near_days"`
 		}
-	}](t, get("rules")); len(rows) != 1 || len(rows[0].Academic) != 1 || rows[0].Academic[0].DepartmentID != head.dept {
+	}](t, get("rules")); len(rows) != 1 || len(rows[0].Academic) != 2 || rows[0].Academic[0].DepartmentID != head.dept {
 		t.Fatal("the implicit rule scope must match the signed-in director")
+	} else if current, prior := rows[0].Academic[0], rows[0].Academic[1]; current.Version != 2 || current.Overdue || prior.Version != 1 || !prior.Overdue || prior.NearDays != 3 {
+		t.Fatal("editing the department policy must preserve the previous settings and advance the version")
 	}
 
 	type employee struct {

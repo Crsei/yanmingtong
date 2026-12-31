@@ -75,11 +75,11 @@ func checkDepartmentPosition(ctx context.Context, tx pgx.Tx, session identity.Se
 // Keep the directory's read-only flag and the mutation check identical. Even
 // an alternate or planned job shares a password. Do not let the director take
 // control of independent reviewers, protected identities or a global grant.
-const manageableAccount = `p.id<>scope.actor_id
+const departmentStaffGuard = `p.id<>scope.actor_id
  AND EXISTS(SELECT FROM role_bindings r WHERE r.user_id=p.id AND r.department_id=scope.department_id
   AND (r.valid_until IS NULL OR r.valid_until>statement_timestamp()))
  AND NOT EXISTS(SELECT FROM role_bindings r WHERE r.user_id=p.id AND
-  (r.department_id<>scope.department_id OR r.role IN ('guest','student')
+  (r.role IN ('guest','student')
    OR (r.role IN ('finance','director') AND (r.valid_until IS NULL OR r.valid_until>statement_timestamp()))
    OR EXISTS(SELECT FROM system_administrators a WHERE a.binding_id=r.id)
    OR EXISTS(SELECT FROM acq_contract_import_access a WHERE a.binding_id=r.id AND a.enabled
@@ -87,6 +87,9 @@ const manageableAccount = `p.id<>scope.actor_id
    OR EXISTS(SELECT FROM preview_grants g WHERE r.id IN (g.admin_binding_id,g.target_binding_id))))
  AND NOT EXISTS(SELECT FROM edu_student_accounts e WHERE e.user_id=p.id)
  AND NOT EXISTS(SELECT FROM fin_dividend_grants g WHERE g.user_id=p.id AND g.department_id IS DISTINCT FROM scope.department_id)`
+
+const manageableAccount = departmentStaffGuard + `
+ AND NOT EXISTS(SELECT FROM role_bindings r WHERE r.user_id=p.id AND r.department_id<>scope.department_id)`
 
 func checkDepartmentAccount(ctx context.Context, tx pgx.Tx, actor core.Actor, user, binding string) error {
 	// Take the same user lock as Grant before reading the full appointment
@@ -137,6 +140,8 @@ func checkDepartmentCommand(ctx context.Context, tx pgx.Tx, session identity.Ses
 			return err
 		}
 		return checkDepartmentAccount(ctx, tx, a, in.ID, "")
+	case *crossTeachingInput:
+		return checkTeacherAction(ctx, tx, a, in.ID, "", grantTeaching)
 	case *target:
 		return checkDepartmentAccount(ctx, tx, a, in.ID, "")
 	case *passwordInput:
@@ -144,14 +149,17 @@ func checkDepartmentCommand(ctx context.Context, tx pgx.Tx, session identity.Ses
 	case *renameInput:
 		return checkDepartmentAccount(ctx, tx, a, in.ID, "")
 	case *bindingInput:
-		return checkDepartmentAccount(ctx, tx, a, in.ID, in.Binding)
+		return checkTeacherAction(ctx, tx, a, in.ID, in.Binding, revokeTeaching)
 	case *qualificationInput:
-		return checkDepartmentAccount(ctx, tx, a, in.ID, in.Binding)
+		return checkTeacherAction(ctx, tx, a, in.ID, in.Binding, qualifyTeaching)
 	case *advisorAccessInput:
 		return checkDepartmentAccount(ctx, tx, a, in.ID, in.Binding)
 	case *payeeInput:
 		if err := checkDepartment(ctx, tx, session, in.Department); err != nil {
 			return err
+		}
+		if in.Kind == "teacher" {
+			return checkTeacherAction(ctx, tx, a, in.ID, "", teacherPayee)
 		}
 		return checkDepartmentAccount(ctx, tx, a, in.ID, "")
 	case *ruleInput:
@@ -162,6 +170,9 @@ func checkDepartmentCommand(ctx context.Context, tx pgx.Tx, session identity.Ses
 	case *commissionInput:
 		if err := checkDepartment(ctx, tx, session, in.Department); err != nil {
 			return err
+		}
+		if in.NoCommission && len(in.Lines) == 0 {
+			return nil
 		}
 		var lines []struct {
 			PayeeID string `json:"payeeId"`

@@ -432,6 +432,23 @@ func TestB1(t *testing.T) {
 				t.Fatal("unapproved fee category")
 			}
 		}
+		// A waiver is explicit. Even a referral with no positive unit price
+		// can sign, without creating a zero-valued fee or changing old fees.
+		waiver := policyInput(colleague.dept, "blogger", "waived", "2022-09-01", "0.01")
+		waiver["noCommission"] = true
+		publish(t, waiver, false)
+		waiver["lines"] = []any{}
+		publish(t, waiver, true)
+		z.SignedOn = "2022-09-01"
+		key := idKey(nonce(t))
+		free := decodeB1[acquisition.SignResult](t, colleague.call(t, "POST", signPath(zero.ID), z, key, 201))
+		var ok bool
+		must(t, db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM acq_fee_waivers w JOIN acq_fee_policies p ON p.id=w.policy_id
+			WHERE w.contract_id=$1 AND p.no_commission) AND NOT EXISTS(SELECT FROM acq_fee_sources WHERE contract_id=$1)
+			AND (SELECT count(*) FROM acq_fee_sources WHERE contract_id=$2)=2`, free.ContractID, sign.ContractID).Scan(&ok))
+		if !ok {
+			t.Fatal("waiver or signed commission snapshot mismatch")
+		}
 	})
 	t.Run("populated_contracts_prevent_partial_downgrade", func(t *testing.T) {
 		before := countFacts(t, ctx, db)

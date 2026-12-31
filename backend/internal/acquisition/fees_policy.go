@@ -37,6 +37,8 @@ type feePolicy struct {
 	EffectiveUntil string    `json:"effectiveUntil,omitempty"`
 	Precision      *int      `json:"precision"`
 	Rounding       string    `json:"rounding"`
+	NoCommission   bool      `json:"noCommission,omitempty"`
+	ReplacesID     string    `json:"replacesId,omitempty"`
 	Lines          []feeRule `json:"lines"`
 }
 
@@ -125,7 +127,9 @@ func (p feePolicy) validate() error {
 		return invalid("precision")
 	case p.Rounding != "half_up" && p.Rounding != "down":
 		return invalid("rounding")
-	case len(p.Lines) == 0 || len(p.Lines) > 64:
+	case p.ReplacesID != "" && !validID(p.ReplacesID):
+		return invalid("replacesId")
+	case (len(p.Lines) == 0) != p.NoCommission || len(p.Lines) > 64:
 		return invalid("lines")
 	}
 	keys := make(map[string]bool, len(p.Lines))
@@ -175,8 +179,7 @@ func (p feePolicy) validate() error {
 	return nil
 }
 
-// PublishFeePolicy is an offline operator action, never a browser capability.
-// One transaction publishes all approved lines and records the DB operator.
+// The command line, import and authenticated management desks share validation.
 func PublishFeePolicy(ctx context.Context, pool *pgxpool.Pool, input io.Reader) (string, error) {
 	p, err := readFeePolicy(input)
 	if err != nil {
@@ -187,6 +190,21 @@ func PublishFeePolicy(ctx context.Context, pool *pgxpool.Pool, input io.Reader) 
 		return "", err
 	}
 	defer tx.Rollback(ctx)
+	if p.NoCommission {
+		p.Lines = []feeRule{}
+	}
+	if p.ReplacesID != "" {
+		var prior string
+		err = tx.QueryRow(ctx, `SELECT id::text FROM acq_fee_policies
+			WHERE department_id=$1 AND origin=$2 AND currency=$3 AND effective_from=$4::date
+			AND id=$5 FOR UPDATE`, p.DepartmentID, p.Origin, p.Currency, p.EffectiveFrom, p.ReplacesID).Scan(&prior)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", conflict("fee_policy_conflict", "原签约规则已变化，请刷新后核对来源、币种和生效日")
+		}
+		if err != nil {
+			return "", err
+		}
+	}
 	for _, l := range p.Lines {
 		if l.Payee != "explicit" {
 			continue
@@ -208,9 +226,9 @@ func PublishFeePolicy(ctx context.Context, pool *pgxpool.Pool, input io.Reader) 
 		return "", err
 	}
 	var id string
-	err = tx.QueryRow(ctx, `INSERT INTO acq_fee_policies(department_id,origin,currency,version,approval_ref,effective_from,effective_until,precision_digits,rounding,lines)
-		VALUES($1,$2,$3,$4,$5,$6::text::date,NULLIF($7::text,'')::date,$8,$9,$10::jsonb) RETURNING id::text`,
-		p.DepartmentID, p.Origin, p.Currency, p.Version, p.ApprovalRef, p.EffectiveFrom, p.EffectiveUntil, *p.Precision, p.Rounding, lines).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO acq_fee_policies(department_id,origin,currency,version,approval_ref,effective_from,effective_until,precision_digits,rounding,lines,no_commission,replaces_id)
+		VALUES($1,$2,$3,$4,$5,$6::text::date,NULLIF($7::text,'')::date,$8,$9,$10::jsonb,$11,NULLIF($12,'')::uuid) RETURNING id::text`,
+		p.DepartmentID, p.Origin, p.Currency, p.Version, p.ApprovalRef, p.EffectiveFrom, p.EffectiveUntil, *p.Precision, p.Rounding, lines, p.NoCommission, p.ReplacesID).Scan(&id)
 	if err != nil {
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) {

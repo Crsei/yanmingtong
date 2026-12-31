@@ -62,7 +62,7 @@ const lessonPoliciesSQL = `SELECT coalesce(jsonb_agg(jsonb_build_object(
  'minutesPerUnit',p.minutes_per_unit,'digits',p.digits,'rounding',p.rounding,
  'allowPartial',p.allow_partial,'allowCrossMonth',p.allow_cross_month)
  ORDER BY p.category,p.valid_from DESC,p.version),'[]')
- FROM fin_policies p WHERE p.department_id=$1 AND p.kind='lesson'`
+ FROM fin_effective_policies p WHERE p.department_id=$1 AND p.kind='lesson'`
 
 func ListLessonCategories(ctx context.Context, s *domain.Store, a core.Actor) (LessonCategories, error) {
 	return domain.Run(ctx, s, a, financeRoles, func(tx pgx.Tx) (LessonCategories, error) {
@@ -72,7 +72,7 @@ func ListLessonCategories(ctx context.Context, s *domain.Store, a core.Actor) (L
 		}
 		tracks := LessonTracks()
 		rows, err := tx.Query(ctx, `SELECT track,category FROM fin_department_categories WHERE department_id=$1
- UNION SELECT fin_track(track),category FROM fin_policies WHERE department_id=$1 AND kind='lesson' ORDER BY 1,2`, a.DepartmentID)
+ UNION SELECT fin_track(track),category FROM fin_effective_policies WHERE department_id=$1 AND kind='lesson' ORDER BY 1,2`, a.DepartmentID)
 		if err != nil {
 			return LessonCategories{}, err
 		}

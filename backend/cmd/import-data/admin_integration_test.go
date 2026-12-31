@@ -136,4 +136,56 @@ func TestOperatorControls(t *testing.T) {
 	if !bytes.Contains(rules, []byte("125.708")) || !bytes.Contains(rules, []byte("课时标准批准单 S01")) || bytes.Contains(rules, []byte("S02")) || !bytes.Contains(rules, []byte("CM01")) || !bytes.Contains(rules, []byte("pending")) {
 		t.Fatal("incorrect approved rule history")
 	}
+	var desk []struct {
+		Fees    []struct{ ID string }
+		Finance []struct{ ID, Kind, Category, Rate string }
+	}
+	if err := json.Unmarshal(rules, &desk); err != nil || len(desk) != 1 || len(desk[0].Fees) != 1 || len(desk[0].Finance) != 2 {
+		t.Fatal("missing linked signing fee standard", err)
+	}
+	var original string
+	for _, row := range desk[0].Finance {
+		if row.Kind == "lesson" {
+			original = row.ID
+		} else if row.Kind != "frontend" || row.Category != "sales" {
+			t.Fatal("incorrect linked category")
+		}
+	}
+	commission["replacesId"] = desk[0].Fees[0].ID
+	commission["noCommission"] = true
+	delete(commission, "version")
+	call("commission", commission, 422)
+	commission["lines"] = []any{}
+	call("commission", commission, 204)
+	call("commission", commission, 409)
+	delete(finance, "版本编号")
+	finance["生效日"] = "2026-07-01"
+	finance["每课时单价"] = "180"
+	policy["replacesId"] = original
+	call("policy", policy, 204)
+	call("policy", policy, 422)
+	rows := []body{{"track": "设计", "category": "paper", "minutes": "60", "rate": "200"}, {"track": "文科", "category": "paper", "minutes": "60", "rate": "0"}}
+	delete(policy, "replacesId")
+	policy["lessons"] = rows
+	call("policy", policy, 422)
+	rows[1]["rate"] = "180"
+	call("policy", policy, 204)
+	var good bool
+	err = pool.QueryRow(ctx, `SELECT count(*)=5 AND count(*) FILTER(WHERE kind='frontend')=1
+		AND count(*) FILTER(WHERE category='portfolio' AND rate=125.708 AND valid_until=date '2026-07-01')=1
+		AND count(*) FILTER(WHERE category='portfolio' AND rate=180 AND valid_from=date '2026-07-01')=1
+		FROM fin_effective_policies WHERE department_id=(SELECT id FROM departments WHERE code=$1)`, dept).Scan(&good)
+	if err != nil || !good {
+		t.Fatal("batch rollback or effective dates incorrect", err)
+	}
+	// A replacement must be visible to real lesson quotes only on and
+	// after its cutover date, even when the old record is still in history.
+	err = pool.QueryRow(ctx, `SELECT a.rate=125.708 AND b.rate=180 AND a.policy_id<>b.policy_id
+		FROM departments d
+		CROSS JOIN LATERAL fin_price_lesson(d.id,$2,'portfolio','2026-06-30',60,NULL,NULL) a
+		CROSS JOIN LATERAL fin_price_lesson(d.id,$2,'portfolio','2026-07-01',60,NULL,NULL) b
+		WHERE d.code=$1`, dept, u.ID).Scan(&good)
+	if err != nil || !good {
+		t.Fatal("lesson quotes did not switch at the publication boundary", err)
+	}
 }

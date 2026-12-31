@@ -165,12 +165,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 管理人员查看授权范围内的部门、员工、重名提示、学生、授课、规则或审计日志 */
+        /**
+         * 管理人员查看授权范围内的部门、员工、重名提示、学生、授课、规则或审计日志
+         * @description teachingDepartments 使用 q 指定教师账号编号，仅供其首个授课部门负责人或超级管理员查看可选授课部门、专业与该教师的在岗授课范围。
+         */
         get: operations["readAdministration"];
         put?: never;
         /**
          * 管理组织、员工、授权和业务规则，直接建档、派师或登记授课
-         * @description 经办人取自当前会话。data 按操作严格校验。实际登录的部门负责人只能办理本部门业务；跨部门授权、全局商品和财务岗位授权由超级管理员办理。不会代签合同或自动支付课时费。
+         * @description 经办人取自当前会话。data 按操作严格校验。首个授课部门负责人或超级管理员可通过 crossTeach 授予其他部门课任老师岗位。各部门负责人可管理本部门教师资格、教师收款关系及本部门教师岗位的撤销。跨部门账号的改密、停用等操作仅由超级管理员办理。不会代签合同或自动支付课时费。
          */
         post: operations["executeAdministration"];
         delete?: never;
@@ -6107,7 +6110,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                section: "units" | "people" | "nameCheck" | "rules" | "deliveryTemplates" | "deliveryPrices" | "audit" | "entryStaff" | "recordStaff" | "students" | "lessons" | "offers" | "offerResources";
+                section: "units" | "people" | "nameCheck" | "teachingDepartments" | "rules" | "deliveryTemplates" | "deliveryPrices" | "audit" | "entryStaff" | "recordStaff" | "students" | "lessons" | "offers" | "offerResources";
             };
             cookie?: never;
         };
@@ -6136,7 +6139,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                section: "unit" | "academicHeads" | "deliveryTemplate" | "deliveryPrice" | "deliveryBudget" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "contractAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection" | "lessonAttendance" | "lessonDuration" | "financeDepartment" | "offer";
+                section: "unit" | "academicHeads" | "crossTeach" | "deliveryTemplate" | "deliveryPrice" | "deliveryBudget" | "create" | "rename" | "grant" | "disable" | "enable" | "reset" | "revoke" | "qualify" | "advisorAccess" | "contractAccess" | "payee" | "policy" | "commission" | "student" | "studentProfile" | "assignment" | "lesson" | "lessonCorrection" | "lessonAttendance" | "lessonDuration" | "financeDepartment" | "offer";
             };
             cookie?: never;
         };

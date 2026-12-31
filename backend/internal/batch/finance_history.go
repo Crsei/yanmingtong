@@ -188,7 +188,7 @@ func (r *run) financeSource(x *row) (*financeFee, error) {
 			f.source, r.dept, x.get("币种"), x.get("申请金额")).Scan(&count, &f.partial, &f.crossMonth, &validAmount)
 	} else {
 		err = r.tx.QueryRow(r.ctx, `SELECT count(*),coalesce(bool_and(p.allow_partial),false),coalesce(bool_and(p.allow_cross_month),false),
-			coalesce(bool_and(p.currency=$5 AND $6),false) FROM fin_policies p
+			coalesce(bool_and(p.currency=$5 AND $6),false) FROM fin_effective_policies p
 			WHERE p.department_id=$1 AND p.kind=$2 AND p.category=$3 AND p.valid_from<=$4::date AND p.valid_until>$4::date AND p.currency=$5`,
 			r.dept, kind, category, date, x.get("币种"), validAmount).Scan(&count, &f.partial, &f.crossMonth, &validAmount)
 	}

@@ -87,6 +87,7 @@ var commands = map[string]operation{
 // Direct entry requires an authenticated administrator, never the local
 // import desk with its operator-supplied display name.
 var systemOnly = map[string]operation{
+	"crossTeach":        typed("授权跨部门授课", (*Service).crossTeach),
 	"deliveryTemplate":  typed("发布合同交付规则", (*Service).deliveryTemplate),
 	"deliveryPrice":     typed("设置交付教师结算", (*Service).deliveryPrice),
 	"deliveryBudget":    typed("登记交付项目费预算", (*Service).deliveryBudget),
@@ -164,19 +165,42 @@ func summarize(ctx context.Context, tx pgx.Tx, summary string) error {
 var unitCode = regexp.MustCompile(`^[A-Z0-9][A-Z0-9_-]{0,47}$`)
 
 type ruleInput struct {
-	Department string
-	Sheet      string
-	Fields     map[string]string
+	Department      string
+	Sheet           string
+	Fields          map[string]string
+	ExpectedVersion *int64
+	ReplacesID      string
+	Lessons         []lessonStandard
 }
 
 func (s *Service) policy(ctx context.Context, tx pgx.Tx, in ruleInput, reason string) error {
+	if in.Lessons != nil {
+		return s.lessonBatch(ctx, tx, in, reason)
+	}
+	if in.Sheet != "费用标准" && in.ReplacesID != "" {
+		return rejected("仅费用标准可指定原标准")
+	}
 	var dept string
 	if err := tx.QueryRow(ctx, `SELECT id::text FROM departments WHERE code=$1`, in.Department).Scan(&dept); err != nil {
 		return err
 	}
-	summary := in.Department + " · " + in.Sheet + " · " + in.Fields["版本号"] + in.Fields["版本编号"]
+	summary := in.Department + " · " + in.Sheet
+	if in.Sheet == "统计规则" {
+		summary += " · 临期 " + in.Fields["临期自然日"] + " 天 · 到期当日算逾期 " + in.Fields["到期当日算逾期"]
+	}
 	if in.Sheet == "费用标准" {
-		summary += " · " + in.Fields["费用类型"] + " / " + in.Fields["业务类别"]
+		if in.Fields == nil {
+			return rejected("请填写费用标准")
+		}
+		if in.Fields["版本编号"] == "" {
+			in.Fields["版本编号"] = "FY-" + rand.Text()
+		}
+		if in.ReplacesID != "" {
+			if _, err := tx.Exec(ctx, `SELECT id FROM departments WHERE id=$1 FOR UPDATE`, dept); err != nil {
+				return err
+			}
+		}
+		summary += " · " + in.Fields["版本编号"] + " · " + in.Fields["费用类型"] + " / " + in.Fields["业务类别"]
 		if strings.TrimSpace(in.Fields["费用类型"]) == "课时费" {
 			reason = strings.TrimSpace(in.Fields["审批依据"])
 			if !validText(reason, 256) {
@@ -188,7 +212,7 @@ func (s *Service) policy(ctx context.Context, tx pgx.Tx, in ruleInput, reason st
 	if err := summarize(ctx, tx, summary); err != nil {
 		return err
 	}
-	return batch.PublishPolicy(ctx, tx, dept, in.Sheet, reason, in.Fields)
+	return batch.PublishPolicy(ctx, tx, dept, in.Sheet, reason, in.Fields, in.ExpectedVersion, in.ReplacesID)
 }
 
 type commissionInput struct {
@@ -201,6 +225,8 @@ type commissionInput struct {
 	Precision      *int
 	Rounding       string
 	Lines          json.RawMessage // PublishFeePolicy strictly decodes each line.
+	NoCommission   bool
+	ReplacesID     string
 }
 
 func (s *Service) commission(ctx context.Context, tx pgx.Tx, in commissionInput, reason string) error {
@@ -208,18 +234,28 @@ func (s *Service) commission(ctx context.Context, tx pgx.Tx, in commissionInput,
 	if err := tx.QueryRow(ctx, `SELECT id::text FROM departments WHERE code=$1`, in.Department).Scan(&dept); err != nil {
 		return err
 	}
-	if err := summarize(ctx, tx, in.Department+" · "+in.Version+" · "+in.Currency+" · "+in.EffectiveFrom); err != nil {
+	if in.Version == "" {
+		in.Version = "QY-" + rand.Text()
+	}
+	if in.NoCommission {
+		reason = "管理台发布不计提成规则"
+	}
+	if err := summarize(ctx, tx, in.Department+" · "+reason+" · "+in.Version+" · "+in.Currency+" · "+in.EffectiveFrom); err != nil {
 		return err
 	}
 	data, err := json.Marshal(map[string]any{"departmentId": dept, "origin": in.Origin, "currency": in.Currency, "version": in.Version, "effectiveFrom": in.EffectiveFrom,
-		"effectiveUntil": in.EffectiveUntil, "precision": in.Precision, "rounding": in.Rounding, "approvalRef": reason, "lines": in.Lines})
+		"effectiveUntil": in.EffectiveUntil, "precision": in.Precision, "rounding": in.Rounding, "approvalRef": reason, "lines": in.Lines,
+		"noCommission": in.NoCommission, "replacesId": in.ReplacesID})
 	if err != nil {
 		return err
 	}
-	_, err = acquisition.PublishFeePolicy(ctx, s.pool, bytes.NewReader(data))
+	id, err := acquisition.PublishFeePolicy(ctx, s.pool, bytes.NewReader(data))
 	var p *core.Problem
 	if errors.As(err, &p) && p.Status == 422 {
 		return rejected("签约计费参数无效，请检查明细编号、受益人、来源、计算基数及金额或比例。")
 	}
-	return err
+	if err != nil || in.NoCommission {
+		return err
+	}
+	return syncCommissionStandards(ctx, tx, id)
 }

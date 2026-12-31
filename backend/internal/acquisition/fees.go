@@ -15,17 +15,22 @@ type feeFact struct{ ContractID, StudentID, DepartmentID, SalesID, BloggerID, Or
 func (s *Service) applyFees(ctx context.Context, tx pgx.Tx, f feeFact) error {
 	var policyID string
 	var count int
-	var needsUnitPrice bool
-	err := tx.QueryRow(ctx, `SELECT id::text,jsonb_array_length(lines),lines @> '[{"basis":"referral_unit_price"}]'::jsonb FROM (
-		SELECT id,effective_until,lines FROM acq_fee_policies
+	var needsUnitPrice, waived bool
+	err := tx.QueryRow(ctx, `SELECT id::text,jsonb_array_length(lines),lines @> '[{"basis":"referral_unit_price"}]'::jsonb,no_commission FROM (
+		SELECT id,effective_until,lines,no_commission FROM acq_fee_policies p
 		WHERE department_id=$1 AND origin=$2 AND currency=$3 AND effective_from<=$4::text::date
+		AND NOT EXISTS(SELECT FROM acq_fee_policies n WHERE n.replaces_id=p.id)
 		ORDER BY effective_from DESC LIMIT 1
 	) current_version WHERE effective_until IS NULL OR $4::text::date<effective_until`,
-		f.DepartmentID, f.Origin, f.Currency, f.SignedOn).Scan(&policyID, &count, &needsUnitPrice)
+		f.DepartmentID, f.Origin, f.Currency, f.SignedOn).Scan(&policyID, &count, &needsUnitPrice, &waived)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return conflict("fee_policy_missing", "该部门、来源、币种及签约日期无已核准费用规则")
 	}
 	if err != nil {
+		return err
+	}
+	if waived {
+		_, err = tx.Exec(ctx, `INSERT INTO acq_fee_waivers(contract_id,policy_id) VALUES($1,$2)`, f.ContractID, policyID)
 		return err
 	}
 	var unitPrice string

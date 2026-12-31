@@ -7,6 +7,10 @@
 #admin .card > label { max-width:360px }
 #admin .title + details,#admin .title + .admin-line { margin-top:12px }
 #admin .admin-unit { border-top:1px solid var(--line); margin-top:20px; padding-top:18px }
+#admin .academic-settings { margin-bottom:18px }
+@media (min-width: 880px) {
+  #admin .academic-settings > dl { grid-template-columns:90px minmax(0,1fr) 90px minmax(0,1fr); gap:12px 18px; padding:18px }
+}
 .admin-line { display:flex; gap:8px 12px; flex-wrap:wrap; align-items:center }
 .admin-line > * { min-width:0 }
 .admin-line button,#admin .title button { padding:5px 12px; white-space:normal }
@@ -77,6 +81,37 @@
 .admin-dialog .fee-hint:empty { display:none }
 @media(min-width:940px) {
  .admin-dialog:has(.fee-hint) { width:min(890px,94vw) }
- .admin-dialog:has(.fee-hint) .columns { grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px 16px }
- .admin-dialog:has(.fee-hint) .columns label:first-child { grid-column:span 2 }
+ .admin-dialog .columns.fee-single { grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px 16px }
+ .admin-dialog .columns.fee-single label:first-child { grid-column:span 2 }
+}
+
+.admin-dialog:has(.fee-terms,.commission-terms) { width:min(970px,96vw) }
+.admin-dialog .fee-tools { margin:16px 0 12px; align-items:end }
+.fee-tools label { flex:1 1 110px; max-width:168px }
+.fee-tools strong { color:var(--primary); align-self:center; margin-inline-start:auto }
+.fee-tools button { min-height:40px }
+.fee-scroll { max-height:min(36dvh,400px); border:1px solid var(--line); border-radius:10px }
+#admin .fee-table { width:100%; min-width:660px; table-layout:fixed }
+#admin .fee-table th { position:sticky; top:0; background:#f2f6fc; color:#425770; font-weight:500; z-index:1 }
+#admin .fee-table :is(td,th) { padding:7px 10px }
+#admin .fee-table th:nth-child(1) { width:64px }
+#admin .fee-table th:nth-child(2) { width:11% }
+#admin .fee-table th:nth-child(4) { width:15% }
+#admin .fee-table th:last-child { width:25% }
+#admin .fee-table td:last-child { color:#536888; font-size:13px }
+#admin .fee-table input { min-height:34px; padding:5px 9px; margin:0 }
+#admin .fee-table input[type=checkbox] { width:17px; height:17px; min-height:0; margin:auto; accent-color:var(--primary); cursor:pointer }
+#admin .fee-table tr[data-selected=true] { background:#edf4ff }
+.admin-dialog .fee-lines .admin-binding { margin:10px 0; border-radius:10px; background:#f7faff; padding:12px 16px }
+.admin-dialog .fee-lines .columns { margin:8px 0 0 }
+.admin-dialog .fee-lines .title button { border:0; background:none; color:#a23e39; padding:3px 0 }
+.admin-dialog:has(.fee-terms,.commission-terms) .admin-footer { position:sticky; bottom:-26px; padding:12px 0; background:white; z-index:2 }
+@media(min-width:840px) {
+  .admin-dialog .fee-terms,.admin-dialog .commission-terms { grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px 16px }
+  .admin-dialog .fee-lines .columns { grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px 16px }
+}
+@media(max-width:640px) {
+  .admin-dialog:has(.fee-terms,.commission-terms) .admin-footer { bottom:-16px }
+  .admin-dialog .fee-tools { align-items:stretch }
+  .admin-dialog .fee-tools label { max-width:none }
 }

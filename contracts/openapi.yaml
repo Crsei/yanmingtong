@@ -257,8 +257,9 @@ paths:
     get:
       operationId: readAdministration
       summary: 管理人员查看授权范围内的部门、员工、重名提示、学生、授课、规则或审计日志
+      description: teachingDepartments 使用 q 指定教师账号编号，仅供其首个授课部门负责人或超级管理员查看可选授课部门、专业与该教师的在岗授课范围。
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [units, people, nameCheck, rules, deliveryTemplates, deliveryPrices, audit, entryStaff, recordStaff, students, lessons, offers, offerResources], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [units, people, nameCheck, teachingDepartments, rules, deliveryTemplates, deliveryPrices, audit, entryStaff, recordStaff, students, lessons, offers, offerResources], x-go-type: string } }
         - { in: query, name: studentId, description: 仅限学生档案和授课明细，精确匹配学生编号, schema: { type: string, minLength: 36, maxLength: 36 } }
         - { in: query, name: q, schema: { type: string, maxLength: 512 } }
         - { in: query, name: department, schema: { type: string, maxLength: 48 } }
@@ -284,10 +285,10 @@ paths:
     post:
       operationId: executeAdministration
       summary: 管理组织、员工、授权和业务规则，直接建档、派师或登记授课
-      description: 经办人取自当前会话。data 按操作严格校验。实际登录的部门负责人只能办理本部门业务；跨部门授权、全局商品和财务岗位授权由超级管理员办理。不会代签合同或自动支付课时费。
+      description: 经办人取自当前会话。data 按操作严格校验。首个授课部门负责人或超级管理员可通过 crossTeach 授予其他部门课任老师岗位。各部门负责人可管理本部门教师资格、教师收款关系及本部门教师岗位的撤销。跨部门账号的改密、停用等操作仅由超级管理员办理。不会代签合同或自动支付课时费。
       security: *writeAuth
       parameters:
-        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, academicHeads, deliveryTemplate, deliveryPrice, deliveryBudget, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, contractAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection, lessonAttendance, lessonDuration, financeDepartment, offer], x-go-type: string } }
+        - { in: path, name: section, required: true, schema: { type: string, enum: [unit, academicHeads, crossTeach, deliveryTemplate, deliveryPrice, deliveryBudget, create, rename, grant, disable, enable, reset, revoke, qualify, advisorAccess, contractAccess, payee, policy, commission, student, studentProfile, assignment, lesson, lessonCorrection, lessonAttendance, lessonDuration, financeDepartment, offer], x-go-type: string } }
       requestBody:
         required: true
         content:

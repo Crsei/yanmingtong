@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { Session } from '@yanmingtong/api-client';
 import { portalEnv, portalHeaders, portalPhoto } from './portal-fixture';
+import { verifyFeeSettings } from './fee-settings';
 
 async function secret(page: Page, label: string, value: string) {
   const input = page.getByLabel(label, { exact: true });
@@ -649,13 +650,30 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
   await button('业务规则').click();
   await page.getByLabel('选择部门').selectOption('BRANCH');
   await button('发布教务统计').click();
-  await dialog.getByLabel('批准时间').fill('2024-01-02T10:30');
-  await dialog.getByLabel('临期自然日').fill('3');
-  await dialog.getByLabel('进行中状态集').fill('open');
-  await dialog.getByLabel('已完成状态集').fill('done');
+  await expect(dialog.getByLabel(/批准时间|版本号/)).toHaveCount(0);
+  for (const [label, value] of Object.entries({
+    部门时区:'Asia/Shanghai', 每周首日:'周一', 临期自然日:'3', 到期当日算逾期:'是',
+    进行中状态集:'待开始；进行中；待验收；需修改', 已完成状态集:'已验收；已完成',
+    应跟进范围:'全部学生', 零样本显示:'显示为空',
+  })) await expect(dialog.getByLabel(label)).toHaveValue(value);
+  await expect(dialog.getByLabel('应跟进服务状态')).toBeHidden();
+  await dialog.screenshot({ path: resolve(portalEnv('SCREENSHOT_DIR'), 'academic-defaults.png') });
   await save();
-  await expect(page.getByText('1 版', { exact: true })).toBeVisible();
+  await expect(button('修改教务统计')).toBeVisible();
+  await expect(page.getByRole('definition').filter({hasText:'到期当天'})).toBeVisible();
   await portalPhoto(page, 'admin-rules');
+  await button('修改教务统计').click();
+  await dialog.getByLabel('临期自然日').fill('0');
+  await dialog.getByLabel('到期当日算逾期').selectOption('否');
+  await dialog.getByLabel('进行中状态集').fill('待开始；制作中；待验收');
+  await save();
+  await expect(page.getByRole('definition').filter({hasText:'到期次日'})).toBeVisible();
+  await button('修改教务统计').click();
+  await expect(dialog.getByLabel('临期自然日')).toHaveValue('0');
+  await expect(dialog.getByLabel('到期当日算逾期')).toHaveValue('否');
+  await expect(dialog.getByLabel('进行中状态集')).toHaveValue('待开始；制作中；待验收');
+  await dialog.getByRole('button', {name:'取消'}).click();
+  await test.step('签约计费、免提成和批量课时费', () => verifyFeeSettings(page));
   await button('合同交付规则').click();
   await expect(page.getByRole('combobox',{name:'适用部门'})).toHaveValue('BRANCH');
   await page.getByRole('button',{name:/文科 · 法学专项/}).click();
@@ -887,6 +905,41 @@ test('@portal-admin 空库初始化、分部建号、密码重置、规则发布
     await secret(page, '再次输入临时密码', temporary);
     await save('分部负责人');
     await expect(summary('本部教师')).toContainText('YMT-');
+    await test.step('首个授课部门授权跨部门授课并登记本部门教师收款', async () => {
+      await summary('本部教师').click();
+      await button('跨部门授课').click();
+      const destination = dialog.getByRole('combobox', { name: '授课部门', exact: true });
+      await expect(destination.locator('option[value="BRANCH"]')).toHaveCount(0);
+      await destination.selectOption('DESIGN');
+      await dialog.getByLabel('授权范围').selectOption('ART');
+      await dialog.getByRole('button', { name: '确认提交' }).click();
+      await expect(dialog.getByRole('alert')).toContainText('至少选择一项授课资格');
+      await dialog.getByLabel('作品集').check();
+      await expect(dialog.getByRole('alert')).toBeEmpty();
+      await portalPhoto(page, 'cross-teaching-grant');
+      await save('分部负责人');
+      await summary('本部教师').click();
+      await expect(button('重置密码')).toHaveCount(0);
+      await expect(button('停用账号')).toHaveCount(0);
+      await expect(button('论文 · 未授予')).toBeVisible();
+      await button('登记收款对象').click();
+      await expect(dialog.getByLabel('核准部门').locator('option')).toHaveText(['教学分部']);
+      await expect(dialog.getByLabel('收款类别').locator('option')).toHaveText(['教师']);
+      await save('分部负责人');
+      await summary('本部教师').click();
+      await expect(page.getByText('收款关系：BRANCH / 教师')).toBeVisible();
+      await button('跨部门授课').click();
+      await expect(dialog).toContainText('设计艺术');
+      await expect(destination.locator('option[value="DESIGN"]')).toHaveCount(0);
+      await portalPhoto(page, 'cross-teaching-authorized');
+      await button('撤销授课').click();
+      await expect(dialog).toContainText('设计部 / 课任老师 / 设计艺术');
+      await save('分部负责人');
+      await summary('本部教师').click();
+      await button('跨部门授课').click();
+      await expect(destination.locator('option[value="DESIGN"]')).toHaveCount(1);
+      await dialog.getByRole('button', { name: '取消' }).click();
+    });
     await button('批量导入').click();
     await expect(page.getByText(/仅可导入「教学分部」/)).toBeVisible();
     await link('部门岗位预览').click();

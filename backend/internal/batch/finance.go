@@ -221,6 +221,10 @@ func (r *run) financePayee(x *row) (string, error) {
 }
 
 func (r *run) financePolicy(x *row) (string, error) {
+	return r.financePolicyVersion(x, "")
+}
+
+func (r *run) financePolicyVersion(x *row, replaces string) (string, error) {
 	kind := financeKinds[x.get("费用类型")]
 	name := x.get("业务类别")
 	category := financeCategory(kind, name)
@@ -254,18 +258,38 @@ func (r *run) financePolicy(x *row) (string, error) {
 	if x.get("生效日") >= x.get("失效日") {
 		return "", x.fail("失效日", "失效日须晚于生效日")
 	}
+	if replaces != "" {
+		var matches, reserved bool
+		err := r.tx.QueryRow(r.ctx, `SELECT EXISTS(
+			SELECT FROM fin_policies p WHERE p.id=$1 AND p.department_id=$2 AND p.kind=$3
+			AND p.category=$4 AND p.currency=$5 AND (p.kind<>'lesson' OR fin_track(p.track)=$6)
+			AND p.valid_from<=$7::date AND NOT EXISTS(SELECT FROM fin_policies n WHERE n.replaces_id=p.id)),
+			EXISTS(SELECT FROM fin_lesson_rates l LEFT JOIN fin_lesson_rate_reviews v ON v.rate_id=l.id
+			   WHERE l.policy_id=$1 AND l.valid_until>$7::date AND v.decision IS DISTINCT FROM 'reject')`,
+			replaces, r.dept, kind, category, x.get("币种"), track, x.get("生效日")).Scan(&matches, &reserved)
+		if err != nil {
+			return "", err
+		}
+		if !matches {
+			return "", x.fail("生效日", "原标准已变更，或新标准的部门、类别、币种、方向或生效日不匹配，请刷新核对")
+		}
+		if reserved {
+			return "", x.fail("生效日", "已有教师单价在生效日后仍有效或待审核，请在其到期后启用新标准")
+		}
+	}
 	// Lessons have no source currency. Two rates for different currencies
 	// would still match the same lesson in the B4 claim command.
 	var id string
 	err := r.tx.QueryRow(r.ctx, `INSERT INTO fin_policies(department_id,kind,category,track,version,approval_ref,
-		valid_from,valid_until,currency,rate,minutes_per_unit,digits,rounding,allow_partial,allow_cross_month)
-		SELECT $1,$2,$3,$4,$5,$6,$7::date,$8::date,$9,nullif($10,'')::numeric,nullif($11,'')::int,$12::text::int,$13,$14,$15
-		WHERE NOT EXISTS(SELECT FROM fin_policies WHERE department_id=$1 AND kind=$2
+		valid_from,valid_until,currency,rate,minutes_per_unit,digits,rounding,allow_partial,allow_cross_month,replaces_id)
+		SELECT $1,$2,$3,$4,$5,$6,$7::date,$8::date,$9,nullif($10,'')::numeric,nullif($11,'')::int,$12::text::int,$13,$14,$15,nullif($16,'')::uuid
+		WHERE NOT EXISTS(SELECT FROM fin_effective_policies WHERE department_id=$1 AND kind=$2
+		AND id IS DISTINCT FROM nullif($16,'')::uuid
 		AND category=$3 AND (($2='lesson' AND fin_track(track)=$4) OR ($2<>'lesson' AND currency=$9))
 		AND daterange(valid_from,valid_until,'[)') && daterange($7::date,$8::date,'[)'))
 		ON CONFLICT DO NOTHING RETURNING id::text`, r.dept, kind, category, track, x.get("版本编号"), x.get("审批依据"),
 		x.get("生效日"), x.get("失效日"), x.get("币种"), x.get("每课时单价"), x.get("标准分钟"), x.get("小数位"),
-		map[string]string{"四舍五入": "half_up", "向下截断": "down"}[x.get("舍入")], x.yes("允许部分付款"), x.yes("允许跨月")).Scan(&id)
+		map[string]string{"四舍五入": "half_up", "向下截断": "down"}[x.get("舍入")], x.yes("允许部分付款"), x.yes("允许跨月"), replaces).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if kind == "lesson" {
 			return "", x.fail("版本编号", "同一方向、同一类别的课时费版本重复或有效期重叠")
@@ -302,7 +326,7 @@ func (r *run) financeBudget(x *row) (string, error) {
 	if kind == "project" {
 		// Importers can still use the published label, or a historical
 		// literal project key. Prefer an existing exact match.
-		if err := r.tx.QueryRow(r.ctx, `SELECT coalesce((SELECT category FROM fin_policies
+		if err := r.tx.QueryRow(r.ctx, `SELECT coalesce((SELECT category FROM fin_effective_policies
  WHERE department_id=$1 AND kind='project' AND currency=$2 AND valid_from<=$3::date AND valid_until>$3::date
  AND category IN ($4,fin_delivery_key($4)) ORDER BY category=$4 DESC LIMIT 1),$4)`,
 			r.dept, x.get("币种"), x.get("发生日"), category).Scan(&category); err != nil {
@@ -347,7 +371,7 @@ func (r *run) financeBudget(x *row) (string, error) {
 		AND CASE WHEN $3='fixed' THEN kind='fixed' WHEN $3 IN ('project','labor') THEN kind IN ('teacher','vendor','fixed') ELSE true END),
 		$4='' OR EXISTS(SELECT FROM acq_students WHERE department_id=$1 AND id=nullif($4,'')::uuid),
 		$5='' OR EXISTS(SELECT FROM edu_patent_scope WHERE department_id=$1 AND student_id=nullif($4,'')::uuid AND delivery_id=nullif($5,'')::uuid),
-		(SELECT count(*)=1 FROM fin_policies WHERE department_id=$1 AND kind=$3 AND category=$6 AND currency=$7
+		(SELECT count(*)=1 FROM fin_effective_policies WHERE department_id=$1 AND kind=$3 AND category=$6 AND currency=$7
 		AND valid_from<=$8::date AND valid_until>$8::date)`, r.dept, payee, kind, student, patent, category, x.get("币种"), x.get("发生日")).Scan(&eligible, &scoped, &validPatent, &policy)
 	if err != nil {
 		return "", err

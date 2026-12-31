@@ -36,6 +36,9 @@ const peopleQuery = `WITH scope AS (SELECT nullif($5,'')::uuid department_id,nul
  SELECT json_build_object('id',p.id,'name',p.display_name,'version',p.version,'disabled',p.disabled_at IS NOT NULL,'temporary',p.must_change_password,
  'duplicateName',EXISTS(SELECT FROM users other WHERE other.id<>p.id AND lower(btrim(other.display_name))=lower(btrim(p.display_name))),
  'readOnly',scope.department_id IS NOT NULL AND NOT (` + manageableAccount + `),
+ 'localTeaching',scope.department_id IS NOT NULL AND (` + localTeachingAccess + `),
+ 'teachingHome',CASE WHEN (` + canGrantTeaching + `) THEN
+    (SELECT name FROM departments WHERE id=` + firstTeachingDepartment + `) END,
  'identifiers',ARRAY(SELECT normalized FROM login_identifiers WHERE user_id=p.id ORDER BY namespace,normalized),
  'preview',EXISTS(SELECT FROM preview_grants g JOIN role_bindings b ON b.id=g.admin_binding_id WHERE b.user_id=p.id),
  'systemAdmin',EXISTS(SELECT FROM system_administrators a JOIN role_bindings b ON b.id=a.binding_id WHERE b.user_id=p.id),
@@ -55,11 +58,20 @@ const peopleQuery = `WITH scope AS (SELECT nullif($5,'')::uuid department_id,nul
 // money never passes through a JavaScript floating point conversion.
 const rulesQuery = `WITH department AS (SELECT id FROM departments WHERE code=$1)
  SELECT json_build_object('academic',ARRAY(SELECT to_json(p) FROM edu_policies p JOIN department d ON d.id=p.department_id ORDER BY version DESC),
- 'fees',ARRAY(SELECT to_json(f) FROM acq_fee_policies f JOIN department d ON d.id=f.department_id ORDER BY effective_from DESC,origin,version),
+ 'hasPendingDelivery',EXISTS(SELECT FROM edu_plans p JOIN edu_services s USING(lead_id)
+   WHERE p.department_id=department.id AND s.status='待交付'),
+ 'fees',ARRAY(SELECT to_jsonb(f)||jsonb_build_object('replaced',EXISTS(SELECT FROM acq_fee_policies n WHERE n.replaces_id=f.id))
+   FROM acq_fee_policies f JOIN department d ON d.id=f.department_id ORDER BY effective_from DESC,origin,published_at DESC),
+ 'defaultTrack',(SELECT CASE WHEN count(DISTINCT m.name)=1 THEN fin_track(min(m.name)) END
+   FROM majors m JOIN department d ON d.id=m.department_id WHERE m.name IN ('设计','理工','文科')),
+ 'businessDate',(statement_timestamp() AT TIME ZONE coalesce((SELECT timezone FROM edu_current_policy WHERE department_id=department.id),'Asia/Shanghai'))::date,
  'lessonTracks',$2::jsonb,
  'deliveryCategories',ARRAY(SELECT json_build_object('track',k.track,'category',k.category,'label',k.label)
    FROM fin_department_categories k JOIN department d ON d.id=k.department_id ORDER BY k.track,k.label),
- 'finance',ARRAY(SELECT to_jsonb(f)||jsonb_build_object('track',fin_track(f.track),'rate',f.rate::text) FROM fin_policies f JOIN department d ON d.id=f.department_id ORDER BY valid_from DESC,kind,version)) FROM department`
+ 'finance',ARRAY(SELECT to_jsonb(f)||jsonb_build_object('track',fin_track(f.track),'rate',f.rate::text,
+   'replaced',n.id IS NOT NULL,'valid_until',least(n.valid_from,f.valid_until))
+   FROM fin_policies f JOIN department d ON d.id=f.department_id LEFT JOIN fin_policies n ON n.replaces_id=f.id
+   ORDER BY f.valid_from DESC,n.id IS NOT NULL,f.kind,f.version)) FROM department`
 
 // Use a keyset rather than an offset: a new login or file operation between
 // pages must not push an already viewed event onto the next page. The detail
@@ -104,6 +116,8 @@ func (s *Service) Read(ctx context.Context, session identity.Session, view strin
 			return err
 		}
 		switch view {
+		case "teachingDepartments":
+			items, err = teachingDepartments(ctx, tx, scope, q.Get("q"))
 		case "deliveryTemplates", "deliveryPrices":
 			items, err = deliveryRuleRows(ctx, tx, view, scope.code, q)
 		case "offers", "offerResources":
